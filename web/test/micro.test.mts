@@ -1,0 +1,427 @@
+// Micromarket math engine (lib/micro): identities, closed forms, and the house's loss bounds under random trading.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as lmsr from "../lib/lmsr.ts";
+import * as S from "../lib/micro/space.ts";
+import * as C from "../lib/micro/combo.ts";
+import * as LS from "../lib/micro/lslmsr.ts";
+import * as H from "../lib/micro/hazard.ts";
+import * as B from "../lib/micro/blend.ts";
+import * as K from "../lib/micro/kelly.ts";
+import * as L from "../lib/micro/ladder.ts";
+import { goalWindow, threeWindow } from "../lib/micro/live.ts";
+import { findMoment } from "../lib/moments.ts";
+import { initialGameState, type GameState } from "../lib/replay/types.ts";
+
+const close = (a: number, b: number, eps = 1e-9, msg = "") => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} != ${b} (eps ${eps})`);
+
+/** Seeded PRNG (mulberry32) so the fuzz tests are reproducible. */
+function rng(seed: number) {
+  let t = seed >>> 0;
+  return () => {
+    t = (t + 0x6d2b79f5) >>> 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------------------------------------------------------------- space
+
+test("space: events and marginals of an independent joint", () => {
+  const d = S.independent([0.3, 0.6, 0.9]);
+  close(d.reduce((a, b) => a + b, 0), 1);
+  const m = S.marginals(d);
+  [0.3, 0.6, 0.9].forEach((p, i) => close(m[i]!, p));
+  close(S.prob(d, S.and(S.lit(3, 0), S.lit(3, 1))), 0.18);
+  close(S.prob(d, S.or(S.lit(3, 0), S.lit(3, 1))), 0.3 + 0.6 - 0.18);
+  close(S.prob(d, S.atLeast(3, 3)), 0.3 * 0.6 * 0.9);
+  close(S.prob(d, S.where(3, { 0: true, 2: false })), 0.3 * 0.1);
+  close(S.phi(d, 0, 1), 0, 1e-12);
+  close(S.mutualInfo(d, 0, 2), 0, 1e-12);
+});
+
+test("space: IPF hits marginals and pairwise joints, and adds no dependence beyond them", () => {
+  const ps = [0.44, 0.19, 0.6];
+  const fit = S.jointPrior(ps, [{ i: 0, j: 1, jGivenI: 0.38 }]);
+  assert.ok(fit.converged);
+  const k = 3;
+  ps.forEach((p, i) => close(S.prob(fit.dist, S.lit(k, i)), p, 1e-8));
+  close(S.prob(fit.dist, S.and(S.lit(k, 0), S.lit(k, 1))), 0.44 * 0.38, 1e-8);
+  // Question 2 was not linked: max entropy leaves it independent of the others.
+  close(S.phi(fit.dist, 0, 2), 0, 1e-6);
+  close(S.phi(fit.dist, 1, 2), 0, 1e-6);
+  // Max entropy: any other joint with the same constraints has lower entropy (perturb along a null direction).
+  const e = 0.004;
+  const alt = fit.dist.slice();
+  // +e/-e/-e/+e over (X0 and X1 both YES, or both NO) x (X2 YES, or NO) keeps every constraint and adds dependence.
+  alt[0b111]! += e; alt[0b011]! -= e; alt[0b100]! -= e; alt[0b000]! += e;
+  ps.forEach((p, i) => close(S.prob(alt, S.lit(k, i)), p, 1e-8));
+  close(S.prob(alt, S.and(S.lit(k, 0), S.lit(k, 1))), 0.44 * 0.38, 1e-8);
+  assert.ok(S.entropy(alt) < S.entropy(fit.dist));
+});
+
+test("space: phi round-trips and is clamped to the Frechet bounds", () => {
+  const pab = S.jointFromPhi(0.3, 0.7, 0.25);
+  const d = S.jointPrior([0.3, 0.7], [{ i: 0, j: 1, joint: pab }]).dist;
+  close(S.phi(d, 0, 1), 0.25, 1e-8);
+  const extreme = S.jointFromPhi(0.3, 0.7, 5);
+  close(extreme, S.frechet(0.3, 0.7).hi);
+});
+
+test("space: contradictory constraints are reported, not silently accepted", () => {
+  const k = 3;
+  const cons = [
+    ...[0, 1, 2].map((i) => ({ event: S.lit(k, i), target: 0.5 })),
+    { event: S.and(S.lit(k, 0), S.lit(k, 1)), target: 0.5 }, // A = B
+    { event: S.and(S.lit(k, 1), S.lit(k, 2)), target: 0.5 }, // B = C
+    { event: S.and(S.lit(k, 0), S.lit(k, 2)), target: 0 }, // A, C disjoint: impossible with the two above
+  ];
+  const r = S.fit(k, cons, { maxIter: 300 });
+  assert.equal(r.converged, false);
+  assert.ok(r.residual > 1e-3);
+});
+
+// ---------------------------------------------------------------- combinatorial LMSR
+
+test("combo: with one question it is exactly the binary LMSR of lib/lmsr.ts", () => {
+  for (const prior of [0.5, 0.2, 0.83]) {
+    let m = C.createCombo([1 - prior, prior], 10); // state 1 = YES
+    const yes = S.lit(1, 0);
+    // The binary LMSR opened at prior p holds YES/NO shares b ln p, b ln(1 - p).
+    let qy = 10 * Math.log(prior);
+    let qn = 10 * Math.log(1 - prior);
+    close(C.price(m, yes), lmsr.priceYes(qy, qn, 10));
+    for (const [side, dollars] of [["yes", 3], ["no", 7.5], ["yes", 0.4], ["no", 12]] as const) {
+      const ev = side === "yes" ? yes : S.not(yes);
+      const x = C.sharesForSpend(m, ev, dollars);
+      close(x, lmsr.sharesForSpend(side, dollars, qy, qn, 10), 1e-9, "shares");
+      const f = C.buy(m, ev, x);
+      close(f.cost, dollars, 1e-9, "cost");
+      m = f.market;
+      if (side === "yes") qy += x;
+      else qn += x;
+      close(C.price(m, yes), lmsr.priceYes(qy, qn, 10), 1e-12, "price");
+    }
+  }
+});
+
+test("combo: cost of every trade is the change in C, and prices sum to 1", () => {
+  const ladder = L.nflThirdDownLadder({ distance: 4, yardline: 62 });
+  let m = L.ladderMarket(ladder, { b: 10 });
+  const td = S.lit(2, 1);
+  const conv = S.lit(2, 0);
+  for (const [ev, x] of [[conv, 6], [td, -2], [S.and(conv, td), 4], [S.not(td), 9]] as const) {
+    const before = C.costFn(m);
+    const f = C.buy(m, ev, x);
+    close(f.cost, C.costFn(f.market) - before, 1e-9);
+    close(C.stateProbs(f.market).reduce((a, b) => a + b, 0), 1, 1e-12);
+    m = f.market;
+  }
+});
+
+test("combo: a full bundle of A and not-A costs exactly its payout (no free money)", () => {
+  const m0 = L.ladderMarket(L.nbaFreeThrowLadder(), { b: 8 });
+  const a = S.lit(2, 0);
+  const f1 = C.buy(m0, a, 5);
+  const f2 = C.buy(f1.market, S.not(a), 5);
+  close(f1.cost + f2.cost, 5, 1e-9);
+  assert.deepEqual(C.stateProbs(f2.market).map((p) => p.toFixed(12)), C.stateProbs(m0).map((p) => p.toFixed(12)));
+});
+
+test("combo: trading one leg moves the correlated leg (the ladder is one market)", () => {
+  const m0 = L.ladderMarket(L.nflThirdDownLadder({ distance: 4, yardline: 62 }), { b: 10 });
+  const tdBefore = C.price(m0, S.lit(2, 1));
+  const after = C.spend(m0, S.lit(2, 0), 10).market;
+  assert.ok(C.price(after, S.lit(2, 1)) > tdBefore + 0.01, "buying 'convert' lifts 'TD this drive'");
+  // ...but leaves P(TD | convert) and P(TD | miss) where they were: that information was in the prior.
+  close(C.priceGiven(after, S.lit(2, 1), S.lit(2, 0))!, C.priceGiven(m0, S.lit(2, 1), S.lit(2, 0))!, 1e-12);
+});
+
+test("combo: conditional trades are refunded if the condition fails and never move it", () => {
+  const m0 = L.ladderMarket(L.nflThirdDownLadder({ distance: 7, yardline: 40 }), { b: 10 });
+  const conv = S.lit(2, 0);
+  const td = S.lit(2, 1);
+  const f = C.spendGiven(m0, td, conv, 4);
+  close(f.cost, 4, 1e-9);
+  close(C.price(f.market, conv), C.price(m0, conv), 1e-12);
+  close(f.cost, C.costFn(f.market) - C.costFn(m0), 1e-9);
+  f.payoff.forEach((x, s) => {
+    if (!S.isYes(s, 0)) close(x, f.cost, 1e-12, "refund on a miss");
+    else if (S.isYes(s, 1)) close(x, f.shares, 1e-12, "pays on convert + TD");
+    else close(x, 0, 1e-12, "loses on convert, no TD");
+  });
+  assert.ok(f.priceAfter > f.priceBefore);
+});
+
+test("combo: resolving a leg reprices the rest as conditionals and only tightens the house bound", () => {
+  let m = L.ladderMarket(L.nflThirdDownLadder({ distance: 3, yardline: 70 }), { b: 10 });
+  m = C.spend(m, S.lit(2, 1), 8).market;
+  const cond = C.priceGiven(m, S.lit(2, 1), S.lit(2, 0))!;
+  const boundBefore = C.lossBound(m);
+  const r = C.resolveQuestion(m, 0, true);
+  assert.ok(r.jump <= 0);
+  close(C.price(r.market, S.lit(2, 1)), cond, 1e-12);
+  close(C.price(r.market, S.lit(2, 0)), 1, 1e-12);
+  assert.ok(C.lossBound(r.market) <= boundBefore + 1e-12);
+  assert.throws(() => C.buy(r.market, S.lit(2, 0, false), 1), /no longer happen/);
+});
+
+test("combo fuzz: random buys, sells, conditionals, re-anchors and resolutions never beat the loss bound", () => {
+  const rand = rng(20261126);
+  for (let run = 0; run < 150; run++) {
+    const k = 1 + Math.floor(rand() * 3);
+    const n = 1 << k;
+    const prior = S.normalize(Array.from({ length: n }, () => 0.02 + rand()));
+    let m = C.createCombo(prior, 2 + rand() * 20);
+    const randomEvent = () => {
+      let e = Array.from({ length: n }, () => (rand() < 0.5 ? 1 : 0));
+      if (!e.some((v, s) => v === 1 && m.alive[s] === 1)) e = m.alive.slice();
+      return e;
+    };
+    for (let step = 0; step < 40; step++) {
+      const roll = rand();
+      try {
+        if (roll < 0.55) m = C.buy(m, randomEvent(), (rand() - 0.25) * 30).market;
+        else if (roll < 0.8) m = C.buyGiven(m, randomEvent(), randomEvent(), rand() * 20).market;
+        else if (roll < 0.9) m = C.reanchor(m, S.normalize(Array.from({ length: n }, () => 0.02 + rand()))).market;
+        else {
+          const open = m.resolved.map((r, i) => (r === null ? i : -1)).filter((i) => i >= 0);
+          if (open.length > 1) m = C.resolveQuestion(m, open[0]!, rand() < 0.5).market;
+        }
+      } catch (e) {
+        if (!/no longer happen|condition/.test(String(e))) throw e;
+      }
+      // Every state still possible: house P&L if it happened now is above minus the bound.
+      C.housePnl(m).forEach((pnl, s) => {
+        if (m.alive[s] !== 1) return;
+        assert.ok(-pnl <= C.lossBound(m, s) + 1e-7, `run ${run} step ${step} state ${s}: loss ${-pnl} > bound ${C.lossBound(m, s)}`);
+      });
+    }
+  }
+});
+
+test("combo: b for a target subsidy", () => {
+  const prior = L.soccerCornerLadder().joint;
+  const b = C.bForSubsidy(prior, 25);
+  close(C.subsidy(prior, b), 25, 1e-9);
+});
+
+// ---------------------------------------------------------------- ladders
+
+test("ladders: legs keep their model prices; correlation shows up in the parlay", () => {
+  const nfl = L.nflThirdDownLadder({ distance: 4, yardline: 62, team: "Cowboys" });
+  nfl.legs.forEach((leg, i) => close(S.prob(nfl.joint, S.lit(2, i)), leg.prior, 1e-6));
+  assert.ok(nfl.premium > 0.5, "a TD mostly needs the conversion: the parlay is far above the product");
+  assert.ok(nfl.links[0]! > 0.2);
+  const ft = L.nbaFreeThrowLadder();
+  assert.ok(ft.premium > 0 && ft.premium < 0.1, "shooter form links free throws, a little");
+  const corner = L.soccerCornerLadder();
+  corner.legs.forEach((leg, i) => close(S.prob(corner.joint, S.lit(2, i)), leg.prior, 1e-6));
+  assert.ok(Math.min(...corner.joint) >= 0.005 * 0.999, "no state is ruled out");
+  assert.match(nfl.legs[0]!.text, /Cowboys convert on 3rd & 4/);
+});
+
+// ---------------------------------------------------------------- liquidity-sensitive LMSR
+
+test("ls-lmsr: price formula p_i = pi_i + alpha H(pi) matches the numerical gradient", () => {
+  const m = LS.createLs([0.2, 0.5, 0.3], LS.alphaForVig(0.06, 3), 50);
+  const q = m.q.map((x, i) => x + [7, 1, 3][i]!);
+  const p = LS.prices(m, q);
+  q.forEach((_, i) => {
+    const h = 1e-6;
+    const up = q.slice();
+    up[i]! += h;
+    const dn = q.slice();
+    dn[i]! -= h;
+    close(p[i]!, (LS.cost(m, up) - LS.cost(m, dn)) / (2 * h), 1e-6);
+  });
+});
+
+test("ls-lmsr: opens at the prior, spread within alpha n ln n, depth grows with money", () => {
+  const vig = 0.05;
+  const m0 = LS.createLs([0.3, 0.7], LS.alphaForVig(vig, 2), 20);
+  LS.probabilities(m0).forEach((p, i) => close(p, [0.3, 0.7][i]!, 1e-9));
+  assert.ok(LS.spread(m0) <= vig + 1e-12 && LS.spread(m0) > 0);
+  const first = LS.spend(m0, 0, 5);
+  const jump1 = LS.probabilities(first.market)[0]! - 0.3;
+  let busy = m0;
+  for (let i = 0; i < 20; i++) busy = LS.spend(LS.spend(busy, 0, 20).market, 1, 20 * (0.7 / 0.3)).market;
+  const before = LS.probabilities(busy)[0]!;
+  const jump2 = LS.probabilities(LS.spend(busy, 0, 5).market)[0]! - before;
+  assert.ok(jump2 < jump1 / 3, `the same $5 moves a busy market less (${jump2} vs ${jump1})`);
+});
+
+test("ls-lmsr: spend inverts cost, and random trading never loses more than C(q0)", () => {
+  const rand = rng(7);
+  for (let run = 0; run < 60; run++) {
+    const n = 2 + Math.floor(rand() * 3);
+    const prior = S.normalize(Array.from({ length: n }, () => 0.1 + rand()));
+    let m = LS.createLs(prior, LS.alphaForVig(0.02 + rand() * 0.08, n), 5 + rand() * 50);
+    for (let step = 0; step < 30; step++) {
+      const i = Math.floor(rand() * n);
+      const dollars = rand() * 40;
+      const f = LS.spend(m, i, dollars);
+      close(f.cost, dollars, 1e-7);
+      m = f.market;
+      for (let j = 0; j < n; j++) assert.ok(-LS.housePnl(m, j) <= LS.lossBound(m) + 1e-7);
+    }
+  }
+});
+
+// ---------------------------------------------------------------- hazard
+
+test("hazard: special functions", () => {
+  close(H.lgamma(5), Math.log(24), 1e-12);
+  close(H.lgamma(0.5), 0.5 * Math.log(Math.PI), 1e-12);
+  close(H.lgamma(10.5), 13.940625219403763, 1e-10);
+  close(H.gammaP(1, 2), 1 - Math.exp(-2), 1e-12);
+  close(H.gammaP(3, 3), 1 - Math.exp(-3) * (1 + 3 + 4.5), 1e-12);
+  for (const u of [0.05, 0.5, 0.95]) close(H.gammaP(2.7, H.gammaQuantile(2.7, 90, u) * 90), u, 1e-9);
+});
+
+test("hazard: negative binomial predictive sums to 1 and tends to Poisson as the prior hardens", () => {
+  const post = H.observe(H.ratePrior(0.03, 90), 4, 60);
+  let s = 0;
+  for (let n = 0; n < 60; n++) s += H.pExactlyIn(post, n, 30);
+  close(s, 1, 1e-9);
+  close(H.pAtLeastIn(post, 1, 5), H.pAnyIn(post, 5), 1e-12);
+  const hard = H.ratePrior(0.03, 1e7);
+  close(H.pAnyIn(hard, 5), H.poissonAnyIn(0.03, 5), 1e-6);
+  // Uncertainty about the rate lowers P(any) below Poisson at the same mean (Jensen: 1 - e^{-x} is concave).
+  assert.ok(H.pAnyIn(H.ratePrior(0.03, 30), 5) < H.poissonAnyIn(0.03, 5));
+});
+
+test("hazard: goals raise the rate, silence lowers it, the window decays as it runs", () => {
+  const prior = H.ratePrior(0.03, 90);
+  assert.ok(H.meanRate(H.observe(prior, 5, 45)) > 0.03);
+  assert.ok(H.meanRate(H.observe(prior, 0, 45)) < 0.03);
+  let last = 1;
+  for (let e = 0; e <= 10; e++) {
+    const v = H.windowFairValue(prior, 10, e);
+    assert.ok(v < last);
+    last = v;
+  }
+  close(H.windowFairValue(prior, 10, 10), 0);
+  const iv = H.rateInterval(H.observe(prior, 3, 60));
+  assert.ok(iv.lo < H.meanRate(H.observe(prior, 3, 60)) && iv.hi > H.meanRate(H.observe(prior, 3, 60)));
+});
+
+test("hazard: competing hazards, known and uncertain rates", () => {
+  const r = H.firstToScore(0.02, 0.01, 10);
+  close(r.home + r.away + r.none, 1, 1e-12);
+  close(r.home / r.away, 2, 1e-12);
+  const sharp = H.firstToScoreBayes(H.ratePrior(0.02, 1e6), H.ratePrior(0.01, 1e6), 10);
+  close(sharp.home, r.home, 1e-3);
+  close(sharp.none, r.none, 1e-3);
+});
+
+// ---------------------------------------------------------------- live window prices (moments)
+
+function soccerAt(minute: number, home: number, away: number): GameState {
+  const s = initialGameState("g", "soccer", { name: "A", short: "A" }, { name: "B", short: "B" });
+  return { ...s, status: "live", minute, score: { home, away } };
+}
+
+test("live: goal window learns tonight's rate; no state = league prior", () => {
+  const none = goalWindow(null, 5);
+  assert.ok(Math.abs(none.p - none.league) < 0.01);
+  const goalfest = goalWindow(soccerAt(50, 3, 3), 5);
+  const grind = goalWindow(soccerAt(70, 0, 0), 5);
+  assert.ok(goalfest.p > none.p + 0.05, `${goalfest.p}`);
+  assert.ok(grind.p < none.p);
+  assert.ok(goalfest.perGame > 5 && goalfest.perGame < 7);
+});
+
+test("live: three window learns from made threes and the clock", () => {
+  const s = initialGameState("g", "nba", { name: "A", short: "A" }, { name: "B", short: "B" });
+  const hot = threeWindow({ ...s, status: "live", secondsRemaining: 1440, counters: { threes_home: 12, threes_away: 11 } }, 60);
+  const cold = threeWindow({ ...s, status: "live", secondsRemaining: 1440, counters: { threes_home: 4, threes_away: 3 } }, 60);
+  assert.ok(hot.p > hot.league && cold.p < cold.league);
+});
+
+test("moments: Next goal and From deep are priced from the game state", () => {
+  const ng = findMoment("soccer", "next_goal")!;
+  const quiet = ng.write({ state: soccerAt(75, 0, 0) });
+  const wild = ng.write({ state: soccerAt(40, 2, 3) });
+  assert.ok(wild.prior > quiet.prior);
+  assert.match(wild.rationale, /5 goals in 40 minutes tonight/);
+  assert.match(ng.write({}).rationale, /^Matches average 2\.\d goals, so a goal in any 5 minutes/);
+  const three = findMoment("nba", "three")!;
+  assert.match(three.write({}).rationale, /threes go in per game, so one in any minute/);
+});
+
+// ---------------------------------------------------------------- blending
+
+test("blend: log pool basics and extremization", () => {
+  close(B.logPool([0.7, 0.7], [0.5, 0.5])!, 0.7, 1e-12);
+  close(B.logPool([0.7, null], [0.5, 0.5])!, 0.7, 1e-12);
+  assert.ok(B.logPool([0.7, 0.7], [1, 1])! > 0.8, "weights summing to 2 extremize");
+  assert.ok(Math.abs(B.logPool([0.9, 0.5], [0.5, 0.5])! - 0.5) < Math.abs(B.linearPool([0.9, 0.5], [0.5, 0.5]) - 0.5) + 0.1);
+  assert.equal(B.logPool([null, null], [1, 1]), null);
+});
+
+test("blend: the Hedge mixture is never more than ln N behind the best forecaster", () => {
+  const rand = rng(99);
+  for (let run = 0; run < 40; run++) {
+    const N = 3;
+    const truth = Array.from({ length: 60 }, () => rand());
+    const history: B.Resolved[] = truth.map((p) => {
+      const o: 0 | 1 = rand() < p ? 1 : 0;
+      // Forecaster 0 knows p, 1 is noisy, 2 says 50%.
+      return { forecasts: [p, Math.min(0.99, Math.max(0.01, p + (rand() - 0.5) * 0.6)), 0.5], outcome: o };
+    });
+    let mix = 0;
+    const each = [0, 0, 0];
+    history.forEach((h, t) => {
+      const w = B.hedgeWeights(history.slice(0, t), N);
+      mix += B.logLoss(B.hedgeForecast(h.forecasts, w)!, h.outcome);
+      h.forecasts.forEach((p, i) => (each[i]! += B.logLoss(p!, h.outcome)));
+    });
+    assert.ok(mix <= Math.min(...each) + B.hedgeRegretBound(N) + 1e-9, `run ${run}: ${mix} vs ${Math.min(...each)}`);
+    const w = B.hedgeWeights(history, N);
+    assert.ok(w[0]! > w[2]!, "the informed forecaster outweighs the coin flip");
+  }
+});
+
+test("blend: Murphy decomposition is exact when forecasts are constant within bins", () => {
+  const rand = rng(3);
+  const pairs = Array.from({ length: 500 }, () => {
+    const p = [0.1, 0.3, 0.5, 0.7, 0.9][Math.floor(rand() * 5)]!;
+    return { p, o: (rand() < p ? 1 : 0) as 0 | 1 };
+  });
+  const d = B.brierDecomposition(pairs, 5);
+  close(d.brier, d.reliability - d.resolution + d.uncertainty, 1e-12);
+  assert.ok(d.reliability < 0.01, "honest forecasts are well calibrated");
+});
+
+// ---------------------------------------------------------------- Kelly
+
+test("kelly: fixed-price formula, and impact makes you bet less", () => {
+  close(K.kellyFixed(0.6, 0.5), 0.2);
+  close(K.kellyFixed(0.3, 0.5), -0.4);
+  assert.equal(K.kellyFixed(0.5, 0.5), 0);
+  const shallow = K.kellyLmsr(0.7, 100, 0, 0, 5, 1);
+  const deep = K.kellyLmsr(0.7, 100, 0, 0, 1e6, 1);
+  assert.equal(shallow.side, "yes");
+  assert.ok(shallow.spend < deep.spend, "a shallow market moves on you, so the right size is smaller");
+  close(deep.spend, 0.4 * 100, 0.05); // (0.7 - 0.5) / (1 - 0.5) of the bankroll
+  assert.ok(shallow.priceAfter < 0.7, "you stop while the price is still below your belief");
+  const none = K.kellyLmsr(0.5, 100, 0, 0, 10);
+  assert.equal(none.side, null);
+  const half = K.kellyLmsr(0.7, 100, 0, 0, 10, 0.5);
+  const full = K.kellyLmsr(0.7, 100, 0, 0, 10, 1);
+  close(half.spend, full.spend / 2, 1e-9);
+  const no = K.kellyLmsr(0.2, 100, 0, 0, 10, 1);
+  assert.equal(no.side, "no");
+});
+
+test("kelly: risk-neutral spend pushes the price exactly to your belief", () => {
+  const m = K.riskNeutralSpend("yes", 0.72, 3, 1, 10);
+  const x = lmsr.sharesForSpend("yes", m, 3, 1, 10);
+  close(lmsr.priceYes(3 + x, 1, 10), 0.72, 1e-9);
+  assert.equal(K.riskNeutralSpend("yes", 0.4, 3, 1, 10), 0);
+  // ...and it is the expected-profit maximum.
+  const best = K.expectedProfit("yes", m, 0.72, 3, 1, 10);
+  for (const d of [-0.5, 0.5]) assert.ok(K.expectedProfit("yes", m + d, 0.72, 3, 1, 10) <= best + 1e-12);
+});

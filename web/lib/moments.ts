@@ -5,8 +5,9 @@
 // the game situation when we know it (replay games), and a prior from the same models the question engine
 // uses (nflverse / StatsBomb tables in config/models). Pure module apart from the model tables.
 import { conversionProb, driveResultProbs, NFL_TABLE, redZoneProbs } from "./replay/nfl";
-import { cornerShotOnTargetProb, defaultGoalRates, penaltyProb, SOCCER_TABLE } from "./replay/soccer";
-import { ftAllProb, NBA, nextScoreProb, threeInWindowProb } from "./replay/nba";
+import { cornerShotOnTargetProb, penaltyProb } from "./replay/soccer";
+import { ftAllProb, NBA, nextScoreProb } from "./replay/nba";
+import { goalWindow, threeWindow } from "./micro/live";
 import type { GameState, TeamRef } from "./replay/types";
 
 export type MomentSport = "nfl" | "soccer" | "nba";
@@ -133,12 +134,16 @@ export const MOMENT_KINDS: Record<MomentSport, MomentKind[]> = {
     },
     {
       kind: "next_goal", label: "Next goal", call: "Goal watch!", lockSecs: 20, templates: [],
-      write: () => {
-        const r = defaultGoalRates(SOCCER_TABLE);
-        const p = 1 - Math.exp(-((r.home + r.away) * 5) / 90);
+      write: ({ state }) => {
+        const w = goalWindow(state, 5);
+        const tonight = w.seen.minutes >= 1
+          ? ` ${w.seen.events} goal${w.seen.events === 1 ? "" : "s"} in ${Math.round(w.seen.minutes)} minutes tonight moves the rate to ${w.perGame.toFixed(1)} a match (Bayesian update),`
+          : "";
         return {
-          text: "Goal in the next 5 minutes?", short: "Goal in 5 min?", prior: p,
-          rationale: `Matches average ${(r.home + r.away).toFixed(1)} goals, so a goal in any 5 minutes is about ${pct(p)} (Poisson).`,
+          text: "Goal in the next 5 minutes?", short: "Goal in 5 min?", prior: w.p,
+          rationale: tonight
+            ? `Matches average ${w.leaguePerGame.toFixed(1)} goals;${tonight} so a goal in the next 5 minutes is about ${pct(w.p)}.`
+            : `Matches average ${w.leaguePerGame.toFixed(1)} goals, so a goal in any 5 minutes is about ${pct(w.p)}.`,
         };
       },
     },
@@ -170,9 +175,15 @@ export const MOMENT_KINDS: Record<MomentSport, MomentKind[]> = {
     },
     {
       kind: "three", label: "From deep", call: "Three-point watch!", lockSecs: 15, templates: ["nba.three_window"],
-      write: () => {
-        const p = threeInWindowProb(60);
-        return { text: "A made three in the next minute?", short: "Three in a minute?", prior: p, rationale: `About ${Math.round(NBA.threesPerMinute * 48)} threes go in per game, so one in any minute is ${pct(p)} (Poisson).` };
+      write: ({ state }) => {
+        const w = threeWindow(state, 60);
+        const tonight = w.seen.minutes >= 2
+          ? ` ${w.seen.events} in ${Math.round(w.seen.minutes)} minutes tonight puts the pace at ${Math.round(w.perGame)} (Bayesian update),`
+          : "";
+        const rationale = tonight
+          ? `About ${Math.round(w.leaguePerGame)} threes go in per game;${tonight} so one in the next minute is ${pct(w.p)}.`
+          : `About ${Math.round(w.leaguePerGame)} threes go in per game, so one in any minute is ${pct(w.p)}.`;
+        return { text: "A made three in the next minute?", short: "Three in a minute?", prior: w.p, rationale };
       },
     },
   ],

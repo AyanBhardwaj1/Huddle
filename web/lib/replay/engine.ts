@@ -12,6 +12,7 @@ import type {
   TeamRef,
 } from './types';
 import { clamp, normalCdf, normalInv, normalizePrior, pct } from './math';
+import { threeWindow } from '../micro/live';
 import {
   conversionProb,
   defaultNflStrength,
@@ -52,7 +53,6 @@ import {
   nbaWinProb,
   nearestHalfPoint,
   nextScoreProb,
-  threeInWindowProb,
   type NbaStrength,
 } from './nba';
 
@@ -814,8 +814,9 @@ export class HuddleQuestionEngine {
 
     // Start of quarters 2-4: a made three in the first two minutes?
     if (event.type === 'period_start' && period >= 2 && period <= 4) {
-      const p = threeInWindowProb(120);
-      const rationale = `NBA teams combine for about ${Math.round(NBA.threesPerMinute * 48)} made threes a game, so at least one in any two minutes is about ${pct(p)} (Poisson).`;
+      const w = threeWindow(state, 120);
+      const p = w.p;
+      const rationale = `NBA teams combine for about ${Math.round(w.leaguePerGame)} made threes a game; ${w.seen.events} in ${Math.round(w.seen.minutes)} minutes tonight puts the pace at ${Math.round(w.perGame)} (Gamma-Poisson update), so at least one in the next two minutes is about ${pct(p)}.`;
       out.push({
         templateId: TEMPLATES.nbaThree, kind: 'moment', question: `A made three in the first 2 minutes of the ${ordinal(period)} quarter?`, hook: 'Fresh quarter. Anyone hot from deep?',
         outcomes: YES_NO, prior: normalizePrior({ yes: p, no: 1 - p }), lockAfterSecs: 12,

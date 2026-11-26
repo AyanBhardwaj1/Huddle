@@ -1,0 +1,151 @@
+// Ladders: linked micromarkets on one moment, priced jointly from the sport models.
+//
+//   NFL  3rd down   -> convert?  -> touchdown on this drive?
+//   NBA  FT trip    -> make the 1st? -> make the 2nd?            (shooter form links the two)
+//   Soccer corner   -> shot on target? -> goal from it?          (no goal without a shot on target)
+//
+// Each ladder is a joint prior over its legs (space.jointPrior: max entropy given the model's marginals and
+// the conditional that links them), ready for a ComboMarket. The parlay of all legs is priced from the joint,
+// not as a product of the legs: `premium` is how far the correlation moves it from the independent price.
+import { conversionProb, driveResultProbs } from "../replay/nfl";
+import { NBA } from "../replay/nba";
+import { cornerShotOnTargetProb } from "../replay/soccer";
+import { createCombo, type ComboMarket } from "./combo";
+import { atLeast, frechet, independent, jointFromPhi, jointPrior, phi, prob, type Dist, type LinkSpec } from "./space";
+
+export interface Leg {
+  text: string;
+  short: string;
+  prior: number;
+}
+
+export interface Ladder {
+  kind: string;
+  legs: Leg[];
+  joint: Dist;
+  /** Price of every leg hitting, from the joint. */
+  parlay: number;
+  /** Parlay price if the legs were independent (product of the legs). */
+  independentParlay: number;
+  /** parlay / independentParlay - 1: positive when the legs help each other. */
+  premium: number;
+  /** Correlation between consecutive legs (phi coefficient). */
+  links: number[];
+  rationale: string;
+}
+
+/**
+ * Keep every state alive: a combo market needs mass > 0 on each (the model is never certain: a deflected
+ * corner can go in without a shot on target). 0.5% also caps the subsidy at b ln 200, about 5.3 b.
+ */
+const FLOOR = 0.005;
+
+function build(kind: string, legs: Leg[], links: LinkSpec[], rationale: string): Ladder {
+  const ps = legs.map((l) => l.prior);
+  // A link at a Frechet edge (no goal without a shot on target) would need a zero state, which IPF only
+  // approaches in the limit: keep each linked joint FLOOR inside its bounds so the fit converges exactly.
+  const inside = links.map((l) => {
+    const pi = ps[l.i]!;
+    const pj = ps[l.j]!;
+    const raw = l.joint ?? (l.jGivenI !== undefined ? pi * l.jGivenI : jointFromPhi(pi, pj, l.phi ?? 0));
+    const { lo, hi } = frechet(pi, pj);
+    const joint = lo + FLOOR <= hi - FLOOR ? Math.min(hi - FLOOR, Math.max(lo + FLOOR, raw)) : raw;
+    return { i: l.i, j: l.j, joint };
+  });
+  const joint = floorByMixing(jointPrior(ps, inside).dist, independent(ps));
+  const k = legs.length;
+  const parlay = prob(joint, atLeast(k, k));
+  const independentParlay = legs.reduce((a, l) => a * l.prior, 1);
+  return {
+    kind, legs, joint, parlay, independentParlay, premium: parlay / independentParlay - 1,
+    links: legs.slice(1).map((_, i) => phi(joint, i, i + 1)), rationale,
+  };
+}
+
+/**
+ * Lift every state to at least FLOOR by mixing with the independent joint: (1 - e) fit + e indep. Both have the
+ * same marginals, so the legs keep their model prices exactly and only the correlation shrinks, by the
+ * smallest e that works. (If independence itself is below the floor somewhere, clip and renormalise.)
+ */
+function floorByMixing(fit: Dist, indep: Dist): Dist {
+  let e = 0;
+  fit.forEach((f, s) => {
+    const u = indep[s]!;
+    if (f < FLOOR && u > FLOOR) e = Math.max(e, (FLOOR - f) / (u - f));
+  });
+  const mixed = fit.map((f, s) => (1 - e) * f + e * indep[s]!);
+  if (mixed.every((x) => x >= FLOOR * 0.999)) return mixed;
+  const clipped = mixed.map((x) => Math.max(FLOOR, x));
+  const t = clipped.reduce((a, b) => a + b, 0);
+  return clipped.map((x) => x / t);
+}
+
+const pct = (p: number) => `${Math.round(p * 100)}%`;
+
+/** NFL: convert this 3rd down, then score a touchdown on the drive. */
+export function nflThirdDownLadder(s: { distance?: number; yardline?: number; secondsRemaining?: number; team?: string | null } = {}): Ladder {
+  const distance = s.distance ?? 5;
+  const yardline = s.yardline ?? 50;
+  const secondsRemaining = s.secondsRemaining ?? 1800;
+  const convert = conversionProb({ down: 3, distance, yardline, scoreDiff: 0, secondsRemaining }).p;
+  const after = Math.min(99, yardline + distance);
+  const tdIfConvert = driveResultProbs({ yardline: after, scoreDiff: 0, secondsRemaining }).td;
+  // Miss on 3rd: the drive lives only if they go for it on 4th and make it (conversionProb folds in the go rate).
+  const fourth = conversionProb({ down: 4, distance, yardline, scoreDiff: 0, secondsRemaining }).p;
+  const tdIfMiss = fourth * tdIfConvert;
+  const td = convert * tdIfConvert + (1 - convert) * tdIfMiss;
+  const who = s.team ? `the ${s.team}` : "they";
+  return build(
+    "nfl.third_down_ladder",
+    [
+      { text: `Do ${who} convert on 3rd & ${distance}?`, short: "Convert?", prior: convert },
+      { text: `Touchdown on this drive?`, short: "TD this drive?", prior: td },
+    ],
+    [{ i: 0, j: 1, jGivenI: tdIfConvert }],
+    `Convert ${pct(convert)}; a first down at the ${after > 50 ? `opponent ${100 - after}` : `own ${after}`} scores a TD ${pct(tdIfConvert)} of the time, a miss only ${pct(tdIfMiss)} (they must go for it on 4th and make it).`,
+  );
+}
+
+/**
+ * NBA: both free throws. Makes are not independent: a shooter's true rate varies around the league's 78%,
+ * so a make is evidence of a good shooter. With a Beta(78% mean, concentration kappa) prior over shooters,
+ * P(2nd | 1st) = (alpha + 1) / (kappa + 1) > 78%.
+ */
+export function nbaFreeThrowLadder(opts: { player?: string; rate?: number; kappa?: number } = {}): Ladder {
+  const p = opts.rate ?? NBA.ftPct;
+  const kappa = opts.kappa ?? 12; // spread of shooter quality: sd of the rate about 11 points
+  const alpha = p * kappa;
+  const secondGivenFirst = (alpha + 1) / (kappa + 1);
+  const name = opts.player ?? "the shooter";
+  return build(
+    "nba.ft_ladder",
+    [
+      { text: `Does ${name} make the first free throw?`, short: "1st FT?", prior: p },
+      { text: `Does ${name} make the second?`, short: "2nd FT?", prior: p },
+    ],
+    [{ i: 0, j: 1, jGivenI: secondGivenFirst }],
+    `League rate ${pct(p)}; shooters differ (Beta prior, concentration ${kappa}), so a make lifts the second to ${pct(secondGivenFirst)}.`,
+  );
+}
+
+/** Soccer: a shot on target from this corner, then a goal from it (a goal needs a shot on target). */
+export function soccerCornerLadder(opts: { goalGivenSot?: number } = {}): Ladder {
+  const sot = cornerShotOnTargetProb();
+  const goalGivenSot = opts.goalGivenSot ?? 0.3; // on-target headers and volleys from set pieces
+  const goal = sot * goalGivenSot;
+  return build(
+    "soccer.corner_ladder",
+    [
+      { text: "Shot on target from this corner?", short: "On target?", prior: sot },
+      { text: "Goal from this corner?", short: "Corner goal?", prior: goal },
+    ],
+    [{ i: 0, j: 1, joint: goal }],
+    `${pct(sot)} of corners bring a shot on target and about ${pct(goalGivenSot)} of those go in, so ${pct(goal)} end in a goal.`,
+  );
+}
+
+/** A combo market for a ladder: depth `b`, or the b whose worst-case house subsidy is `subsidy` dollars. */
+export function ladderMarket(l: Ladder, opts: { b?: number; subsidy?: number } = {}): ComboMarket {
+  const b = opts.b ?? (opts.subsidy !== undefined ? opts.subsidy / Math.log(1 / Math.min(...l.joint)) : 10);
+  return createCombo(l.joint, b);
+}

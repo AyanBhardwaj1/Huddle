@@ -54,6 +54,7 @@ On the box (or `/kiosk?id=1`), pick **England v Argentina** (World Cup semi-fina
 | **One sound everywhere** | The TV page and the browser box preview play the box speaker's exact queue (same files, same order, same skip rules), so the room hears one announcer | `components/tv/roomAudio.ts`, `components/kioskSpeaker.ts` |
 | **Built-in wallet** | In Solana games each player gets a per-player devnet wallet: **Pay instantly** is one tap, the house pays the fee | `lib/solana.ts`, `app/api/lobby/[code]/deposit/instant` |
 | **Solana money, invisible** | Demo money by default. `MONEY_MODE=solana`: buy in with **Solana Pay** (scan a QR with any Solana wallet, devnet USDC, or **pay on the box**), cash out to any Solana address; the treasury pays all fees. `SETTLEMENT=vault`: each party's money sits in its own **Anchor program vault** and the game settles on chain from box-signed balances verified by the Ed25519 program. A **QuickNode Stream** credits deposits the moment they land. See [Solana](#solana) | `lib/solana.ts`, `lib/vault.ts`, `lib/quicknode.ts` |
+| **Micromarket math engine** | Linked micromarkets on one moment (convert? then TD?) priced by one combinatorial LMSR with closed-form parlays, conditional bets, legs that resolve one at a time and a proven house loss bound; max-entropy joint priors; liquidity-sensitive LMSR; Gamma-Poisson window pricing that learns tonight's scoring rate (live in *Next goal* and *From deep*); Hedge/log-pool forecast blending; impact-aware Kelly. Derivations in [docs/micromarkets.md](docs/micromarkets.md) | `lib/micro/` |
 | **Kickoff design, green + ivory** | The original Huddle "Kickoff" look and motion (kinetic questions, rolling odds, LED-ring countdown, split bar, result flood, confetti, podium) recoloured green on ivory. One kit and one set of tokens for the phones, the TV page and the box preview; the box firmware draws the same design | `components/huddle/` (kit), `app/globals.css` (tokens), `components/phone/`, `components/tv/`, `firmware/kiosk_screen/ui.cpp` |
 
 Data contract, env vars and human setup steps: [`web/CONTRACT.md`](web/CONTRACT.md).
@@ -66,7 +67,7 @@ This README is the main reference for anyone working on the repo. The original s
 
 | Piece | State |
 |---|---|
-| Website (lobby, games, four play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (124 tests) and `npm run build` pass. |
+| Website (lobby, games, four play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (152 tests) and `npm run build` pass. |
 | Kiosk firmware (ESP32-S3 touchscreen) | **Flashed and running on the real box.** Everything added since is delivered through the screen JSON, so it works on the flashed firmware without a reflash. The new logo on the boot and connecting screens shows after the next flash. |
 | Speaker ESP32 + I2S amp | **Running on the box**: plays the room sounds and the ElevenLabs announcer from `/api/kiosk/audio`. |
 | NFC | A passive NFC sticker holding `https://<site>/k/1`: tap to join, and after the final whistle tap to collect. |
@@ -86,6 +87,7 @@ docs/                      <- original spec PDF
 web/                       <- the website (Next.js 16, TypeScript). Vercel root directory = web
   config/games.json        <- games, clips, questions, lock timestamps (edit this to add games)
   lib/lmsr.ts              <- pricing math (pure functions, shared by server and phones)
+  lib/micro/               <- micromarket math engine: combinatorial LMSR, ladders, LS-LMSR, Bayesian hazard, blending, Kelly (docs/micromarkets.md)
   lib/lobby.ts             <- lobby state machine, trades, payouts, public view
   lib/kiosk.ts             <- what the kiosk shows + what each kiosk tap does
   lib/money.ts             <- demo money, Coinbase Onramp, USDC payouts
