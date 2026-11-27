@@ -393,7 +393,10 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
       if (win) both += pmf(i, lh) * pmf(j, la) * (i / (i + j)) * win;
     }
     const p1 = (lh / Math.max(1e-9, tot)) * (1 - Math.exp(-tot));
-    const p2 = sport === "soccer" ? target.home : target.home;
+    const p2 = target.home;
+    // The win leg is the market's own price; when the fit cannot match it (a price far from what the score says),
+    // the model's joint is capped at both legs so the ladder stays a coherent pair of prices.
+    both = Math.min(both, p1, p2);
     if (p1 > 0.001) {
       ladder = {
         legs: [`${names.home} score next`, `${names.home} win`], tags: ["Score next", "Win"], p1, p2, joint: both, independent: p1 * p2, given: both / p1,

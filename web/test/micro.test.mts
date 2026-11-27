@@ -723,3 +723,20 @@ test("in-play ladder: the joint never beats either leg, at a break or mid-period
     }
   }
 });
+
+test("every derived ladder: the joint never beats either leg (all sports, pregame and in play)", () => {
+  const bad: string[] = [];
+  const check = (tag: string, lad: { joint: number; p1: number; p2: number } | null | undefined) => {
+    if (lad && (lad.joint > lad.p1 + 1e-9 || lad.joint > lad.p2 + 1e-9)) bad.push(`${tag}: ${lad.joint.toFixed(4)} vs ${lad.p1.toFixed(4)}, ${lad.p2.toFixed(4)}`);
+  };
+  for (const lg of ["NFL", "NBA", "NCAAM", "NHL", "EPL", "UCL"]) {
+    for (const p of [0.08, 0.3, 0.5, 0.7, 0.92]) {
+      const q = lg === "EPL" || lg === "UCL" ? { home: p * 0.75, away: (1 - p) * 0.75, draw: 0.25 } : { home: p, away: 1 - p };
+      check(`${lg} pre ${p}`, D.deriveMicros(lg, q, { home: "A", away: "B" })?.ladder);
+      for (const [hs, as, period, clockSecs, minute] of [[0, 0, 1, 500, 20], [1, 0, 2, 300, 70], [0, 2, 2, 60, 85], [3, 3, 3, 900, null]] as const) {
+        check(`${lg} in ${p} ${hs}-${as} P${period}`, D.deriveInPlay(lg, q, { home: "A", away: "B" }, { homeScore: hs, awayScore: as, period, clockSecs, minute } as never)?.ladder);
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+});
