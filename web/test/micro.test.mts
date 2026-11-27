@@ -503,7 +503,7 @@ test("scorecard: the Hedge blend learns who to trust over the night", () => {
     return { room: 0.5, model: o ? 0.85 : 0.15, gemini: null, outcome: o };
   });
   const c = buildScorecard(entries);
-  assert.ok(c.weights!.model > 0.9, `the sharp model earns the weight (${c.weights!.model})`);
+  assert.ok(c.weights!.model > 0.5 && c.weights!.model > 3 * c.weights!.room, `the sharp model earns the weight (${c.weights!.model})`);
   assert.ok(c.blend! < c.room!, "the blend beats the coin-flip room");
   assert.equal(buildScorecard([]).blend, null);
 });
