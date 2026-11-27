@@ -91,7 +91,7 @@ export default function Home() {
                     setCode(e.target.value);
                     setTried(false);
                   }}
-                  placeholder="ABCD"
+                  placeholder="ABCD…"
                   autoCapitalize="characters"
                   autoComplete="off"
                   autoCorrect="off"
@@ -120,6 +120,20 @@ export default function Home() {
 
             <div className="hm-host hd-card hd-rise" style={d(480)}>
               <h2 className="ph-h3">Hosting tonight?</h2>
+              <a className="hm-link hm-link-prime" href="/host">
+                <span>
+                  <b>Host from this phone or laptop</b>
+                  <span className="hm-link-d">No box needed. Pick a game, share the code, call the moments. On a laptop the TV board sits next to the controls.</span>
+                </span>
+                <Icon name="arrowRight" size={18} />
+              </a>
+              <a className="hm-link" href="/live">
+                <span>
+                  <b>Live odds board</b>
+                  <span className="hm-link-d">Gemini’s live sports prices, with the micromarkets our models build from them.</span>
+                </span>
+                <Icon name="arrowRight" size={18} />
+              </a>
               <a className="hm-link" href="/kiosk?id=1">
                 <span>
                   <b>Box screen</b>
