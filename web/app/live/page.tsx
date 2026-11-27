@@ -97,14 +97,39 @@ export default function LivePage() {
   // The parlay slip: moments from any games, opened in the party as one multi-leg ladder.
   const [slip, setSlip] = useState<SlipLeg[]>([]);
   const [slipBusy, setSlipBusy] = useState(false);
+  // The slip survives a reload in this browser (a convenience: prices are re-read when it is opened).
+  const loaded = useRef(false);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("huddle:slip") ?? "[]") as SlipLeg[];
+      if (Array.isArray(saved)) setSlip(saved.filter((x) => x && typeof x.key === "string" && typeof x.prior === "number").slice(0, SLIP_MAX));
+    } catch {
+      /* nothing saved */
+    }
+    loaded.current = true;
+  }, []);
+  useEffect(() => {
+    if (!loaded.current) return;
+    try {
+      localStorage.setItem("huddle:slip", JSON.stringify(slip));
+    } catch {
+      /* private mode */
+    }
+  }, [slip]);
   const toggleSlip = (leg: SlipLeg) =>
     setSlip((x) => (x.some((y) => y.key === leg.key) ? x.filter((y) => y.key !== leg.key) : x.length >= SLIP_MAX ? x : [...x, leg]));
+  // Each leg at its price on the board right now (a leg added minutes ago has moved with the game).
+  const slipNow = slip.map((leg) => {
+    const [gameId, microId] = leg.key.split(":");
+    const p = data?.games.find((g) => g.id === gameId)?.derived?.micros.find((m) => m.id === microId)?.p;
+    return typeof p === "number" ? { ...leg, prior: p } : leg;
+  });
   const openSlip = async () => {
     if (!party || slip.length < 2) return;
     setSlipBusy(true);
     try {
       await api(`/api/lobby/${party.code}/custom`, {
-        body: { ladder: { legs: slip.map((g) => ({ text: g.text, tag: g.tag, prior: g.prior })), rationale: `A ${slip.length}-leg slip from the live board, legs priced from Gemini's live odds.` } },
+        body: { ladder: { legs: slipNow.map((g) => ({ text: g.text, tag: g.tag, prior: g.prior })), rationale: `A ${slip.length}-leg slip from the live board, legs priced from Gemini's live odds.` } },
       });
       setNote({ text: `Parlay open in party ${party.code}: ${slip.length} legs. Settle each one from your host screen as it happens.`, ok: true });
       setSlip([]);
@@ -235,7 +260,7 @@ export default function LivePage() {
           ))}
         </ul>
 
-        <Slip legs={slip} onRemove={(k) => setSlip((x) => x.filter((y) => y.key !== k))} onClear={() => setSlip([])} onOpen={openSlip} canOpen={!!party?.ready} busy={slipBusy} />
+        <Slip legs={slipNow} onRemove={(k) => setSlip((x) => x.filter((y) => y.key !== k))} onClear={() => setSlip([])} onOpen={openSlip} canOpen={!!party?.ready} busy={slipBusy} />
 
         <footer className="lv-foot ph-hint">
           Prices are Gemini’s, with the bookmaker margin removed. Micromarkets are our models’ fair values, not offers: open one in a Huddle party to trade it with friends.
