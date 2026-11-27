@@ -148,6 +148,43 @@ unchanged after it resolves). The caption leads with the call: "Penalty called! 
 - HTTP for screens other than the ESP32: `GET /api/lobby/:code/moment` lists them; `POST /api/lobby/:code/moment {kind}`
   opens one (x-kiosk-key if set).
 
+## Micromarkets (Nov 27): ladders, live questions, the live board
+
+Math and proofs: [`docs/micromarkets.md`](../docs/micromarkets.md). Everything below is additive: the ESP32 needs no
+reflash (ladder legs and live games reach the box as ordinary `odds` rows and screen titles).
+
+**Ladder moments.** In Market mode, *3rd down*, *Timeout*, *Free throws* and *Corner* open linked legs on one
+combinatorial market maker (`lib/ladderLobby.ts`). The main card (and the box's market/locked screens) is the
+active leg; when the host (or, in replayed NFL/NBA games, the play-by-play) settles it, trading reopens on the next
+leg for the moment's window, at its conditional price. Payouts come from the joint result at the last leg.
+
+- publicView `market.ladder`: `{kind, rationale, active, legs: [{text, short, tag, prior, outcome, price}],
+  parlay, parlayAtOpen, independentParlay, options: [{id, label, price, pays, gets: {"100","200","500": cents back}}],
+  bets: [{name, label, cents, at}], volume, mine: {spent, mark, scenarios: [{label, prob, cents}]} | null, houseBound}`
+- publicView `market.trades[].label`: set for ladder bets other than the main card's Yes/No ("Parlay: Convert + TD").
+- Box: title `Called it!  ·  Step 1 of 2`, odds page rows for the other open legs and `All of it: Convert + TD`
+  (`All 3 legs` with three or more); the box's trade list keeps main-card Yes/No trades only.
+
+**Live questions.** A question on a real game from the live board, priced at the model's fair value, trading on the
+liquidity-sensitive LMSR (`market.ls = {alpha, q, q0}` in publicView so phones preview payouts exactly). With a `ref`,
+the Gemini-implied price is re-derived every 15 s and shown as `market.gemini` (`label: "it"`).
+
+**Live sports night** (`game.livePick` in `config/games.json`): the box offers a **Live pick** call
+(`moment:live_pick`), which opens the busiest in-play game's two-leg ladder, or its most uncertain moment. The
+box's odds page lists the games in progress (`source: "gemini"`); the call is greyed out when nothing is pickable.
+publicView `game.livePick` tells the TV to show "On right now".
+
+| Route | Body | Returns |
+|---|---|---|
+| `POST /api/lobby/:code/ladder` (x-player-token) | `{target, cents}`; target `leg:<i>:yes\|no`, `parlay`, `if:<i>` | `{shares, price, priceAfter, label}`. `if:<i>` is refunded unless leg i-1 hits |
+| `POST /api/lobby/:code/custom` (x-kiosk-key if set) | `{text, prior, rationale?, lockSecs? (10..120), label?, ref?: {event, micro, league}}` | `{market: {text, yesCents, lockIn}}`: a live question, between questions only |
+| `POST /api/lobby/:code/custom` (x-kiosk-key if set) | `{ladder: {game?, legs: [{text, tag?, prior}] (2..4), joint?, rationale?}}` | a live ladder; `joint` only for two legs of one game (otherwise independent legs: a parlay slip) |
+| `POST /api/lobby/:code/moment` | `{kind: "live_pick"}` | Live pick from a screen other than the box (games with `livePick`) |
+| `GET /api/live` `?league=NFL,NBA&limit=48` | | `{asOf, live, source, note, leagues, count, games: [{id, league, title, startTime, live, url, volume, home: {code, name, prob, short}, away, draw, score: {home, away, display, state} \| null, derived: {sport, fair, model, micros: [{id, label, p, how}], ladder} \| null, total: {kind: "points", mu, sigma} \| {kind: "goals", lambda, scored} \| null}]}`. Games in progress first. Gemini discovery cached 2 min; in-play moneylines and total ladders re-read every 20-30 s; ESPN scores every 30 s. Never 5xx for an upstream |
+
+Pages: `/host` (run a party from a phone or laptop; `?box=1&key=..` drives a physical box), `/solo` (one phone vs the
+market on a replayed game), `/live` (the live board, "Open in my party", the parlay slip), `/math` (six labs).
+
 ## New routes
 
 | Route | Body | Returns |
