@@ -426,7 +426,7 @@ export function ResultReveal({ m, compact = false }: { m: M; compact?: boolean }
         />
       )}
       <div className="tv-reveal-body">
-        <p className="hd-fade tv-reveal-kicker">{voided ? "Voided" : `Result · question ${m.qIndex + 1}`}</p>
+        <p className="hd-fade tv-reveal-kicker">{voided ? "Voided" : m.ladder ? "Result · the whole ladder" : m.moment ? "Result · called moment" : `Result · question ${m.qIndex + 1}`}</p>
         <p className="tvq hd-fade tv-reveal-q">{m.text}</p>
         <div className="tv-reveal-track" aria-hidden="true">
           <SplitBar parts={yesNo(atLock)} className="hd-drain tv-reveal-split" />
