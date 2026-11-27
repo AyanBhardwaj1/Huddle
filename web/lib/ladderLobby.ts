@@ -188,6 +188,13 @@ export function ladderBuy(s: LadderState, player: { id: string; name: string }, 
   return { shares: fill.shares, price: before, priceAfter: priceOf(s, t), label: t.label };
 }
 
+/** Shares a conditional bet buys for `dollars` (combo.spendGiven's closed form, without placing it). */
+function sharesGiven(s: LadderState, t: Target, dollars: number): number {
+  const pab = combo.priceGiven(s.combo, t.event, t.given!);
+  if (pab === null || pab <= 0) return 0;
+  return s.combo.b * (Math.log(Math.exp(dollars / s.combo.b) - 1 + pab) - Math.log(pab));
+}
+
 /** Recompute every player's mark-to-market value (cents). */
 export function remark(s: LadderState): void {
   for (const [pid, h] of Object.entries(s.holdings)) s.marks[pid] = Math.max(0, Math.round(combo.positionStats(s.combo, h).mark * 100));
@@ -245,7 +252,12 @@ export interface LadderOption {
   price: number;
   /** Dollars back per $1 staked at this price. */
   pays: number;
+  /** Exact cents back if it hits, for the phone's stake chips (price impact included): cents staked -> cents back. */
+  gets: Record<string, number>;
 }
+
+/** The phone's stake chips (components/phone/LadderPanel.tsx). */
+export const LADDER_CHIPS = [100, 200, 500];
 
 export function ladderView(s: LadderState, me: string | null) {
   const k = s.combo.k;
@@ -254,7 +266,12 @@ export function ladderView(s: LadderState, me: string | null) {
     try {
       const t = parseTarget(s, id);
       const p = priceOf(s, t);
-      options.push({ id, label: t.label, price: p, pays: p > 0 ? 1 / p : 0 });
+      const gets: Record<string, number> = {};
+      for (const c of LADDER_CHIPS) {
+        const x = t.given ? sharesGiven(s, t, c / 100) : combo.sharesForSpend(s.combo, t.event, c / 100);
+        gets[c] = Math.floor(x * 100 + 1e-6);
+      }
+      options.push({ id, label: t.label, price: p, pays: p > 0 ? 1 / p : 0, gets });
     } catch {
       /* not tradeable now */
     }

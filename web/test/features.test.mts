@@ -741,3 +741,17 @@ test("live parlay slip: up to four moments from different games, independent leg
   assert.equal(totalMoney(l), deposited(l));
   await assert.rejects(lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, { legs: [...legs, ...legs] }, now)), /at most four/);
 });
+
+test("ladder chips preview exactly what the bet pays (price impact included)", async () => {
+  const { code, tokens } = await setup("football");
+  let l = await lobby.mutate(code, (x, now) => lobby.openMoment(x, "third_down", now));
+  for (const id of ["parlay", "if:1", "leg:1:no"]) {
+    l = (await lobby.getLobby(code))!;
+    const opt = lobby.publicView(l, tokens[0], "http://x").market!.ladder!.options.find((o) => o.id === id)!;
+    let shares = 0;
+    await lobby.mutate(code, (x, now) => {
+      shares = lobby.buyLadder(x, lobby.requirePlayer(x, tokens[0]), id, 200, now).shares;
+    });
+    assert.equal(opt.gets["200"], Math.floor(shares * 100 + 1e-6), id);
+  }
+});

@@ -110,10 +110,10 @@ export function LadderPanel({
                         className={cx("ph-chip hd-pop hd-press", placing === c && "busy", placing !== null && placing !== c && "dim")}
                         disabled={busy || placing !== null || c > balance}
                         onClick={() => place(o.id, c)}
-                        aria-label={`Pay ${usd(c)} on ${o.label}, get about ${usd(Math.floor(c * o.pays))} if it hits`}
+                        aria-label={`Pay ${usd(c)} on ${o.label}, get ${usd(o.gets?.[c] ?? Math.floor(c * o.pays))} if it hits`}
                       >
                         <span className="hd-num ph-chip-amt">{usdShort(c)}</span>
-                        <span className="ph-chip-get">{placing === c ? "Placing…" : `get ~${usd(Math.floor(c * o.pays))}`}</span>
+                        <span className="ph-chip-get">{placing === c ? "Placing…" : `get ${usd(o.gets?.[c] ?? Math.floor(c * o.pays))}`}</span>
                       </button>
                     ))}
                   </div>
