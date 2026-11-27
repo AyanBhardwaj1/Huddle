@@ -179,7 +179,10 @@ export function deriveMicros(league: string, q: Quote, names: { home: string; aw
     for (let i = 1; i <= 12; i++) for (let j = 0; j < i; j++) both += pmf(i, lh) * pmf(j, la) * (i / (i + j));
     const p1 = (lh / tot) * (1 - Math.exp(-tot));
     const win = poissonMatch(lh, la).home;
-    ladder = { legs: [`${names.home} score first`, `${names.home} win`], tags: ["Score first", "Win"], p1, p2: win, joint: both, independent: p1 * win, given: both / p1 };
+    ladder = {
+      legs: [`${names.home} score first`, `${names.home} win`], tags: ["Score first", "Win"], p1, p2: win, joint: both, independent: p1 * win, given: both / p1,
+      rules: [{ kind: "next", team: "home", base: { home: 0, away: 0 } }, { kind: "win", team: "home" }],
+    };
   } else if (sport === "basketball" || sport === "football") {
     const sd = SCALE[L]?.sd ?? (sport === "basketball" ? 12 : 14);
     const mu = sd * normalInv(Math.min(0.99, Math.max(0.01, fair.home)));
@@ -198,7 +201,12 @@ export function deriveMicros(league: string, q: Quote, names: { home: string; aw
       },
       { id: "q1", label: `${names.home} win the first quarter`, p: clamp01(1 - normalCdf((0.5 - mu / 4) / (sd / 2))), how: "A quarter of the drift, sd / 2" },
     );
-    ladder = { legs: [`${names.home} lead at half`, `${names.home} win`], tags: ["Lead at half", "Win"], p1: w.leadAtHalf, p2: w.win, joint: w.both, independent: w.leadAtHalf * w.win, given: w.both / w.leadAtHalf };
+    // "Lead at half" is outscoring them from 0-0 to the end of the first half (period 1 in two-half leagues).
+    const half = Math.max(1, Math.round((SHAPE[L]?.periods ?? 4) / 2));
+    ladder = {
+      legs: [`${names.home} lead at half`, `${names.home} win`], tags: ["Lead at half", "Win"], p1: w.leadAtHalf, p2: w.win, joint: w.both, independent: w.leadAtHalf * w.win, given: w.both / w.leadAtHalf,
+      rules: [{ kind: "segment", team: "home", period: half, base: { home: 0, away: 0 } }, { kind: "win", team: "home" }],
+    };
   } else if (sport === "hockey") {
     const goals = SCALE[L]?.goals ?? 6;
     // Split the total so that P(home wins) = regulation win + half the regulation ties (a coin-flip overtime).
@@ -393,7 +401,10 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     }
     return { sport, fair, model, micros, ladder };
   }
-  return deriveMicros(league, q, names);
+  // Other sports in play get the pregame numbers; their rules assume 0-0 at the start, so they are dropped.
+  const pre = deriveMicros(league, q, names);
+  if (pre?.ladder?.rules) pre.ladder = { ...pre.ladder, rules: undefined };
+  return pre;
 }
 
 /** "Cornhuskers at Hawkeyes: a one-score finish (8 or fewer)" (a party needs to know which game). */

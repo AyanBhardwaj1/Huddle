@@ -704,4 +704,8 @@ test("live legs settle from the scoreboard: segment, win, next goal", () => {
   // The board's live ladders carry these rules.
   const d = D.deriveInPlay("NFL", { home: 0.7, away: 0.3 } as never, { home: "Steelers", away: "Broncos" }, { homeScore: 14, awayScore: 5, period: 2, clockSecs: 230, minute: null } as never);
   assert.deepEqual(d?.ladder?.rules?.[0], { kind: "segment", team: "home", period: 2, base: { home: 14, away: 5 } });
+  // Pregame: lead at half is the first half from 0-0 (period 1 in two-half college basketball), score first from 0-0.
+  assert.deepEqual(D.deriveMicros("NFL", { home: 0.6, away: 0.4 }, { home: "Steelers", away: "Broncos" })?.ladder?.rules?.[0], { kind: "segment", team: "home", period: 2, base: { home: 0, away: 0 } });
+  assert.equal((D.deriveMicros("NCAAM", { home: 0.6, away: 0.4 }, { home: "Duke", away: "UNC" })?.ladder?.rules?.[0] as { period: number }).period, 1);
+  assert.deepEqual(D.deriveMicros("EPL", { home: 0.45, away: 0.3, draw: 0.25 }, { home: "Chelsea", away: "Forest" })?.ladder?.rules?.[0], { kind: "next", team: "home", base: { home: 0, away: 0 } });
 });
