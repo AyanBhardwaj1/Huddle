@@ -19,6 +19,7 @@ Everything runs on **one website** (Next.js on Vercel, Upstash Redis). The kiosk
 | Live site (home: join with a code) | https://huddle-live-eight.vercel.app |
 | Host from a phone or laptop (no box needed) | https://huddle-live-eight.vercel.app/host (`?box=1` drives the real box) |
 | Live odds board (Gemini prices + micromarkets inside each game) | https://huddle-live-eight.vercel.app/live |
+| The math, hands on (ladder market maker, learning rates, Kelly) | https://huddle-live-eight.vercel.app/math |
 | Box screen in a browser (with the box speaker's audio) | https://huddle-live-eight.vercel.app/kiosk?id=1 |
 | Phone (join and play) | `https://huddle-live-eight.vercel.app/l/CODE` (CODE = the 4-letter party code on the box) |
 | TV page (live odds, leaderboard, announcer) | `https://huddle-live-eight.vercel.app/watch/CODE` |
@@ -59,6 +60,8 @@ On the box (or `/kiosk?id=1`), pick **England v Argentina** (World Cup semi-fina
 | **Ladder moments** | *3rd down*, *Free throws* and *Corner* open linked legs (convert, then TD this drive) on one combinatorial market maker: trade any leg, the parlay, or "TD if they convert" (refunded if not); when a leg settles, trading reopens on the next at its conditional price; payouts come from the joint result. Phone ladder panel, TV ladder card, box odds rows | `lib/ladderLobby.ts`, `components/phone/LadderPanel.tsx` |
 | **Host without the box** | `/host` runs the whole party from a phone or a laptop (a private web box on the kiosk API); on a laptop the TV board sits beside the controls. `?box=1` drives the physical box from your phone | `app/host/` |
 | **Live odds board** | `/live`: every Gemini sports market, de-vigged, with the moments inside each game (halftime lead, overtime, a comeback, the next goal) priced by scoring models from the live price; in-play games use ESPN's score and clock. "Open in my party" sends any of them to your friends' phones; *Live sports night* is a party for whatever is on TV | `app/live/`, `lib/micro/derive.ts`, `lib/espn.ts` |
+| **Live pick on the box** | *Live sports night*: the box's **Live pick** call opens the most uncertain moment of the busiest game in progress, priced from Gemini's live odds and ESPN's score; while it trades, the Gemini-implied price is re-derived every 15 s and shown beside the room's | `lib/liveBoard.ts`, `lib/kiosk.ts` |
+| **The math, hands on** | `/math`: three labs running the real engine in the browser (linked legs with the house's proven bound, a scoring rate that learns, Kelly with price impact); the TV scorecard adds the Hedge blend of Room, Model and Gemini; the phone's stake tray shows the model's half-Kelly stake | `app/math/`, `lib/scorecard.ts` |
 | **Micromarket math engine** | Linked micromarkets on one moment (convert? then TD?) priced by one combinatorial LMSR with closed-form parlays, conditional bets, legs that resolve one at a time and a proven house loss bound; max-entropy joint priors; liquidity-sensitive LMSR; Gamma-Poisson window pricing that learns tonight's scoring rate (live in *Next goal* and *From deep*); Hedge/log-pool forecast blending; impact-aware Kelly. Derivations in [docs/micromarkets.md](docs/micromarkets.md) | `lib/micro/` |
 | **Kickoff design, green + ivory** | The original Huddle "Kickoff" look and motion (kinetic questions, rolling odds, LED-ring countdown, split bar, result flood, confetti, podium) recoloured green on ivory. One kit and one set of tokens for the phones, the TV page and the box preview; the box firmware draws the same design | `components/huddle/` (kit), `app/globals.css` (tokens), `components/phone/`, `components/tv/`, `firmware/kiosk_screen/ui.cpp` |
 
@@ -72,7 +75,7 @@ This README is the main reference for anyone working on the repo. The original s
 
 | Piece | State |
 |---|---|
-| Website (lobby, games, four play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (161 tests) and `npm run build` pass. |
+| Website (lobby, games, four play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (166 tests) and `npm run build` pass. |
 | Kiosk firmware (ESP32-S3 touchscreen) | **Flashed and running on the real box.** Everything added since is delivered through the screen JSON, so it works on the flashed firmware without a reflash. The new logo on the boot and connecting screens shows after the next flash. |
 | Speaker ESP32 + I2S amp | **Running on the box**: plays the room sounds and the ElevenLabs announcer from `/api/kiosk/audio`. |
 | NFC | A passive NFC sticker holding `https://<site>/k/1`: tap to join, and after the final whistle tap to collect. |
