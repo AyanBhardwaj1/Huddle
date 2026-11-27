@@ -7,6 +7,7 @@ Huddle turns a watch party into a small prediction market that friends run thems
 3. A laptop or TV plays the game with the live price, the leaderboard and an announcer on top.
 4. Everyone buys YES or NO on one question at a time. Prices move with every trade (LMSR, Kalshi style), trading locks before the play, and winning shares pay $1.
 5. **The box runs the game:** when something happens on TV, someone slams a **Call it!** button on the kiosk (Penalty!, 3rd down, Big play...) and a market opens on every phone instantly, priced by a model, with the announcer calling it.
+6. **Micromarkets go deeper:** a call can open a *ladder* of linked legs (convert, then touchdown this drive) on one market maker, with parlays and "if" bets; any real game on Gemini can be played live from the [live odds board](#links); and the box is optional: host from a phone or laptop, or play solo.
 
 Everything runs on **one website** (Next.js on Vercel, Upstash Redis). The kiosk, the phones and the TV page are all views of the same lobby. **All logic lives on the site**: the kiosk firmware only draws what the site sends and reports taps, so new screens, buttons and colours ship without reflashing.
 
