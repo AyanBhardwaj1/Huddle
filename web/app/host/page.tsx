@@ -585,7 +585,7 @@ function LiveMoments({ code }: { code: string }) {
                   setBusy("ladder");
                   try {
                     await api(`/api/lobby/${code}/custom`, { body: { ladder: ladderBody(g, g.derived.ladder, g.derived.model) } });
-                    setNote({ text: "Ladder open on every phone. Settle each step here.", ok: true });
+                    setNote({ text: g.derived.ladder.rules ? "Ladder open on every phone. Each step settles itself from the live score, or tap it here." : "Ladder open on every phone. Settle each step here.", ok: true });
                   } catch (e) {
                     setNote({ text: (e as Error).message, ok: false });
                   } finally {
