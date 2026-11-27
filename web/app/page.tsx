@@ -46,7 +46,7 @@ export default function Home() {
           <section className="hm-hero" aria-labelledby="hm-h">
             <Kinetic as="h1" id="hm-h" text="Call the next play with your friends." className="hd-q hm-h" delay={120} stagger={60} />
             <p className="hd-rise hm-lead" style={d(520)}>
-              Huddle turns a watch party into a tiny market. Pick a game on the box, tap your phone to join, and buy Yes or No on one question at a time. A winning call pays $1 a share.
+              Huddle turns a watch party into a tiny market. Pick a game, join with your phone, and buy Yes or No on the moments inside the game: this 3rd down, the next goal, a comeback. A winning call pays $1 a share.
             </p>
           </section>
 
@@ -134,6 +134,13 @@ export default function Home() {
                 </span>
                 <Icon name="arrowRight" size={18} />
               </a>
+              <a className="hm-link" href="/math">
+                <span>
+                  <b>The math</b>
+                  <span className="hm-link-d">Play with the market maker: linked legs, a scoring rate that learns, and how much to bet.</span>
+                </span>
+                <Icon name="arrowRight" size={18} />
+              </a>
               <a className="hm-link" href="/kiosk?id=1">
                 <span>
                   <b>Box screen</b>
@@ -175,7 +182,7 @@ export default function Home() {
 
         <ol className="hm-how">
           {[
-            ["Pick a game", "On the box. Everyone taps a phone on it or scans the code."],
+            ["Pick a game", "On the box, or on any phone or laptop at /host. Everyone scans the code to join."],
             ["Buy Yes or No", "Prices move with every trade. 62¢ means the room thinks 62% likely."],
             ["Watch the play", "Trading locks before the play. Each winning share pays $1."],
           ].map(([t, b], i) => (

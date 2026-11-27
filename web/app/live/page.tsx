@@ -93,7 +93,8 @@ export default function LivePage() {
         <section className="lv-hero" aria-labelledby="lv-h">
           <h1 id="lv-h" className="lv-h">Every game has a hundred smaller games inside it.</h1>
           <p className="lv-lead">
-            Gemini prices who wins. Our models turn that one live number into the moments inside the game: who leads at the half, a goal in the first ten minutes, overtime. Linked moments are priced together, so a two-step ladder is never just the product of its steps.
+            Gemini prices who wins. Our models turn that one live number into the moments inside the game: who leads at the half, a goal in the first ten minutes, overtime. Linked moments are priced together, so a two-step ladder is never just the product of its steps.{" "}
+            <a className="lv-inline" href="/math">See how the math works</a>.
           </p>
           <p className="lv-status" role="status" aria-live="polite">
             {data ? (
@@ -215,7 +216,7 @@ function GameCard({ g, time, open }: { g: Game; time: Intl.DateTimeFormat; open:
                 <span className="sr-only">. {m.how}.</span>
               </span>
               <span className="lv-m-track" aria-hidden="true">
-                <span style={{ width: `${m.p * 100}%` }} />
+                <span style={{ width: `${(m.p * 100).toFixed(2)}%` }} />
               </span>
               <b className="hd-num">{pct(m.p)}</b>
               {open && (

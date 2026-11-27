@@ -97,3 +97,4 @@
 }
 .lv-open:hover { background: var(--k-green-100); }
 .lv-open:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
+.lv-inline { color: var(--k-green); font-weight: 700; text-underline-offset: 3px; }
