@@ -295,6 +295,31 @@ export async function fetchMoneyline(base: string, opts: { fetch?: FetchLike; ti
   return out;
 }
 
+/**
+ * One game's total-points ladder from its event page ("More than 40.5 points scored" ...): the market's own
+ * distribution of the final total, as (line, P(total > line)) points, book mid rule. Cached 30 s; throws on failure.
+ */
+export async function fetchTotals(base: string, opts: { fetch?: FetchLike; timeoutMs?: number; apiBase?: string } = {}): Promise<{ line: number; p: number }[]> {
+  const key = `gemini:tot:${base}`;
+  try {
+    const hit = await kvGet(key);
+    if (hit) return JSON.parse(hit) as { line: number; p: number }[];
+  } catch {
+    /* miss */
+  }
+  const f = opts.fetch ?? ((u, i) => fetch(u, i));
+  const api = opts.apiBase ?? GEMINI_API_BASE;
+  const raw = unwrapEvents(await getJson(`${api}/v1/prediction-markets/events/${encodeURIComponent(`${base}-T`)}`, f, opts.timeoutMs ?? GEMINI_TIMEOUT_MS));
+  const out: { line: number; p: number }[] = [];
+  for (const c of raw.length ? toEvent(raw[0]!).contracts : []) {
+    const line = contractLine(c.label);
+    if (line !== undefined && typeof c.prob === "number") out.push({ line, p: c.prob });
+  }
+  out.sort((a, b) => a.line - b.line);
+  await kvSet(key, JSON.stringify(out), { px: 30_000 }).catch(() => undefined);
+  return out;
+}
+
 export async function fetchGameEvents(base: string, opts: { fetch?: FetchLike; timeoutMs?: number; apiBase?: string } = {}): Promise<GeminiEvent[]> {
   const f = opts.fetch ?? ((u, i) => fetch(u, i));
   const t = opts.timeoutMs ?? GEMINI_TIMEOUT_MS;

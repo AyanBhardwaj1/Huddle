@@ -1,11 +1,14 @@
 // The live board's data, shared by GET /api/live, the /live page and the box's "Live pick" call:
 // Gemini's live sports moneylines (lib/gemini.ts), ESPN's live score and clock (lib/espn.ts), and the
 // micromarkets the scoring models derive from them (lib/micro/derive.ts).
-import { DISCOVERY_LEAGUES, discoverMarkets, fetchMoneyline, type DiscoveredGame } from "./gemini";
+import { DISCOVERY_LEAGUES, discoverMarkets, fetchMoneyline, fetchTotals, type DiscoveredGame } from "./gemini";
 import { findGame, scoreboard, ESPN_PATH, type LiveState } from "./espn";
-import { deriveInPlay, deriveMicros, ladderBody, questionFor, whereLine, type Derived } from "./micro/derive";
+import { deriveInPlay, deriveMicros, fitTotal, ladderBody, questionFor, totalsMicros, whereLine, type Derived } from "./micro/derive";
 import { kvGet, kvSet } from "./store";
 export { questionFor };
+
+/** Leagues whose totals are points (football, basketball): their total ladder prices the points moments. */
+const POINTS_SPORT = new Set(["NFL", "NCAAF", "NBA", "NCAAM"]);
 
 /** How many games in progress get a fresh moneyline per board (busiest first). */
 const FRESH_IN_PLAY = 12;
@@ -48,11 +51,13 @@ export async function liveBoard(opts: { leagues?: string[]; limit?: number } = {
     .filter((g) => findGame(boards[g.league] ?? [], g.home!, g.away!)?.state === "in")
     .sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))
     .slice(0, FRESH_IN_PLAY);
-  const fresh = new Map(
-    (await Promise.all(inPlay.map(async (g) => [g.base, await fetchMoneyline(g.base, { timeoutMs: 4000 }).catch(() => null)] as const))).filter(
-      (x): x is readonly [string, Record<string, number>] => !!x[1],
-    ),
-  );
+  const [mlList, totList] = await Promise.all([
+    Promise.all(inPlay.map(async (g) => [g.base, await fetchMoneyline(g.base, { timeoutMs: 4000 }).catch(() => null)] as const)),
+    // Football and basketball: the live total-points ladder prices the points moments.
+    Promise.all(inPlay.filter((g) => POINTS_SPORT.has(g.league)).map(async (g) => [g.base, await fetchTotals(g.base, { timeoutMs: 4000 }).catch(() => null)] as const)),
+  ]);
+  const fresh = new Map(mlList.filter((x): x is readonly [string, Record<string, number>] => !!x[1]));
+  const totals = new Map(totList.filter((x): x is readonly [string, { line: number; p: number }[]] => !!x[1]));
   const games = priced
     .map((g) => {
       const ml = fresh.get(g.base);
@@ -61,18 +66,21 @@ export async function liveBoard(opts: { leagues?: string[]; limit?: number } = {
       const a = ml[g.away!.code.toUpperCase()];
       return { ...g, home: { ...g.home!, prob: h ?? g.home!.prob }, away: { ...g.away!, prob: a ?? g.away!.prob }, draw: ml.D ?? g.draw };
     })
-    .map((g) => toLiveGame(g, boards[g.league] ?? []))
+    .map((g) => toLiveGame(g, boards[g.league] ?? [], totals.get(g.base) ?? null))
     // In progress first, then the busiest markets, then the soonest.
     .sort((a, b) => Number(b.live) - Number(a.live) || (b.volume ?? 0) - (a.volume ?? 0) || (a.startTime ?? "").localeCompare(b.startTime ?? ""))
     .slice(0, opts.limit ?? 48);
   return { asOf: d.asOf, live: d.live, source: d.source, note: d.note, leagues: [...new Set(d.games.map((g) => g.league))], games };
 }
 
-function toLiveGame(g: DiscoveredGame, board: LiveState[]): LiveGame {
+function toLiveGame(g: DiscoveredGame, board: LiveState[], ladder: { line: number; p: number }[] | null = null): LiveGame {
   const names = { home: shortName(g.home!.name), away: shortName(g.away!.name) };
   const st = findGame(board, g.home!, g.away!);
   const q = { home: g.home!.prob, away: g.away!.prob, draw: g.draw };
   const derived = st?.state === "post" ? null : st?.state === "in" ? deriveInPlay(g.league, q, names, st) : deriveMicros(g.league, q, names);
+  // The market's total-points ladder: points moments for the rest of the game.
+  const fit = ladder ? fitTotal(ladder) : null;
+  if (derived && fit) derived.micros.push(...totalsMicros(g.league, fit, st?.state === "in" ? st : null));
   return {
     id: g.base, league: g.league, title: g.title, startTime: g.startTime, live: st ? st.state === "in" : false, url: g.url ?? null, volume: g.volume,
     home: { ...g.home!, short: names.home }, away: { ...g.away!, short: names.away }, draw: g.draw,

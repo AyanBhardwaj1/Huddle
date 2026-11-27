@@ -379,3 +379,69 @@ export function ladderBody(g: { home: { short: string }; away: { short: string }
 export function whereLine(g: { home: { short: string }; away: { short: string }; score?: { home: number; away: number; display: string } | null }): string {
   return g.score ? `${g.away.short} ${g.score.away}, ${g.home.short} ${g.score.home} (${g.score.display})` : `${g.away.short} at ${g.home.short}`;
 }
+
+// ---------------------------------------------------------------- totals: the market's distribution of points
+
+/**
+ * Fit a normal distribution to a total-points ladder. Each contract says P(total > line) = p, so with z = Phi^-1(1 - p)
+ * the points lie on  line = mu + sigma * z  (a straight line in probit space). Least squares on the informative
+ * contracts (3% < p < 97%); null with fewer than two of them or a non-positive slope.
+ */
+export function fitTotal(points: { line: number; p: number }[]): { mu: number; sigma: number; n: number } | null {
+  const pts = points.filter((x) => x.p > 0.03 && x.p < 0.97).map((x) => ({ y: x.line, z: normalInv(1 - x.p) }));
+  if (pts.length < 2) return null;
+  const n = pts.length;
+  const mz = pts.reduce((a, x) => a + x.z, 0) / n;
+  const my = pts.reduce((a, x) => a + x.y, 0) / n;
+  const sxx = pts.reduce((a, x) => a + (x.z - mz) ** 2, 0);
+  if (sxx < 1e-9) return null;
+  const sigma = pts.reduce((a, x) => a + (x.z - mz) * (x.y - my), 0) / sxx;
+  if (!(sigma > 0.5)) return null;
+  return { mu: my - sigma * mz, sigma, n };
+}
+
+/**
+ * Points micromarkets from the live total. The market prices the final total T ~ N(mu, sigma^2); in play, with S
+ * points scored and a fraction f of the game left, the rest R = T - S has mean mu - S and sd sigma (the live market
+ * already conditions on the game so far). A period is the share q/f of what remains (sd scaled by sqrt(q/f)).
+ */
+export function totalsMicros(
+  league: string,
+  fit: { mu: number; sigma: number },
+  inPlay: { period: number; clockSecs: number; homeScore: number; awayScore: number } | null,
+): Micro[] {
+  const L = league.toUpperCase();
+  const shape = SHAPE[L];
+  if (!shape) return [];
+  const T = shape.periods * shape.secs;
+  const pname = shape.name;
+  const ord = (k: number) => ORD[k] ?? `${k}th`;
+  const out: Micro[] = [];
+  const median = Math.round(fit.mu) + 0.5;
+  if (!inPlay) {
+    const half = fit.mu / 2;
+    const h = Math.round(half) + 0.5;
+    out.push(
+      { id: "tot", label: `${Math.ceil(median)}+ total points`, p: clamp01(1 - normalCdf((median - fit.mu) / fit.sigma)), how: `The market's total-points ladder: ${fit.mu.toFixed(1)} expected, sd ${fit.sigma.toFixed(1)}` },
+      { id: "tot_h1", label: `${Math.ceil(h)}+ points in the first half`, p: clamp01(1 - normalCdf((h - half) / (fit.sigma / Math.SQRT2))), how: "Half the expected total, sd / sqrt 2" },
+    );
+    return out;
+  }
+  const S = inPlay.homeScore + inPlay.awayScore;
+  const inOT = inPlay.period > shape.periods;
+  const left = inOT ? Math.max(30, inPlay.clockSecs) : Math.max(1, (shape.periods - inPlay.period) * shape.secs + inPlay.clockSecs);
+  const f = Math.min(1, left / T);
+  const restMean = Math.max(0, fit.mu - S);
+  const between = !inOT && inPlay.clockSecs < 30 && inPlay.period < shape.periods;
+  const q = between ? Math.min(f, shape.secs / T) : Math.min(f, Math.max(1 / T, inPlay.clockSecs / T));
+  const segMean = (restMean * q) / f;
+  const segSd = Math.max(1, fit.sigma * Math.sqrt(q / f));
+  const segLine = Math.max(1, Math.round(segMean));
+  const segName = inOT ? "overtime" : between ? `the ${ord(inPlay.period + 1)} ${pname}` : `the rest of the ${ord(inPlay.period)} ${pname}`;
+  const finalLine = Math.max(S, Math.round(fit.mu)) + 0.5;
+  out.push(
+    { id: "tot", label: `${Math.ceil(finalLine)}+ total points`, p: clamp01(1 - normalCdf((finalLine - fit.mu) / fit.sigma)), how: `The live total-points ladder: ${fit.mu.toFixed(1)} expected, ${S} so far` },
+    { id: "tot_seg", label: `${segLine}+ points in ${segName}`, p: clamp01(1 - normalCdf((segLine - 0.5 - segMean) / segSd)), how: `Its share of the ${restMean.toFixed(1)} points still expected` },
+  );
+  return out;
+}

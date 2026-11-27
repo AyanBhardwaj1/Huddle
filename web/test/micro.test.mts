@@ -633,3 +633,40 @@ test("derive in play: at a break the period market is the next period, not the l
   assert.match(d.micros[0]!.label, /Steelers outscore Broncos the 2nd quarter/);
   assert.ok(d.micros[0]!.p > 0.2 && d.micros[0]!.p < 0.8, `a real question (${d.micros[0]!.p})`);
 });
+
+test("totals: fit the market's points ladder and price the points moments", () => {
+  // A ladder generated from N(41, 9): the fit recovers it.
+  const ladder = [30.5, 34.5, 37.5, 40.5, 43.5, 47.5, 51.5].map((line) => ({ line, p: 1 - 0.5 * (1 + erf((line - 41) / (9 * Math.SQRT2))) }));
+  const fit = D.fitTotal(ladder)!;
+  close(fit.mu, 41, 0.05);
+  close(fit.sigma, 9, 0.05);
+  const pre = D.totalsMicros("NFL", fit, null);
+  assert.equal(pre.length, 2);
+  assert.match(pre[0]!.label, /^42\+ total points$/);
+  close(pre[0]!.p, 1 - (0.5 * (1 + erf((41.5 - 41) / (9 * Math.SQRT2)))), 0.01);
+  const live = D.totalsMicros("NFL", fit, { period: 2, clockSecs: 300, homeScore: 14, awayScore: 3 });
+  assert.match(live[1]!.label, /points in the rest of the 2nd quarter/);
+  for (const m of live) assert.ok(m.p > 0.05 && m.p < 0.95, `${m.label} ${m.p}`);
+  assert.equal(D.fitTotal([{ line: 40.5, p: 0.5 }]), null);
+});
+
+function erf(x: number): number {
+  // Abramowitz-Stegun 7.1.26
+  const t = 1 / (1 + 0.3275911 * Math.abs(x));
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return x >= 0 ? y : -y;
+}
+
+import { fetchTotals } from "../lib/gemini.ts";
+
+test("fetchTotals reads the total-points ladder from the event page", async () => {
+  const payload = { data: { ticker: "NFL-X-A-B-T", title: "A vs B: Total Points", contracts: [
+    { ticker: "O40", label: "More than 40.5 points scored", prices: { bestBid: "0.51", bestAsk: "0.53" } },
+    { ticker: "O37", label: "More than 37.5 points scored", prices: { bestBid: "0.59", bestAsk: "0.63" } },
+    { ticker: "X", label: "Something else", prices: { bestBid: "0.5", bestAsk: "0.5" } },
+  ] } };
+  const f = (async () => new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+  const t = await fetchTotals(`NFL-T${Date.now()}-A-B`, { fetch: f, apiBase: "http://gemini.test" });
+  assert.deepEqual(t.map((x) => x.line), [37.5, 40.5]);
+  assert.ok(t[0]!.p > 0.59 && t[0]!.p < 0.63);
+});
