@@ -257,6 +257,7 @@ the same derivation that priced it, with the score $(h_0, a_0)$ at that moment:
   is No. If both teams scored between two reads, the order is unknown and the host decides.
 
 The lobby re-reads the score every 15 s while a leg is open or locked (`market.scoreRef`). A leg is settled only
-after its trading has locked, so nobody can buy a leg the score has already decided. The joint price is
+after its trading has locked. The board can lag the game by up to about 30 s, so a score that lands in a leg's
+last seconds of trading can reach a fast phone first; the host can still void that leg. The joint price is
 unchanged: the rule only reads what the moment's text already says. The TV and phones show the score next to the
 question, and the box's scorebug draws the real game.
