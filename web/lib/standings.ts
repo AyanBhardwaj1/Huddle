@@ -43,8 +43,16 @@ export function openValues(l: Pick<Lobby, "order" | "market" | "replay"> & Parti
  * "Cooked": who backed a settled question and got nothing back, biggest loss first (cents = what they put in).
  * Empty before it settles and when it was voided (everyone refunded). The box result screen and the TV use it.
  */
-export function losersOf(m: Pick<Market, "positions" | "payouts" | "outcome"> & Partial<Pick<Market, "voided">>): { id: string; cents: number }[] {
+export function losersOf(m: Pick<Market, "positions" | "payouts" | "outcome"> & Partial<Pick<Market, "voided" | "ladder">>): { id: string; cents: number }[] {
   if (!m.outcome || m.voided) return [];
+  // Ladders pay several bets by the joint result: cooked = got back less than they put in, by how much.
+  if (m.ladder) {
+    const spent = m.ladder.spent;
+    return Object.keys(spent)
+      .map((id) => ({ id, cents: (spent[id] ?? 0) - (m.payouts[id] ?? 0) }))
+      .filter((x) => x.cents > 0)
+      .sort((a, b) => b.cents - a.cents);
+  }
   return Object.entries(m.positions)
     .filter(([id, pos]) => pos.spent > 0 && !(m.payouts[id] > 0))
     .sort((a, b) => b[1].spent - a[1].spent)

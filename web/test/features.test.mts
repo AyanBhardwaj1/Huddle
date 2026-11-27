@@ -511,6 +511,11 @@ test("ladder: 3rd down opens convert -> TD on one market maker; legs settle in t
   assert.equal(totalMoney(l), deposited(l), "every cent is accounted for");
   assert.equal(l.scoreEntries!.length, 2, "each leg is scored");
   assert.match(l.results.at(-1)!.text, /Convert YES · TD YES/);
+  assert.match(l.events.filter((e) => e.kind === "result").at(-1)!.text, /Alex wins/, "ladder winners are named");
+  const fin = lobby.publicView(l, null, "http://x");
+  // Sam's $5 on the conversion paid more than his $1 on TD-No lost: both players are up, nobody is cooked.
+  assert.deepEqual(fin.market!.losers, []);
+  assert.deepEqual(fin.market!.winners.map((x) => x.name).sort(), ["Alex", "Sam"]);
 });
 
 test("ladder: a void refunds every ladder bet; pool lobbies keep plain moments", async () => {

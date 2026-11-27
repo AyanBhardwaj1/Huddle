@@ -793,6 +793,8 @@ function settle(l: Lobby, m: Market, outcome: Side | null, now: number): Record<
 function winnersOf(l: Lobby, m: Market, outcome: Side): { name: string; cents: number }[] {
   // A winner is someone who backed the winning side; a pool refund (nobody won) has no winners.
   const backed = (pid: string): boolean => {
+    // Ladders: a winner got back more than they put in (legs, parlays and conditionals all pay by joint state).
+    if (m.ladder) return (m.payouts[pid] ?? 0) > (m.ladder.spent[pid] ?? 0);
     if (modeOf(m) === "pool") return (m.stakes?.[pid]?.[outcome] ?? 0) > 0;
     if (modeOf(m) === "h2h") return (m.pairs ?? []).some((p) => (p.side === outcome ? p.maker : p.taker) === pid);
     return (m.positions[pid]?.[outcome] ?? 0) > 0;
