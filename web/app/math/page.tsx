@@ -38,6 +38,24 @@ export default function MathPage() {
             Each lab below runs the same engine the party uses, right in your browser. Move the sliders, place bets against the market maker, and see why linked moments have to be priced together.
           </p>
         </section>
+        <nav className="mx-toc" aria-label="Labs">
+          <ol>
+            {[
+              ["lab1-h", "Linked legs on one market maker"],
+              ["lab2-h", "A scoring rate that learns"],
+              ["lab3-h", "How much to bet"],
+              ["lab4-h", "Depth that grows with the money"],
+              ["lab5-h", "Pricing the rest of a game, live"],
+              ["lab6-h", "The market’s whole distribution of points"],
+            ].map(([id, t], i) => (
+              <li key={id}>
+                <a href={`#${id}`}>
+                  <span className="hd-num">{i + 1}</span> {t}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
         <LadderLab />
         <RateLab />
         <KellyLab />

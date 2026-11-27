@@ -73,3 +73,9 @@
 .mx-pt { fill: var(--k-green); }
 .mx-ax-label { fill: var(--k-ink-muted); font-size: 10px; }
 .mx-controls-row { margin-top: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.mx-toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
+.mx-toc a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border-radius: var(--k-r-chip); background: var(--k-card); color: var(--k-ink-2); font-weight: 600; text-decoration: none; box-shadow: inset 0 0 0 1px var(--k-rule); }
+.mx-toc a:hover { color: var(--k-ink); box-shadow: inset 0 0 0 1px var(--k-rule-strong); }
+.mx-toc a:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
+.mx-toc .hd-num { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--k-green-50); color: var(--k-green); font-size: 0.8125rem; }
+.mx-h2 { scroll-margin-top: 16px; }
