@@ -22,7 +22,12 @@ Every module is pure, with no I/O, and its state is JSON, so it sits in the lobb
 | *3rd down*, *Free throws*, *Corner* moments (market mode) | A **ladder**: linked legs on one combinatorial market maker. The phone shows the legs, the parlay, and "next leg if this one hits", plus what you collect in each scenario. The TV shows a ladder card, and the box lists the other legs and the parlay on its odds page. Section 11. |
 | *Next goal*, *From deep*, the engine's start-of-quarter three | Bayesian hazard prices that learn tonight's scoring rate. Section 6. |
 | `/live` and `GET /api/live` | Every Gemini sports market, de-vigged, with the micromarkets inside each game and a linked two-leg ladder. In-play games use ESPN's score and clock. "Open in my party" turns any of them into a question for your friends (`POST /api/lobby/CODE/custom`). Section 12. |
-| `/host` | Run a party from a phone or a laptop with no box, or drive the real box with `?box=1`. |
+| `/host` | Run a party from a phone or a laptop with no box, or drive the real box with `?box=1`. A *Live sports night* party gets a Live moments panel to open any live game's moments inline. |
+| The box's **Live pick** (*Live sports night*) | Opens the most uncertain moment (closest to 50%, between 8% and 92%) of the busiest game in progress. Section 12. |
+| Live questions while they trade | The Gemini-implied price is re-derived every 15 s from Gemini's odds and ESPN's score, shown beside the room's and recorded for the scorecard. |
+| TV scorecard | Adds the Hedge blend of Room, Model and Gemini: its Brier score and the weights it ends on. Section 7. |
+| Phone stake tray | The model's half-Kelly stake against the market maker's impact, when the model and the room disagree by 3+ points. Section 8. |
+| `/math` | Three labs running this engine in the browser: linked legs with the house's bound, a learning scoring rate, and Kelly with impact. |
 
 ---
 
@@ -228,5 +233,7 @@ A moneyline is one number. Under a scoring model it pins down a whole distributi
   with $\nu'$ the drift in the trailer's favour. The driftless case $2\Phi(-a/\sigma\sqrt f)$ is tested. Scoring in football comes in 3s and 7s, so the continuous walk overstates lead changes there: read it as an upper estimate.
 
 **Soccer and hockey: Poisson goals.** Pregame, soccer fits two rates to win/draw/loss (`solvePoissonRates`). Hockey splits a league total (6.1 goals) so that regulation wins plus half the regulation ties match the price. In play, both fit the *remaining* rates so that `poissonMatch(λh, λa, lead)` reproduces the live price, using a grid with two refinements. Micros: a goal in a window, both teams score, 3+ goals, who scores first or next (competing hazards). The ladder "score next → win" is exact: given the remaining counts $(i,j)$, the order of goals is a uniformly random interleaving, so $P(\text{next is home}\mid i,j)=i/(i+j)$, summed over the scores that end in a home win.
+
+**Live pick and keeping up.** `lib/liveBoard.ts` builds the board (Gemini discovery for every league, ESPN's scoreboards and the derivations), and `pickFrom` chooses the most uncertain moment of the busiest in-play game. The box times out after 6 s, and a cold board can take about that long. So the last good board is kept for 15 minutes in the store, the box's state poll refreshes it in the background (`after()`) while Live pick is on screen, and a pick waits at most 4.5 s before falling back to the kept board. An open live question carries `liveRef` (Gemini event and moment id). Every read at least 15 s after the last refresh re-derives the moment and puts it in `market.gemini` as the Gemini-implied price, so the chart, the announcer ("Gemini has it at 53%") and the scorecard all compare the room with the live price.
 
 **Hosting it.** `/live` shows "Open in my party" when the browser hosts a party (`/host` keeps its box id). The button opens the micromarket in that party at the model's fair value via `POST /api/lobby/CODE/custom`, and the host taps the result. The *Live sports night* game is a party for whatever is on TV.

@@ -538,3 +538,15 @@ test("live questions name the game and keep team names capitalised", () => {
   assert.equal(D.questionFor(g, "Goes to overtime"), "Cornhuskers at Hawkeyes: goes to overtime");
   assert.equal(D.questionFor(g, "Hawkeyes outscore Cornhuskers the rest of the 4th quarter"), "Cornhuskers at Hawkeyes: Hawkeyes outscore Cornhuskers the rest of the 4th quarter");
 });
+
+test("GET /api/live always answers 200 with games it could price (or none, with a note)", async () => {
+  const route = await import("../app/api/live/route.ts");
+  const r = await route.GET(new Request("http://x/api/live?league=NBA&limit=5"));
+  assert.equal(r.status, 200);
+  const j = (await r.json()) as { count: number; source: string; note: string; games: { league: string; derived: unknown }[] };
+  assert.equal(j.count, j.games.length);
+  assert.ok(j.count <= 5);
+  assert.ok(["live", "snapshot", "unavailable"].includes(j.source));
+  for (const g of j.games) assert.equal(g.league, "NBA");
+  if (!j.count) assert.match(j.note, /Gemini/);
+});
