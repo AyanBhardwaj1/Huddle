@@ -188,3 +188,4 @@
 .hs-tag-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 @media (prefers-reduced-motion: no-preference) { .hs-tag-live::before { animation: hs-pulse 1.6s ease-in-out infinite; } }
 @keyframes hs-pulse { 50% { opacity: 0.35; } }
+@media (max-width: 560px) { .hs-game { min-height: 0; } }
