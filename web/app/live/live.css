@@ -130,3 +130,15 @@
 .lv-slip-sum { margin: 10px 0 0; font-size: 0.875rem; color: var(--k-ink-2); line-height: 1.45; }
 .lv-slip-sum b { color: var(--k-ink); }
 .lv-slip-open { width: 100%; margin-top: 10px; justify-content: center; }
+.lv-slip-head { flex-wrap: wrap; }
+.lv-slip-head .ph-h3 { flex: 1; display: flex; align-items: baseline; gap: 8px; }
+.lv-slip-all { margin-left: auto; color: var(--k-gold) !important; font-size: 1.125rem !important; }
+.lv-slip-toggle { display: none; }
+@media (max-width: 899px) {
+  .lv-slip-toggle { display: inline; }
+  .lv-slip:not(.expanded) .lv-slip-legs, .lv-slip:not(.expanded) .lv-slip-sum { display: none; }
+  .lv-slip { padding: 10px 12px; }
+  .lv-slip-open { margin-top: 8px; min-height: 44px; }
+}
+.lv-slip-head .ph-h3 { white-space: nowrap; }
+@media (max-width: 899px) { .lv-slip-head { gap: 6px 12px; } .lv-slip-head .ph-h3 { font-size: 1rem; } }

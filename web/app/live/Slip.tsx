@@ -1,6 +1,7 @@
 "use client";
 // The parlay slip on /live: collect up to four moments from any games, see the combined price, and open them in
 // your party as one multi-leg ladder (independent legs on one market maker; the host settles each in turn).
+import { useState } from "react";
 import { Icon } from "@/components/huddle";
 
 export interface SlipLeg {
@@ -31,20 +32,26 @@ export function Slip({
   canOpen: boolean;
   busy: boolean;
 }) {
+  // Phones: a compact bar until you ask to see the legs (wide screens always show them, see live.css).
+  const [expanded, setExpanded] = useState(false);
   if (!legs.length) return null;
   const all = legs.reduce((a, g) => a * g.prior, 1);
   const pays = all > 0 ? 1 / all : 0;
   return (
-    <aside className="lv-slip hd-rise" aria-labelledby="lv-slip-h">
+    <aside className={`lv-slip hd-rise${expanded ? " expanded" : ""}`} aria-labelledby="lv-slip-h">
       <div className="lv-slip-head">
         <h2 id="lv-slip-h" className="ph-h3">
           Your slip <span className="hd-num">{legs.length}/{SLIP_MAX}</span>
+          {legs.length >= 2 && <span className="hd-num lv-slip-all">{(all * 100).toFixed(1)}%</span>}
         </h2>
+        <button type="button" className="lv-slip-clear lv-slip-toggle" aria-expanded={expanded} aria-controls="lv-slip-legs" onClick={() => setExpanded((x) => !x)}>
+          {expanded ? "Hide legs" : "Show legs"}
+        </button>
         <button type="button" className="lv-slip-clear" onClick={onClear}>
           Clear
         </button>
       </div>
-      <ol className="lv-slip-legs">
+      <ol className="lv-slip-legs" id="lv-slip-legs">
         {legs.map((g) => (
           <li key={g.key}>
             <span className="lv-slip-text">{g.text}</span>
