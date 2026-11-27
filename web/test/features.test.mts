@@ -828,7 +828,7 @@ test("live ladder settles itself from the score: the quarter, then the game, wit
     }] },
   }), { px: 600_000 });
   await keep({ home: 14, away: 5, display: "3:48 - 2nd", state: "in", period: 2 });
-  const { code, tokens } = await setup("live-night");
+  const { code, tokens, kiosk } = await setup("live-night");
   await lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, {
     game: "Broncos at Steelers", event: "NFL-AUTO-DEN-PIT", where: "Broncos 5, Steelers 14 (3:48 - 2nd)", joint: 0.3,
     legs: [{ text: "Steelers win the rest of the 2nd quarter", tag: "Win the Q", prior: 0.37 }, { text: "Steelers win", tag: "Win", prior: 0.63 }],
@@ -838,6 +838,16 @@ test("live ladder settles itself from the score: the quarter, then the game, wit
   advance(31_000); // locked
   let l = (await lobby.getLobby(code))!;
   assert.equal(l.phase, "locked");
+  // The box offers no result buttons while the live score is settling it...
+  let box = await kioskScreen(kiosk, "http://x");
+  assert.equal(box.screen, "locked");
+  assert.ok(!(box.buttons ?? []).some((b) => b.id.startsWith("resolve:")), JSON.stringify(box.buttons));
+  assert.match(box.subtitle ?? "", /live score settles it/);
+  // ...and gives them back when the score has not been read for over two minutes.
+  await lobby.mutate(code, (x) => {
+    x.market!.scoreRef!.at -= 200_000;
+  });
+  assert.ok(lobby.selfSettling((await lobby.getLobby(code, { gemini: false }))!, Date.now()) === false);
   await keep({ home: 17, away: 5, display: "Halftime", state: "in", period: 2 });
   advance(16_000);
   l = (await lobby.getLobby(code))!;

@@ -50,7 +50,7 @@ import { bestCandidate, replayMs } from "./replay/run";
 import { buildScorecard } from "./scorecard";
 import {
   ApiError, createLobby, endSession, getKioskCode, getKioskLobby, getLobby, lockMarket, mutate, openMarket,
-  releaseKiosk, resolveMarket, usd, hotseatAccept, parseMoney, setMoney, askMode, lobbyMode, parseMode, setMode, openCustom, openLiveLadder, LIVE_PICK,
+  releaseKiosk, resolveMarket, usd, hotseatAccept, parseMoney, setMoney, askMode, lobbyMode, parseMode, setMode, openCustom, openLiveLadder, LIVE_PICK, selfSettling,
 } from "./lobby";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
 import * as lobbyModule from "./lobby";
@@ -881,13 +881,14 @@ async function kioskScreenV1(kioskId: string, baseUrl: string, l: Lobby | null):
         buttons: [{ id: "lock", label: "Lock now", style: "plain" }],
       };
     }
+    // A known result (a replayed real game, or a live leg the score settles) comes in by itself: no buttons to tap.
+    const byItself = !!m.resolveAt || selfSettling(l, Date.now());
     return {
       ...base, screen: "locked", color: "gray",
       title: m.ladder ? `Closed  ·  ladder ${m.ladder.active + 1} of ${m.ladder.legs.length}` : "Trading closed",
-      subtitle: m.resolveAt ? "Watch the play. The result comes in by itself" : "Watch the play, then tap what happened",
+      subtitle: byItself ? (m.resolveAt ? "Watch the play. The result comes in by itself" : "The live score settles it") : "Watch the play, then tap what happened",
       lockIn: 0,
-      // A known result (a replayed real game) comes in by itself: no buttons to tap.
-      buttons: m.resolveAt
+      buttons: byItself
         ? []
         : [
             { id: "resolve:yes", label: "It was YES", style: "yes" },

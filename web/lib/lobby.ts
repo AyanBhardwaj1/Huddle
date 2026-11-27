@@ -999,6 +999,22 @@ export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; jo
   announceOpen(l, l.market, now);
 }
 
+/**
+ * The current leg will settle itself from the live score: it has a rule, the score was read in the last two
+ * minutes, and it is not a "next goal" leg where both teams scored between two reads (then the host decides).
+ */
+export function selfSettling(l: Lobby, now: number): boolean {
+  const m = l.market;
+  const ref = m?.scoreRef;
+  const rule = m?.ladder && ref?.rules?.[m.ladder.active];
+  if (!m || !ref?.bug || !rule || now - ref.at > 120_000) return false;
+  if (rule.kind === "next") {
+    const b = ref.bug;
+    if (b.home.score > rule.base.home && b.away.score > rule.base.away) return false;
+  }
+  return true;
+}
+
 /** Settlement rules from a request: one valid rule per leg, or none at all. */
 function legRules(raw: unknown, n: number): LegRule[] | undefined {
   if (!Array.isArray(raw) || raw.length !== n) return undefined;
