@@ -48,7 +48,7 @@ function pushEvent(l: Lobby, kind: LobbyEvent["kind"], text: string, sound: Soun
 }
 
 /** An announcer line (box/TV caption + the speaker's voice). */
-function pushCaption(l: Lobby, text: string, say: string, kind: string, now: number): void {
+export function pushCaption(l: Lobby, text: string, say: string, kind: string, now: number): void {
   const caps = (l.captions ??= []);
   const last = caps.length ? caps[caps.length - 1].id : 0;
   const id = Math.max(last + 1, l.eventSeq + 1, now);

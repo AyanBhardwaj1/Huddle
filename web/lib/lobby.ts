@@ -27,7 +27,7 @@ import { settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
 import { MARKET_MODES } from "./types";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
-import { acceptHotseat, HwError, interludeHold, onCollect, onJoin, onResult, onVoid, pendingFor, placePending, takePending, tickHw } from "./hw";
+import { acceptHotseat, HwError, interludeHold, onCollect, onJoin, onResult, onVoid, pendingFor, placePending, pushCaption, takePending, tickHw } from "./hw";
 
 export class ApiError extends Error {
   status: number;
@@ -469,6 +469,8 @@ function tick(l: Lobby, now: number, dryRun = false): boolean {
       if (!verdict) break;
       if (dryRun) return true;
       if (l.phase === "open") lockMarket(l, now);
+      // Say where the result came from before the result itself ("It hit!", the next leg...).
+      if (m.scoreRef.line) pushCaption(l, `From the live score: ${m.scoreRef.line}`, toSpeech(`From the live score: ${m.scoreRef.line}`), "score", now);
       resolveMarket(l, verdict, now);
       settled = true;
     }

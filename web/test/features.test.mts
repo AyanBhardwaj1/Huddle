@@ -852,6 +852,7 @@ test("live ladder settles itself from the score: the quarter, then the game, wit
   advance(16_000);
   l = (await lobby.getLobby(code))!;
   assert.equal(l.market!.ladder!.legs[0]!.outcome, "yes", "Steelers outscored Broncos 3-0 in the rest of the quarter");
+  assert.ok(l.captions!.some((c) => c.text === "From the live score: Broncos 5, Steelers 17 (Halftime)"), JSON.stringify(l.captions!.map((c) => c.text)));
   assert.equal(l.phase, "open", "trading reopens on the next leg");
   advance(31_000);
   await keep({ home: 27, away: 12, display: "Final", state: "post", period: 4 });
