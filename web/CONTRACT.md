@@ -162,7 +162,7 @@ leg for the moment's window, at its conditional price. Payouts come from the joi
   parlay, parlayAtOpen, independentParlay, options: [{id, label, price, pays, gets: {"100","200","500": cents back}}],
   bets: [{name, label, cents, at}], volume, mine: {spent, mark, scenarios: [{label, prob, cents}]} | null, houseBound}`
 - publicView `market.trades[].label`: set for ladder bets other than the main card's Yes/No ("Parlay: Convert + TD").
-- Box: title `Called it!  ·  Step 1 of 2`, odds page rows for the other open legs and `All of it: Convert + TD`
+- Box: title `Ladder 1 of 2` (`Closed  ·  ladder 1 of 2` when locked), odds page rows for the other open legs and `All of it: Convert + TD`
   (`All 3 legs` with three or more); the box's trade list keeps main-card Yes/No trades only.
 
 **Live questions.** A question on a real game from the live board, priced at the model's fair value, trading on the
