@@ -23,7 +23,7 @@ import { chainView } from "./chain";
 import * as ladders from "./ladderLobby";
 import { ladderFromLive } from "./micro/ladder";
 import * as LS from "./micro/lslmsr";
-import { settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
+import { periodTag, settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
 import { MARKET_MODES } from "./types";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
@@ -1026,6 +1026,12 @@ export function selfSettling(l: Lobby, now: number): boolean {
   return true;
 }
 
+function linesOf(bug: NonNullable<Market["scoreRef"]>["bug"] | undefined): string | null {
+  const ls = bug?.lines;
+  if (!bug || !ls || !ls.home.length) return null;
+  return ls.home.map((h, i) => `${periodTag(bug.league, i, ls.home.length, bug.display)} ${ls.away[i] ?? 0}-${h}`).join("  ·  ");
+}
+
 /** Settlement rules from a request: one valid rule per leg, or none at all. */
 function legRules(raw: unknown, n: number): LegRule[] | undefined {
   if (!Array.isArray(raw) || raw.length !== n) return undefined;
@@ -1577,6 +1583,8 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           ls: m.ls ? { alpha: m.ls.alpha, q: m.ls.q, q0: m.ls.q0 } : null,
           /** The real game's score while a live-board question runs ("Broncos 5, Steelers 14 (3:48 - 2nd)"). */
           score: m.scoreRef?.line || null,
+          /** By period, away first ("Q1 0-14 · Q2 5-10 · Q3 0-0"), when ESPN gives linescores. */
+          scoreLines: linesOf(m.scoreRef?.bug),
           /** The legs settle themselves from that score (live ladders with rules); otherwise the host taps. */
           scoreSettles: !!m.scoreRef?.rules?.length,
           ...marketExtras(l, m),

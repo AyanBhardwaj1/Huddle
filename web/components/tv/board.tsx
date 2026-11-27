@@ -238,6 +238,7 @@ export function MarketStage({ l, m, clock, compact = false, chart }: { l: L; m: 
         </span>
       </p>
       <h1 className="tvq tv-question"><Kinetic text={m.text} delay={120} stagger={40} /></h1>
+      {m.scoreLines && <p className="tv-lines tv-in" style={delay(200)}>{m.scoreLines}</p>}
       <div className="tv-hero tv-in" style={delay(300)}>
         <p className="tv-hero-num">
           <span className="hd-num tv-hero-pct"><Pct p={m.yesCents / 100} flash={false} /></span>

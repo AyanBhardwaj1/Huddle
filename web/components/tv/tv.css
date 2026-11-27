@@ -637,3 +637,4 @@ body:has(.tvk) { background: #000; overflow: hidden; }
 .tv-score { display: inline-flex; align-items: center; gap: 8px; color: var(--k-ink); font-weight: 600; }
 .tv-ladder-game { margin-left: auto; font-size: 0.875rem; font-weight: 500; color: var(--muted); }
 .tv-ladder-auto { display: flex; align-items: center; gap: 8px; margin-top: 0.625rem; font-size: 0.875rem; color: var(--muted); }
+.tv-lines { margin: -0.25rem 0 0.5rem; font-size: 1rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; word-spacing: 0.15em; }
