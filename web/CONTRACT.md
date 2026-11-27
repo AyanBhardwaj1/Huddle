@@ -181,6 +181,14 @@ The box gets it in its usual `score` object (scorebug: `homeShort`/`awayShort` a
 for US leagues, `clock` "2:00", `period` "2nd", `status` live/final/pre). Game cards gain `livePick` and `about`
 (the game's one-liner, also for cards that say "Coming soon"); the firmware ignores both.
 
+**Self-settling legs.** Ladders from the live board send `rules` (one per leg: `{kind: "segment", team, period,
+base: {home, away}}`, `{kind: "win", team}` or `{kind: "next", team, base}`) with `event` and `where` in the
+`/custom` ladder body. Once a leg locks, the score settles it (`lib/micro/derive.ts settleLiveLeg`), and the next
+leg opens. publicView `market.scoreSettles` is true for such ladders. While the score is fresh, the box's locked
+screen has no `resolve:*` buttons (subtitle "The live score settles it", the firmware's "comes in by itself"
+panel); they come back if the score has not been read for two minutes, or if both teams scored between two reads
+of a next-goal leg. The tip pill of a linked ladder is `{label: "All legs", text: "30% vs 27% apart"}`.
+
 | Route | Body | Returns |
 |---|---|---|
 | `POST /api/lobby/:code/ladder` (x-player-token) | `{target, cents}`; target `leg:<i>:yes\|no`, `parlay`, `if:<i>` | `{shares, price, priceAfter, label}`. `if:<i>` is refunded unless leg i-1 hits |
