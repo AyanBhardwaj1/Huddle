@@ -272,9 +272,12 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     const p = Math.min(0.995, Math.max(0.005, fair.home));
     const muR = sd * Math.sqrt(f) * normalInv(p) - lead;
     const nu = muR / f; // drift per unit of game
-    const q = Math.min(f, Math.max(1 / T, s.clockSecs / T)); // rest of this period
+    // At a break (under 30 s left in a period that is not the last), price the next period instead of a few seconds.
+    const between = !inOT && s.clockSecs < 30 && s.period < shape.periods;
+    const q = between ? Math.min(f, shape.secs / T) : Math.min(f, Math.max(1 / T, s.clockSecs / T)); // the segment
     const pname = shape.name;
-    const rest = inOT ? "overtime" : `the rest of the ${ORD[s.period] ?? `${s.period}th`} ${pname}`;
+    const ord = (n: number) => ORD[n] ?? `${n}th`;
+    const rest = inOT ? "overtime" : between ? `the ${ord(s.period + 1)} ${pname}` : `the rest of the ${ord(s.period)} ${pname}`;
     model = `In play: ${names.home} ${lead >= 0 ? "+" : ""}${lead} with ${Math.round(f * 100)}% of the game left; the live price implies ${muR >= 0 ? "+" : ""}${muR.toFixed(1)} more for ${names.home}.`;
     const segHome = 1 - normalCdf((0.5 - nu * q) / Math.sqrt(v * q));
     micros.push({ id: "seg", label: `${names.home} outscore ${names.away} ${rest}`, p: clamp01(segHome), how: "Drift and variance for the time left in the period" });

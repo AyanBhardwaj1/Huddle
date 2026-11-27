@@ -48,10 +48,20 @@ type LadderOpener = (body: ReturnType<typeof ladderBody>) => Promise<void>;
 
 export default function LivePage() {
   const [league, setLeague] = useState<string>("ALL");
+  const [query, setQuery] = useState("");
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get("league");
+    const sp = new URLSearchParams(window.location.search);
+    const q = sp.get("league");
     if (q) setLeague(q.toUpperCase());
+    setQuery(sp.get("q") ?? "");
   }, []);
+  const search = (v: string) => {
+    setQuery(v);
+    const u = new URL(window.location.href);
+    if (v.trim()) u.searchParams.set("q", v);
+    else u.searchParams.delete("q");
+    window.history.replaceState(null, "", u);
+  };
   const pick = (l: string) => {
     setLeague(l);
     const u = new URL(window.location.href);
@@ -60,7 +70,12 @@ export default function LivePage() {
     window.history.replaceState(null, "", u);
   };
   const { data, error } = usePoll(() => api<LiveData>(`/api/live?limit=120`), 30_000);
-  const games = useMemo(() => (data?.games ?? []).filter((g) => league === "ALL" || (league === "LIVE" ? g.live : g.league === league)), [data, league]);
+  const games = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return (data?.games ?? [])
+      .filter((g) => league === "ALL" || (league === "LIVE" ? g.live : g.league === league))
+      .filter((g) => !needle || [g.home.name, g.away.name, g.home.code, g.away.code, g.title].some((x) => x.toLowerCase().includes(needle)));
+  }, [data, league, query]);
   // Each game's home win price over the polls since this page opened (a 30 s step): the line on its card.
   const trail = useRef(new Map<string, number[]>());
   useEffect(() => {
@@ -170,6 +185,23 @@ export default function LivePage() {
           {note?.text}
         </p>
 
+        <div className="lv-search">
+          <label htmlFor="lv-q" className="sr-only">Find a team</label>
+          <Icon name="search" size={16} />
+          <input
+            id="lv-q"
+            name="team-search"
+            type="search"
+            className="hd-field lv-q"
+            placeholder="Find a team… (Steelers, Lakers, Arsenal)"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            enterKeyHint="search"
+          />
+        </div>
+
         <nav className="lv-chips" aria-label="Leagues">
           {["ALL", "LIVE", ...leagues].map((l) => (
             <button key={l} type="button" className={cx("lv-chip", league === l && "on", l === "LIVE" && "is-live")} aria-pressed={league === l} onClick={() => pick(l)}>
@@ -183,7 +215,9 @@ export default function LivePage() {
 
         {!data && !error && <div className="lv-grid">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="lv-card lv-skel" />)}</div>}
         {data && games.length === 0 && (
-          <p className="lv-empty">No {league === "ALL" ? "" : `${league} `}markets open on Gemini right now. Check back closer to game time.</p>
+          <p className="lv-empty">
+            {query.trim() ? `No game matches “${query.trim()}”${league === "ALL" ? "" : ` in ${league === "LIVE" ? "games in progress" : league}`}.` : `No ${league === "ALL" ? "" : `${league} `}markets open on Gemini right now. Check back closer to game time.`}
+          </p>
         )}
         <ul className="lv-grid" aria-label="Games">
           {games.map((g) => (

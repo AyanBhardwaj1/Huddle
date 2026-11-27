@@ -627,3 +627,9 @@ test("fetchMoneyline reads one game's moneyline from its event page (mid of bid 
   assert.ok(ml.DEN! > 0.28 && ml.DEN! < 0.31);
   assert.equal(calls, 1);
 });
+
+test("derive in play: at a break the period market is the next period, not the last few seconds", () => {
+  const d = D.deriveInPlay("NFL", { home: 0.66, away: 0.34 }, { home: "Steelers", away: "Broncos" }, { period: 1, clockSecs: 0, homeScore: 14, awayScore: 0 })!;
+  assert.match(d.micros[0]!.label, /Steelers outscore Broncos the 2nd quarter/);
+  assert.ok(d.micros[0]!.p > 0.2 && d.micros[0]!.p < 0.8, `a real question (${d.micros[0]!.p})`);
+});

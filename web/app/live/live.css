@@ -142,3 +142,6 @@
 }
 .lv-slip-head .ph-h3 { white-space: nowrap; }
 @media (max-width: 899px) { .lv-slip-head { gap: 6px 12px; } .lv-slip-head .ph-h3 { font-size: 1rem; } }
+.lv-search { position: relative; display: flex; align-items: center; margin-top: 18px; max-width: 30rem; }
+.lv-search svg { position: absolute; left: 14px; color: var(--k-ink-muted); pointer-events: none; }
+.lv-q { width: 100%; min-height: 46px; padding-left: 40px; background-color: var(--k-card); color: var(--k-ink); }
