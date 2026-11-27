@@ -978,3 +978,24 @@ test("a single live question settles itself from the score (its moment's rule, a
   assert.equal(l.phase, "result");
   assert.equal(l.results.at(-1)!.outcome, "yes");
 });
+
+test("box scorebug on a live soccer question: home team first, the minute as the clock", async () => {
+  const { kvSet } = await import("../lib/store.ts");
+  await kvSet("live:board:last", JSON.stringify({
+    at: Date.now(),
+    board: { asOf: new Date(Date.now()).toISOString(), live: true, source: "live", note: "", leagues: ["EPL"], games: [{
+      id: "EPL-BUG", league: "EPL", title: "Chelsea vs Forest", startTime: null, live: true, url: null, volume: 1,
+      home: { code: "CHE", name: "Chelsea", prob: 0.3, short: "Chelsea" }, away: { code: "NFO", name: "Forest", prob: 0.4, short: "Forest" }, draw: 0.3,
+      score: { home: 1, away: 2, display: "68'", state: "in", period: 2, homeColor: "#034694", awayColor: "#dd0000" },
+      derived: { sport: "soccer", fair: { home: 0.3, away: 0.4, draw: 0.3, overround: 0 }, model: "m", ladder: null, micros: [{ id: "next", label: "Chelsea score next", p: 0.4, how: "" }] },
+    }] },
+  }), { px: 600_000 });
+  const { code, kiosk } = await setup("live-night");
+  await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Chelsea score next?", prior: 0.4, lockSecs: 30, ref: { event: "EPL-BUG", micro: "next", league: "EPL" } }, now));
+  await lobby.getLobby(code);
+  const s = await kioskScreen(kiosk, "http://x");
+  assert.deepEqual(
+    { l: s.score?.homeShort, ls: s.score?.homeScore, r: s.score?.awayShort, rs: s.score?.awayScore, c: s.score?.clock, p: s.score?.period, col: s.score?.homeColor },
+    { l: "CHE", ls: 1, r: "NFO", rs: 2, c: "68'", p: "", col: "#034694" },
+  );
+});
