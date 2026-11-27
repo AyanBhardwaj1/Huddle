@@ -220,8 +220,13 @@ export function MarketStage({ l, m, clock, compact = false, chart }: { l: L; m: 
         ) : (
           <span key="open" className="hd-pop tv-badge live"><span className="live-dot" aria-hidden="true" /> Live</span>
         )}
+        {/* A called moment does not use up a scripted question: no "Question 1 of 2" on it (a ladder says its step). */}
         <span className="tv-in" style={delay(120)}>
-          Question {m.qIndex + 1}{l.game?.kind !== "replay" && l.questionCount > m.qIndex ? ` of ${l.questionCount}` : ""}
+          {m.ladder
+            ? `Step ${m.ladder.active + 1} of ${m.ladder.legs.length}`
+            : moment
+              ? "Called moment"
+              : `Question ${m.qIndex + 1}${l.game?.kind !== "replay" && l.questionCount > m.qIndex ? ` of ${l.questionCount}` : ""}`}
         </span>
         {!compact && <span className="tv-in" style={delay(160)}>{MODE_LABEL[m.mode]}</span>}
         <span className="tv-in tnum" style={delay(200)}>
