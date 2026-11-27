@@ -220,7 +220,7 @@ export default function LivePage() {
             name="team-search"
             type="search"
             className="hd-field lv-q"
-            placeholder="Find a team… (Steelers, Lakers, Arsenal)"
+            placeholder="Find a team: Steelers, Lakers…"
             value={query}
             onChange={(e) => search(e.target.value)}
             autoComplete="off"
