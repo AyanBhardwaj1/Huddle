@@ -23,7 +23,8 @@ Every module is pure, with no I/O, and its state is JSON, so it sits in the lobb
 | *Next goal*, *From deep*, the engine's start-of-quarter three | Bayesian hazard prices that learn tonight's scoring rate. Section 6. |
 | `/live` and `GET /api/live` | Every Gemini sports market, de-vigged, with the micromarkets inside each game and a linked two-leg ladder. In-play games use ESPN's score and clock. "Open in my party" turns any of them into a question for your friends (`POST /api/lobby/CODE/custom`). Section 12. |
 | `/host` | Run a party from a phone or a laptop with no box, or drive the real box with `?box=1`. A *Live sports night* party gets a Live moments panel to open any live game's moments inline. |
-| The box's **Live pick** (*Live sports night*) | Opens the most uncertain moment (closest to 50%, between 8% and 92%) of the busiest game in progress. Section 12. |
+| The box's **Live pick** (*Live sports night*) | Opens the busiest in-play game's two-leg ladder when its first leg is still a real question (15% to 85%), otherwise its most uncertain moment (closest to 50%). Section 12. |
+| *Live sports night* on the TV and the box | The TV's side column shows the games in progress (ESPN score and clock, Gemini's de-vigged win price). The box's odds page lists the same games as Gemini rows, from the kept live board, with no reflash. |
 | Live questions while they trade | The Gemini-implied price is re-derived every 15 s from Gemini's odds and ESPN's score, shown beside the room's and recorded for the scorecard. |
 | TV scorecard | Adds the Hedge blend of Room, Model and Gemini (its Brier score and the weights it ends on), and from 5 questions Murphy's breakdown of the room's score: calibration error, sorting skill, the night's coin-flip noise. Section 7. |
 | Phone stake tray | The model's half-Kelly stake against the market maker's impact, when the model and the room disagree by 3+ points. Section 8. |
