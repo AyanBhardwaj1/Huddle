@@ -431,6 +431,17 @@ function tick(l: Lobby, now: number, dryRun = false): boolean {
   }
   const m = l.market;
   if (!m) return changed;
+  // A replayed 3rd-down ladder: the drive leg settles from the play-by-play.
+  const auto = m.ladder?.auto;
+  if (auto && l.replay && m.ladder!.active > 0 && (l.phase === "open" || l.phase === "locked")) {
+    const st = l.replay.state;
+    const verdict: Side | null = st.score[auto.offense] - auto.score >= 6 ? "yes" : (st.possession && st.possession !== auto.offense) || st.status === "final" ? "no" : null;
+    if (verdict) {
+      if (dryRun) return true;
+      resolveMarket(l, verdict, now);
+      return true;
+    }
+  }
   if (l.phase === "open" && now >= m.lockAt) {
     if (dryRun) return true;
     lockMarket(l, m.lockAt);
@@ -849,6 +860,9 @@ function stepLadder(l: Lobby, m: Market, outcome: Side, now: number): boolean {
     return false;
   }
   (l.scoreEntries ??= []).push({ room: atLock, model: legModel, gemini: null, outcome: outcome === "yes" ? 1 : 0 });
+  // The replay engine settled its own question (leg 0): it lets go, and the drive leg settles in tick.
+  if (l.replay?.current?.key === m.questionId) l.replay.current = null;
+  m.resolveAt = null;
   const nl = lad.legs[next]!;
   m.text = nl.text;
   m.short = nl.short;
@@ -1006,6 +1020,18 @@ export function openMoment(l: Lobby, kind: string, now: number): void {
     if (hit) {
       const lockAtWall = run.startedAt! + hit.lockAtMs;
       openReplayMarket(l, hit.q, hit.q.yesPrior, lockAtWall, hit.q.resolveAtMs !== null ? run.startedAt! + hit.q.resolveAtMs : null, now, mk);
+      // 3rd down in a replayed game: the play-by-play settles the conversion (engine) and then the drive (tick).
+      const offense = run.state.possession;
+      if (k === "third_down" && lobbyMode(l) === "market" && offense && l.market) {
+        const lad = ladders.LADDER_MOMENTS.third_down!({ state: run.state, leg0: { text: hit.q.text, short: hit.q.short, prior: hit.q.yesPrior } });
+        const m = l.market;
+        m.ladder = ladders.createLadderState(lad, m.b, mk.lockSecs);
+        m.ladder.auto = { kind: "td_drive", offense, score: run.state.score[offense] };
+        m.model = lad.legs[0]!.prior;
+        setDisplayPrice(m, ladders.activePrice(m.ladder));
+        m.history = [yesPrice(m)];
+        if (m.source?.kind === "replay") m.source.rationale = `${m.source.rationale} ${lad.rationale}`;
+      }
       return;
     }
     // No engine question: in a replay the plays are the truth, so never ask about a 3rd down, a penalty or a

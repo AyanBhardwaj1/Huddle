@@ -52,6 +52,11 @@ export interface LadderState {
   independentParlay: number;
   /** Seconds of trading after each leg settles. */
   stepSecs: number;
+  /**
+   * Replay games: the TD leg settles itself from the play-by-play (lobby tick): YES once the offense has scored
+   * 6+ more points, NO when the ball changes hands or the game ends.
+   */
+  auto?: { kind: "td_drive"; offense: "home" | "away"; score: number };
 }
 
 /** Which moments open a ladder, and how to build it from the game state. */

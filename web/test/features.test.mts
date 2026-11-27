@@ -567,3 +567,44 @@ test("live board question: the Gemini-implied price rides along while it is open
   v = lobby.publicView(l, null, "http://x");
   assert.equal(v.market!.moment, "live");
 });
+
+test("ladder in a replayed NFL game: the play-by-play settles the conversion, then the drive", async () => {
+  const { code, kiosk, tokens } = await setup("nfl-replay");
+  await kioskTouch(kiosk, "start", "http://x"); // the pregame question
+  let l = (await lobby.getLobby(code))!;
+  // Walk the replay until a 3rd down is on the field and the engine has the matching question.
+  let opened = false;
+  for (let i = 0; i < 400 && !opened; i++) {
+    advance(1500);
+    l = (await lobby.getLobby(code))!;
+    if (l.phase === "open" && l.market?.source?.kind === "replay" && !l.market.ladder) {
+      await kioskTouch(kiosk, "lock", "http://x");
+      l = (await lobby.getLobby(code))!;
+    }
+    if (l.phase !== "lobby" && l.phase !== "result") continue;
+    try {
+      l = await lobby.mutate(code, (x, now) => lobby.openMoment(x, "third_down", now));
+      opened = !!l.market?.ladder && l.market.source?.kind === "replay";
+      // A 3rd down the engine had no question for: a host-settled ladder. Call it off and keep watching.
+      if (!opened && (l.phase === "open" || l.phase === "locked")) l = await lobby.mutate(code, (x, now) => lobby.voidMarket(x, "test", now));
+    } catch {
+      /* no 3rd down on the field yet */
+    }
+  }
+  assert.ok(opened, "a 3rd down with the engine's question shows up in the replay");
+  assert.equal(l.market!.source!.kind, "replay");
+  assert.ok(l.market!.ladder!.auto, "the drive leg settles itself");
+  await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[0]), "parlay", 200, now));
+  await lobby.mutate(code, (x, now) => lobby.buy(x, lobby.requirePlayer(x, tokens[1]), "no", 200, now));
+  // Let the plays run: the conversion settles, then the drive (TD, or the ball changes hands).
+  let legsDone = 0;
+  for (let i = 0; i < 300; i++) {
+    advance(1000);
+    l = (await lobby.getLobby(code))!;
+    legsDone = l.market?.ladder?.legs.filter((g) => g.outcome).length ?? legsDone;
+    if (l.phase === "result" || l.phase === "lobby") break;
+  }
+  assert.equal(legsDone, 2, `both legs settled from the plays (phase ${l.phase})`);
+  assert.ok(l.market!.outcome, "the ladder paid out");
+  assert.equal(totalMoney(l), deposited(l), "every cent is accounted for");
+});
