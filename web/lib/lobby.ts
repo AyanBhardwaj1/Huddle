@@ -23,6 +23,7 @@ import { chainView } from "./chain";
 import * as ladders from "./ladderLobby";
 import { ladderFromLive } from "./micro/ladder";
 import * as LS from "./micro/lslmsr";
+import { whereLine } from "./micro/derive";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
 import { MARKET_MODES } from "./types";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
@@ -538,7 +539,7 @@ export async function getLobby(code: string, opts: { gemini?: boolean } = {}): P
   if (live) {
     const key = l.market?.questionId;
     return mutate(code, (x, now) => {
-      if (x.market?.questionId === key && x.phase === "open") applyLiveRef(x, live, now);
+      if (x.market?.questionId === key && (x.phase === "open" || x.phase === "locked")) applyLiveRef(x, live, now);
     }, g);
   }
   if (stale || tick(l, Date.now(), true)) return mutate(code, () => {}, g);
@@ -902,7 +903,7 @@ function stepLadder(l: Lobby, m: Market, outcome: Side, now: number): boolean {
  * A micromarket from the live board (/live): the host opens a question on a real game in progress, priced at the
  * model's fair value derived from Gemini's live price. Between questions only; the host taps the result.
  */
-export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationale?: unknown; lockSecs?: unknown; label?: unknown; ref?: unknown }, now: number): void {
+export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationale?: unknown; lockSecs?: unknown; label?: unknown; ref?: unknown; where?: unknown }, now: number): void {
   if (l.phase !== "lobby" && l.phase !== "result") throw new ApiError(400, l.phase === "ended" ? "This session has ended" : "Finish the current question first");
   const game = getGame(l.gameId);
   if (!game) throw new ApiError(400, "Unknown game");
@@ -935,6 +936,8 @@ export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationa
     const micro = ref.micro.slice(0, 24);
     l.market.liveRef = { event, micro, league: String(ref.league ?? "").slice(0, 8), at: now };
     l.market.gemini = { prob: prior, label: "it", asOf: new Date(now).toISOString(), live: true, eventTicker: event, contract: micro, source: "live" };
+    // An empty line is filled from the live board on the next read (liveRefUpdate).
+    l.market.scoreRef = { event, line: kioskSafe(String(q.where ?? "")).slice(0, 60), at: now };
   }
   l.phase = "open";
   markOpen(l, now);
@@ -945,7 +948,7 @@ export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationa
  * A ladder from the live board: two linked legs on a real game (leads at half, then wins), priced from the live
  * derivation's joint. The host settles each leg; trading reopens on the second at its conditional price.
  */
-export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; joint?: unknown; rationale?: unknown }, now: number): void {
+export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; joint?: unknown; rationale?: unknown; event?: unknown; where?: unknown }, now: number): void {
   if (l.phase !== "lobby" && l.phase !== "result") throw new ApiError(400, l.phase === "ended" ? "This session has ended" : "Finish the current question first");
   if (lobbyMode(l) !== "market") throw new ApiError(400, "Ladders need Market mode");
   const game = getGame(l.gameId);
@@ -973,6 +976,8 @@ export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; jo
     source: { kind: "moment", moment: "live", label: legs.length > 2 || joint === null ? "Live parlay" : "Live ladder", rationale: lad.rationale },
   });
   l.market.ladder = ladders.createLadderState(lad, game.b ?? 10, lockSecs);
+  // One game (a joint was given): its score follows the live board while the ladder runs.
+  if (joint !== null && typeof q.event === "string" && q.event) l.market.scoreRef = { event: q.event.slice(0, 64), line: kioskSafe(String(q.where ?? "")).slice(0, 60), at: now };
   setDisplayPrice(l.market, ladders.activePrice(l.market.ladder));
   l.market.history = [yesPrice(l.market)];
   l.phase = "open";
@@ -990,28 +995,40 @@ const LIVE_REF_MS = 15_000;
  * An open live-board question: re-derive its moment from the live board (the Gemini price and the score may have
  * moved) and put that beside the room's price, like a Gemini quote. Never throws; null = nothing to change.
  */
-async function liveRefUpdate(l: Lobby, now: number): Promise<{ prob: number; asOf?: string; live?: boolean } | null> {
+type LiveRefUpdate = { prob: number; asOf?: string; live?: boolean; line?: string };
+
+async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | null> {
   const m = l.market;
   const ref = m?.liveRef;
-  if (!m || !ref || l.phase !== "open" || now - ref.at < LIVE_REF_MS) return null;
+  const sref = m?.scoreRef;
+  if (!m || (!ref && !sref)) return null;
+  // The price follows the board while trading is open; the score also while the play runs (locked).
+  const wantPrice = !!ref && l.phase === "open" && now - ref.at >= LIVE_REF_MS;
+  const wantScore = !!sref && (l.phase === "open" || l.phase === "locked") && (!sref.line || now - sref.at >= LIVE_REF_MS);
+  if (!wantPrice && !wantScore) return null;
   try {
     // Phones poll every second: never hold a read for long. The kept board if it is under 20 s old, else a new
     // one within 2.5 s, else the kept one (lib/liveBoard.ts boardFast).
     const { boardFast } = await import("./liveBoard");
     const b = await boardFast(20_000, 2_500);
     if (!b) return { prob: NaN };
-    const g = b.games.find((x) => x.id === ref.event);
-    const micro = g?.derived?.micros.find((x) => x.id === ref.micro);
+    const g = b.games.find((x) => x.id === (ref?.event ?? sref!.event));
+    const micro = ref && g?.derived?.micros.find((x) => x.id === ref.micro);
+    const line = g?.score ? whereLine(g).slice(0, 60) : undefined;
     // The board's own time and liveness, not "now": a kept board can be minutes old, Gemini's list a snapshot.
-    return micro ? { prob: micro.p, asOf: b.asOf, live: b.live } : { prob: NaN };
+    return { ...(micro ? { prob: micro.p, asOf: b.asOf, live: b.live } : { prob: NaN }), line };
   } catch {
     return null;
   }
 }
 
-function applyLiveRef(l: Lobby, upd: { prob: number; asOf?: string; live?: boolean }, now: number): void {
+function applyLiveRef(l: Lobby, upd: LiveRefUpdate, now: number): void {
   const m = l.market;
-  if (!m?.liveRef) return;
+  if (m?.scoreRef) {
+    m.scoreRef.at = now;
+    if (upd.line) m.scoreRef.line = kioskSafe(upd.line);
+  }
+  if (!m?.liveRef || l.phase !== "open") return;
   m.liveRef.at = now;
   if (!Number.isFinite(upd.prob)) return; // the game or the moment left the board: keep the last price
   const live = upd.live ?? true;
@@ -1466,6 +1483,8 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           ladder: m.ladder ? ladders.ladderView(m.ladder, me?.id ?? null) : null,
           /** Liquidity-sensitive market maker state, so phones preview payouts exactly (lib/micro/lslmsr.ts). */
           ls: m.ls ? { alpha: m.ls.alpha, q: m.ls.q, q0: m.ls.q0 } : null,
+          /** The real game's score while a live-board question runs ("Broncos 5, Steelers 14 (3:48 - 2nd)"). */
+          score: m.scoreRef?.line || null,
           ...marketExtras(l, m),
         }
       : null,

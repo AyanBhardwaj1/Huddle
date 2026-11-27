@@ -361,10 +361,17 @@ export function questionFor(g: { home: { short: string }; away: { short: string 
 }
 
 /** The body of POST /api/lobby/CODE/custom {ladder} for a live game's two-leg ladder. */
-export function ladderBody(g: { home: { short: string }; away: { short: string } }, l: DerivedLadder, model: string) {
+export function ladderBody(
+  g: { id?: string; home: { short: string }; away: { short: string }; score?: { home: number; away: number; display: string } | null },
+  l: DerivedLadder,
+  model: string,
+) {
   const pc = (p: number) => `${Math.round(p * 100)}%`;
   return {
     game: `${g.away.short} at ${g.home.short}`,
+    // The board's game id and score line, so the room sees the score while the ladder runs.
+    ...(g.id ? { event: g.id } : {}),
+    ...(g.score ? { where: whereLine(g) } : {}),
     // A board kept from before tags existed (lib/liveBoard.ts keeps one for 15 min) has none: fall back to the text.
     legs: [
       { text: l.legs[0], tag: l.tags?.[0] ?? l.legs[0], prior: l.p1 },

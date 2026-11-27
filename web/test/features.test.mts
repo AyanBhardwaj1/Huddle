@@ -771,3 +771,26 @@ test("live sports night on the box: Live pick is greyed out when the kept board 
   assert.ok(!call || call.enabled === false, JSON.stringify(s.calls));
   assert.ok(!s.buttons.some((b) => b.id === "moment:live_pick"));
 });
+
+test("live ladder on one game shows its score and keeps it fresh from the live board while the ladder runs", async () => {
+  const { kvSet } = await import("../lib/store.ts");
+  const game = (score: { home: number; away: number; display: string }) => ({
+    id: "NFL-SC-DEN-PIT", league: "NFL", title: "Denver vs Pittsburgh", startTime: null, live: true, url: null, volume: 1000,
+    home: { code: "PIT", name: "Pittsburgh Steelers", prob: 0.63, short: "Steelers" }, away: { code: "DEN", name: "Denver Broncos", prob: 0.37, short: "Broncos" }, draw: null,
+    score: { ...score, state: "in" },
+    derived: { sport: "football", fair: { home: 0.63, away: 0.37, draw: 0, overround: 0 }, model: "m", micros: [], ladder: null },
+  });
+  const keep = (g: unknown) => kvSet("live:board:last", JSON.stringify({ at: Date.now(), board: { asOf: new Date().toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [g] } }), { px: 60_000 });
+  const { code, tokens } = await setup("live-night");
+  const body = {
+    game: "Broncos at Steelers", event: "NFL-SC-DEN-PIT", where: "Broncos 5, Steelers 14 (3:48 - 2nd)", joint: 0.3,
+    legs: [{ text: "Steelers win the rest of the 2nd quarter", tag: "Win the Q", prior: 0.37 }, { text: "Steelers win", tag: "Win", prior: 0.63 }],
+  };
+  await lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, body, now));
+  let v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
+  assert.equal(v.market!.score, "Broncos 5, Steelers 14 (3:48 - 2nd)");
+  await keep(game({ home: 21, away: 5, display: "1:02 - 2nd" }));
+  advance(16_000);
+  v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
+  assert.equal(v.market!.score, "Broncos 5, Steelers 21 (1:02 - 2nd)");
+});

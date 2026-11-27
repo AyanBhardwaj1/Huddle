@@ -632,3 +632,7 @@ body:has(.tvk) { background: #000; overflow: hidden; }
 .tv-livenow-p { flex: none; display: grid; justify-items: end; line-height: 1.1; }
 .tv-livenow-p b { font-size: 1.25rem; color: var(--ink); font-variant-numeric: tabular-nums; }
 .tv-livenow-p span { font-size: 0.75rem; color: var(--muted); max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A question on a real game in progress: its score, live. */
+.tv-score { display: inline-flex; align-items: center; gap: 8px; color: var(--k-ink); font-weight: 600; }
+.tv-ladder-game { margin-left: auto; font-size: 0.875rem; font-weight: 500; color: var(--muted); }

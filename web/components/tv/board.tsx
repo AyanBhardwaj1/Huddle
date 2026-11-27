@@ -228,7 +228,11 @@ export function MarketStage({ l, m, clock, compact = false, chart }: { l: L; m: 
               ? "Called moment"
               : `Question ${m.qIndex + 1}${l.game?.kind !== "replay" && l.questionCount > m.qIndex ? ` of ${l.questionCount}` : ""}`}
         </span>
-        {!compact && <span className="tv-in" style={delay(160)}>{MODE_LABEL[m.mode]}</span>}
+        {m.score ? (
+          <span className="tv-in tv-score" style={delay(160)}><span className="live-dot" aria-hidden="true" /> {m.score}</span>
+        ) : (
+          !compact && <span className="tv-in" style={delay(160)}>{MODE_LABEL[m.mode]}</span>
+        )}
         <span className="tv-in tnum" style={delay(200)}>
           <Roll text={money(m.volume)} value={m.volume} flash={false} /> traded
         </span>
@@ -881,14 +885,17 @@ export function EndStage({ l, standings }: { l: L; standings: Ranked[] }) {
 export function LadderCard({ ladder }: { ladder: NonNullable<M["ladder"]> }) {
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   const parlay = ladder.parlay;
+  // Legs on one game all start "Broncos at Steelers: ": say it once, above the legs.
+  const pre = /^([^:?]{3,40}): /.exec(ladder.legs[0]?.text ?? "")?.[0] ?? "";
+  const shared = pre && ladder.legs.every((g) => g.text.startsWith(pre)) ? pre : "";
   return (
     <section className="hd-rise tv-card tv-ladder" aria-labelledby="tv-ladder-h" style={delay(120)}>
-      <h2 id="tv-ladder-h" className="tv-card-title"><Icon name="bolt" /> The ladder</h2>
+      <h2 id="tv-ladder-h" className="tv-card-title"><Icon name="bolt" /> The ladder{shared && <span className="tv-ladder-game">{shared.slice(0, -2)}</span>}</h2>
       <ol className="tv-ladder-legs">
         {ladder.legs.map((g, i) => (
           <li key={g.text} className={`tv-in ${g.outcome ? `is-${g.outcome}` : i === ladder.active ? "is-now" : ""}`} style={delay(180 + i * 70)}>
             <span className="tv-ladder-n hd-num">{g.outcome === "yes" ? "✓" : g.outcome === "no" ? "✗" : i + 1}</span>
-            <span className="grow">{g.text}</span>
+            <span className="grow">{shared ? cap(g.text.slice(shared.length)) : g.text}</span>
             <span className="hd-num tv-ladder-p">{g.outcome ? (g.outcome === "yes" ? "Yes" : "No") : pct(g.price)}</span>
           </li>
         ))}
@@ -910,6 +917,8 @@ export function LadderCard({ ladder }: { ladder: NonNullable<M["ladder"]> }) {
     </section>
   );
 }
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 interface LiveNowGame {
   id: string;

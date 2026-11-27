@@ -118,14 +118,14 @@ function toLiveGame(g: DiscoveredGame, board: LiveState[], ladder: { line: numbe
  * The box's "Live pick": the most uncertain micromarket (closest to 50%) in the busiest game in progress, or in
  * the busiest upcoming game when nothing is live. Null when Gemini has nothing to price.
  */
-export function pickFrom(games: LiveGame[]): { text: string; prior: number; rationale: string; game: string; ref: { event: string; micro: string; league: string } } | null {
+export function pickFrom(games: LiveGame[]): { text: string; prior: number; rationale: string; game: string; ref: { event: string; micro: string; league: string }; where: string } | null {
   const ranked = [...games].filter((g) => g.derived && g.derived.micros.length).sort((a, b) => Number(b.live) - Number(a.live) || (b.volume ?? 0) - (a.volume ?? 0));
   const g = ranked[0];
   if (!g?.derived) return null;
   const m = [...g.derived.micros].filter((x) => x.p > 0.08 && x.p < 0.92).sort((a, b) => Math.abs(a.p - 0.5) - Math.abs(b.p - 0.5))[0];
   if (!m) return null;
   const where = whereLine(g);
-  return { text: questionFor(g, m.label), prior: m.p, rationale: `${where}: ${m.how}. ${g.derived.model}`, game: g.title, ref: { event: g.id, micro: m.id, league: g.league } };
+  return { text: questionFor(g, m.label), prior: m.p, rationale: `${where}: ${m.how}. ${g.derived.model}`, game: g.title, ref: { event: g.id, micro: m.id, league: g.league }, where: g.score ? where : "" };
 }
 
 
