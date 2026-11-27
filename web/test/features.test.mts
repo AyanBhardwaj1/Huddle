@@ -533,3 +533,18 @@ test("ladder on the box: the odds page lists the other leg and the parlay", asyn
   assert.ok(labels.some((x) => /Touchdown on this drive/.test(x)), labels.join(" | "));
   assert.ok(labels.some((x) => /^All of it: Convert \+ TD/.test(x)), labels.join(" | "));
 });
+
+test("live board micromarket: the host opens a question on a real game at the model's price", async () => {
+  const { code, tokens } = await setup("football");
+  let l = await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Bulldogs take the lead at some point", prior: 0.6, rationale: "First passage", lockSecs: 20, label: "Live" }, now));
+  const v = lobby.publicView(l, null, "http://x");
+  assert.equal(v.market!.text, "Bulldogs take the lead at some point?");
+  assert.equal(v.market!.yesCents, 60);
+  assert.equal(v.market!.moment, "live");
+  await lobby.mutate(code, (x, now) => lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 200, now));
+  await assert.rejects(lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Another one", prior: 0.5 }, now)), /current question/);
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  assert.equal(totalMoney(l), deposited(l));
+  await assert.rejects(lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "x", prior: 0.5 }, now)), /Write the question/);
+  await assert.rejects(lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Valid question here", prior: 1.2 }, now)), /probability/);
+});

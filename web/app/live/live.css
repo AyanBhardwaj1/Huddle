@@ -79,3 +79,21 @@
 .lv-score { display: inline-block; margin: 0 8px; padding: 0 6px; border-radius: 6px; background: var(--k-ink); color: var(--k-on-fill); font-size: 1rem; vertical-align: 2px; }
 .lv-team:not(.is-home) .lv-score { margin-left: 8px; margin-right: 0; }
 .lv-team.is-home .lv-score { margin-left: 0; }
+.lv-party { margin: 18px 0 0; padding: 12px 14px; border-radius: var(--k-r-tile); background: var(--k-card); box-shadow: inset 0 0 0 1px var(--k-rule); color: var(--k-ink-2); line-height: 1.45; }
+.lv-party.on { background: var(--k-green-50); box-shadow: inset 0 0 0 1px var(--k-green-100); color: var(--k-ink); }
+.lv-party svg { vertical-align: -3px; color: var(--k-green); }
+.lv-party a { color: var(--k-green); font-weight: 700; text-underline-offset: 3px; }
+.lv-note { min-height: 0; margin: 8px 0 0; font-weight: 600; color: var(--k-green); }
+.lv-note[data-ok="0"] { color: var(--k-hot-600); }
+.lv-note:empty { display: none; }
+.lv-micros li { grid-template-areas: "label track p" "open open open"; }
+.lv-m-label { grid-area: label; }
+.lv-m-track { grid-area: track; }
+.lv-micros b { grid-area: p; }
+.lv-open {
+  grid-area: open; justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-top: -2px; padding: 0 10px; border: 0; border-radius: 999px;
+  background: var(--k-green-50); color: var(--k-green); font: inherit; font-size: 0.8125rem; font-weight: 700; cursor: pointer; box-shadow: inset 0 0 0 1px var(--k-green-100);
+  transition: background-color var(--t-quick) var(--ease-out); touch-action: manipulation;
+}
+.lv-open:hover { background: var(--k-green-100); }
+.lv-open:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }

@@ -152,6 +152,32 @@
       ]
     },
     {
+      "id": "live-night",
+      "title": "Live sports night",
+      "subtitle": "Any game on TV: open moments from the live odds board",
+      "live": true,
+      "kind": "clip",
+      "sport": "nfl",
+      "persona": "nfl",
+      "moments": ["third_down", "red_zone", "big_play", "next_score"],
+      "color": "#17B067",
+      "youtubeId": "",
+      "b": 10,
+      "questions": [
+        {
+          "id": "warmup",
+          "text": "Is the next score a touchdown?",
+          "short": "Next score a TD?",
+          "startAt": 0,
+          "lockAt": 30,
+          "resolveAt": null,
+          "answer": null,
+          "prior": 0.55,
+          "stat": "Put any game on TV. Open live moments from the live odds board (/live), or call them here."
+        }
+      ]
+    },
+    {
       "id": "nfl-replay",
       "title": "Titans at Cowboys",
       "subtitle": "Demo replay, live questions",

@@ -18,6 +18,31 @@ interface LiveData { asOf: string; live: boolean; source: string; note: string; 
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
 
+interface Party {
+  code: string;
+  /** A question can open right now (between questions). */
+  ready: boolean;
+}
+
+/** The party this browser hosts (/host keeps its web box id in localStorage), polled every 5 s. */
+function useMyParty(): Party | null {
+  const [box, setBox] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setBox(localStorage.getItem("huddle:host-box"));
+    } catch {
+      /* private mode */
+    }
+  }, []);
+  const { data } = usePoll(box ? () => api<{ screen: string; code?: string; footer?: string }>(`/api/kiosk/state?kiosk=${encodeURIComponent(box)}`) : null, 5000);
+  if (!data || data.screen === "select") return null;
+  const code = data.code ?? /·\s*([A-Z]{3,6})\s*$/.exec(data.footer ?? "")?.[1];
+  if (!code) return null;
+  return { code, ready: data.screen === "lobby" || data.screen === "result" };
+}
+
+type Opener = (text: string, prior: number, rationale: string) => Promise<void>;
+
 export default function LivePage() {
   const [league, setLeague] = useState<string>("ALL");
   useEffect(() => {
@@ -38,6 +63,17 @@ export default function LivePage() {
     return [...new Set((data?.games ?? []).map((g) => g.league))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   }, [data]);
   const liveN = games.filter((g) => g.live).length;
+  const party = useMyParty();
+  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
+  const open: Opener = async (text, prior, rationale) => {
+    if (!party) return;
+    try {
+      await api(`/api/lobby/${party.code}/custom`, { body: { text, prior, rationale, lockSecs: 30, label: "Live" } });
+      setNote({ text: `Open in party ${party.code}: “${text}?” at ${pct(prior)}. Settle it from your host screen.`, ok: true });
+    } catch (e) {
+      setNote({ text: (e as Error).message, ok: false });
+    }
+  };
   const time = useMemo(() => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }), []);
 
   return (
@@ -73,6 +109,23 @@ export default function LivePage() {
           </p>
         </section>
 
+        <p className={cx("lv-party", party && "on")}>
+          {party ? (
+            <>
+              <Icon name="bolt" size={16} /> Hosting party <b className="hd-num">{party.code}</b>.{" "}
+              {party.ready ? "Tap “Open in my party” on any moment below to trade it with your friends." : "Finish the current question to open another one."}{" "}
+              <a href="/host">Back to host screen</a>
+            </>
+          ) : (
+            <>
+              Watching with friends? <a href="/host">Host a party</a> and any moment below opens on everyone’s phone at the model’s price.
+            </>
+          )}
+        </p>
+        <p className="lv-note" role="status" aria-live="polite" data-ok={note?.ok ? "1" : "0"}>
+          {note?.text}
+        </p>
+
         <nav className="lv-chips" aria-label="Leagues">
           {["ALL", ...leagues].map((l) => (
             <button key={l} type="button" className={cx("lv-chip", league === l && "on")} aria-pressed={league === l} onClick={() => pick(l)}>
@@ -88,7 +141,7 @@ export default function LivePage() {
         )}
         <ul className="lv-grid" aria-label="Games">
           {games.map((g) => (
-            <GameCard key={g.id} g={g} time={time} />
+            <GameCard key={g.id} g={g} time={time} open={party?.ready ? open : null} />
           ))}
         </ul>
 
@@ -100,7 +153,7 @@ export default function LivePage() {
   );
 }
 
-function GameCard({ g, time }: { g: Game; time: Intl.DateTimeFormat }) {
+function GameCard({ g, time, open }: { g: Game; time: Intl.DateTimeFormat; open: Opener | null }) {
   const d = g.derived;
   const usd0 = useMemo(() => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }), []);
   const day = useMemo(() => new Intl.DateTimeFormat(undefined, { weekday: "short" }), []);
@@ -161,6 +214,11 @@ function GameCard({ g, time }: { g: Game; time: Intl.DateTimeFormat }) {
                 <span style={{ width: `${m.p * 100}%` }} />
               </span>
               <b className="hd-num">{pct(m.p)}</b>
+              {open && (
+                <button type="button" className="lv-open" onClick={() => open(m.label, m.p, `${m.how}. ${d.model}`)} aria-label={`Open in my party: ${m.label}, ${pct(m.p)}`}>
+                  <Icon name="plus" size={14} /> Open in my party
+                </button>
+              )}
             </li>
           ))}
         </ul>

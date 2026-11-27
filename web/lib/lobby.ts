@@ -861,6 +861,32 @@ function stepLadder(l: Lobby, m: Market, outcome: Side, now: number): boolean {
   return true;
 }
 
+/**
+ * A micromarket from the live board (/live): the host opens a question on a real game in progress, priced at the
+ * model's fair value derived from Gemini's live price. Between questions only; the host taps the result.
+ */
+export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationale?: unknown; lockSecs?: unknown; label?: unknown }, now: number): void {
+  if (l.phase !== "lobby" && l.phase !== "result") throw new ApiError(400, l.phase === "ended" ? "This session has ended" : "Finish the current question first");
+  const game = getGame(l.gameId);
+  if (!game) throw new ApiError(400, "Unknown game");
+  const text = kioskSafe(String(q.text ?? "")).replace(/\s+/g, " ").trim().slice(0, 120);
+  if (text.length < 6) throw new ApiError(400, "Write the question (6 to 120 characters)");
+  const prior = Number(q.prior);
+  if (!Number.isFinite(prior) || prior <= 0 || prior >= 1) throw new ApiError(400, "prior must be a probability between 0 and 1");
+  const lockSecs = Math.min(120, Math.max(10, Math.round(Number(q.lockSecs) || 30)));
+  const label = kioskSafe(String(q.label ?? "Live")).slice(0, 11) || "Live";
+  const rationale = String(q.rationale ?? "").slice(0, 300);
+  const short = text.length > 28 ? `${text.slice(0, 27)}…` : text;
+  l.market = newMarket(l, now, {
+    qIndex: l.qIndex, questionId: `moment-live-${now}`, text: text.endsWith("?") ? text : `${text}?`, short, b: game.b ?? 10, prior,
+    startAt: 0, lockAt: now + lockSecs * 1000, lockAtVideo: 0, resolveAt: null,
+    source: { kind: "moment", moment: "live", label, rationale },
+  });
+  l.phase = "open";
+  markOpen(l, now);
+  announceOpen(l, l.market, now);
+}
+
 /** A ladder bet (another leg, the parlay, or "next leg if this one hits"). */
 export function buyLadder(l: Lobby, p: Player, target: string, cents: number, now: number) {
   if (l.phase !== "open" || !l.market) throw new ApiError(400, "Trading is closed");
