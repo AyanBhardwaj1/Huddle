@@ -2,6 +2,8 @@
 // Brier score per forecaster over resolved questions: mean of (p - outcome)^2 where p is the probability
 // given to YES and outcome is 1 for YES, 0 for NO. Lower is better. Pure module.
 
+import { hedgeForecast, hedgeWeights, type Resolved } from "./micro/blend";
+
 export interface ScoreEntry {
   /** Room: the YES price when trading locked. */
   room: number;
@@ -21,6 +23,12 @@ export interface Scorecard {
   gemini: number | null;
   n: number;
   verdict: string;
+  /**
+   * The Hedge blend (lib/micro/blend.ts): before each question, weight Room, Model and Gemini by exp(-log loss so
+   * far) and average them. Its Brier over the night, and the weights it ends on. Null until a question settles.
+   */
+  blend?: number | null;
+  weights?: { room: number; model: number; gemini: number } | null;
 }
 
 export function brier(pairs: { p: number; o: 0 | 1 }[]): number | null {
@@ -63,5 +71,22 @@ export function buildScorecard(entries: ScoreEntry[]): Scorecard {
   } else if (n && entries.some((e) => e.geminiUnpriced === false)) {
     verdict += ` Gemini priced none of the ${n} questions.`;
   }
-  return { room: r3(room), model: r3(model), gemini: r3(gemini), n: entries.length, verdict };
+  const hist: Resolved[] = [];
+  let sq = 0;
+  let nb = 0;
+  for (const e of entries) {
+    const fc = [e.room, e.model, e.gemini];
+    const p = hedgeForecast(fc, hedgeWeights(hist, 3));
+    if (p !== null) {
+      sq += (p - e.outcome) ** 2;
+      nb++;
+    }
+    hist.push({ forecasts: fc, outcome: e.outcome });
+  }
+  const w = hist.length ? hedgeWeights(hist, 3) : null;
+  return {
+    room: r3(room), model: r3(model), gemini: r3(gemini), n: entries.length, verdict,
+    blend: nb ? r3(sq / nb) : null,
+    weights: w ? { room: r3(w[0]!)!, model: r3(w[1]!)!, gemini: r3(w[2]!)! } : null,
+  };
 }

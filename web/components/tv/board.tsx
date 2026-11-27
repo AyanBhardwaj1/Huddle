@@ -769,6 +769,19 @@ export function ScorecardPanel({ card, compact = false }: { card: Card; compact?
       <p className="hd-rise tvq tv-verdict" style={delay(700)}>
         {card.n === 0 ? "No results yet. The first settled question starts the scorecard." : card.verdict}
       </p>
+      {card.blend != null && card.weights && card.n >= 2 && (
+        <p className="hd-rise tv-blend" style={delay(900)}>
+          <b>The blend</b> weighs all three by how they have called it so far: Brier <span className="hd-num">{card.blend.toFixed(2)}</span>, trusting
+          {" "}Room <span className="hd-num">{Math.round(card.weights.room * 100)}%</span>
+          {" · "}Model <span className="hd-num">{Math.round(card.weights.model * 100)}%</span>
+          {card.gemini !== null && (
+            <>
+              {" · "}Gemini <span className="hd-num">{Math.round(card.weights.gemini * 100)}%</span>
+            </>
+          )}
+          .
+        </p>
+      )}
     </div>
   );
 }

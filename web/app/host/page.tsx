@@ -189,6 +189,7 @@ function Console({ s, joinUrl, pending, onTouch }: { s: KioskScreen; joinUrl: st
         {s.screen === "select" && <GamePicker s={s} pending={pending} onTouch={onTouch} />}
         {(s.screen === "lobby" || (s.screen === "message" && s.code)) && joinUrl && <JoinPanel s={s} joinUrl={joinUrl} />}
         {(s.screen === "market" || s.screen === "locked") && <LivePanel s={s} />}
+        {(s.screen === "market" || s.screen === "locked" || s.screen === "result") && <Standings s={s} />}
         {s.screen === "result" && <ResultPanel s={s} />}
         {(s.screen === "ended" || s.screen === "message") && s.lines && s.lines.length > 0 && (
           <ul className="hs-lines">
@@ -410,6 +411,43 @@ function ResultPanel({ s }: { s: KioskScreen }) {
             <li key={x}>{x}</li>
           ))}
         </ul>
+      )}
+    </div>
+  );
+}
+
+/** Who is up (phones and small laptops have no TV board beside the controls). */
+function Standings({ s }: { s: KioskScreen }) {
+  const rows = s.standings ?? s.leaderboard ?? [];
+  const trades = s.trades ?? [];
+  if (!rows.length && !trades.length) return null;
+  const money = (c: number) => `$${(c / 100).toFixed(2)}`;
+  return (
+    <div className="hs-standings">
+      {rows.length > 0 && (
+        <>
+          <h2 className="ph-label">Who’s up</h2>
+          <ol className="hs-roster">
+            {rows.slice(0, 6).map((p, i) => (
+              <li key={p.name}>
+                <span className="hs-av hd-num" aria-hidden="true">{p.rank ?? i + 1}</span>
+                <span className="hs-name">{p.name}</span>
+                <span className={cx("hd-num hs-cash", p.pnl > 0 && "up", p.pnl < 0 && "down")}>
+                  {money(p.cents)}
+                  <span className="hs-pnl">
+                    {p.pnl > 0 ? "+" : p.pnl < 0 ? "−" : ""}
+                    {money(Math.abs(p.pnl))}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      {trades.length > 0 && (
+        <p className="ph-hint hs-trades" aria-live="polite">
+          Latest: {trades.slice(0, 3).map((t) => `${t.name} ${money(t.cents)} on ${t.side === "yes" ? "Yes" : "No"}`).join(" · ")}
+        </p>
       )}
     </div>
   );

@@ -494,3 +494,16 @@ test("espn: scoreboard parsing and matching by abbreviation or nickname", () => 
   assert.equal(findGame(s, { code: "X", name: "Lowell River Hawks" }, { code: "Y", name: "Hampton Pirates" })!.awayScore, 30);
   assert.equal(findGame(s, { code: "X", name: "A" }, { code: "Y", name: "B" }), null);
 });
+
+import { buildScorecard } from "../lib/scorecard.ts";
+
+test("scorecard: the Hedge blend learns who to trust over the night", () => {
+  const entries = Array.from({ length: 8 }, (_, i) => {
+    const o = (i % 3 === 0 ? 1 : 0) as 0 | 1;
+    return { room: 0.5, model: o ? 0.85 : 0.15, gemini: null, outcome: o };
+  });
+  const c = buildScorecard(entries);
+  assert.ok(c.weights!.model > 0.9, `the sharp model earns the weight (${c.weights!.model})`);
+  assert.ok(c.blend! < c.room!, "the blend beats the coin-flip room");
+  assert.equal(buildScorecard([]).blend, null);
+});
