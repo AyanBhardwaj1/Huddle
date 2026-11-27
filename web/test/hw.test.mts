@@ -206,3 +206,24 @@ test("standings break after every 3rd result: interlude on the box, top 3 read o
   }
   void kiosk;
 });
+
+test("hot seat on a ladder: the bonus doubles the profit only, never the stake coming back", async () => {
+  const { code, tokens } = await setup("football");
+  await lobby.mutate(code, (l, now) => lobby.openMoment(l, "third_down", now));
+  await lobby.mutate(code, (l, now) => lobby.buyLadder(l, lobby.requirePlayer(l, tokens[0]), "leg:0:yes", 300, now));
+  await lobby.mutate(code, (l, now) => {
+    l.hw = { hotseat: { playerId: l.order[0], name: "Dev", questionId: l.market!.questionId, mult: 2, until: now + 5000, accepted: true } };
+  });
+  let l = (await lobby.getLobby(code))!;
+  for (const out of ["yes", "no"] as const) {
+    clock += 31_000;
+    l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, out, now));
+  }
+  const m = l.results.at(-1)!;
+  const pid = l.order[0];
+  const paid = m.payouts[pid];
+  assert.ok(l.hw!.hotseat!.bonus! > 0, "leg 1 hit: a winning ladder bet");
+  const base = paid - l.hw!.hotseat!.bonus!;
+  assert.equal(l.hw!.hotseat!.bonus, base - 300, "bonus = payout - spent");
+  assert.equal(money(l), 10_000, "the bonus moves from the house to the player: money is conserved");
+});

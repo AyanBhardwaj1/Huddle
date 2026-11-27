@@ -74,11 +74,15 @@ export async function scoreboard(league: string, f: typeof fetch = fetch): Promi
   const path = ESPN_PATH[league.toUpperCase()];
   if (!path) return [];
   const key = `espn:sb:${league.toUpperCase()}`;
+  // The last scoreboard (up to 5 min old) is the fallback when ESPN fails: without it, games in progress would be
+  // priced as if they had not started.
+  let stale: LiveState[] = [];
   try {
     const hit = await kvGet(key);
     if (hit) {
       const c = JSON.parse(hit) as { at: number; s: LiveState[] };
       if (Date.now() - c.at < CACHE_MS) return c.s;
+      stale = c.s;
     }
   } catch {
     /* miss */
@@ -88,12 +92,12 @@ export async function scoreboard(league: string, f: typeof fetch = fetch): Promi
     const t = setTimeout(() => ctl.abort(), 6000);
     const [sportPath, query] = path.split("?");
     const r = await f(`${BASE}/${sportPath}/scoreboard${query ? `?${query}` : ""}`, { signal: ctl.signal, cache: "no-store" }).finally(() => clearTimeout(t));
-    if (!r.ok) return [];
+    if (!r.ok) return stale;
     const s = parseScoreboard((await r.json()) as Raw);
     await kvSet(key, JSON.stringify({ at: Date.now(), s }), { px: 5 * 60_000 }).catch(() => undefined);
     return s;
   } catch {
-    return [];
+    return stale;
   }
 }
 

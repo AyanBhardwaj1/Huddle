@@ -439,7 +439,9 @@ function tick(l: Lobby, now: number, dryRun = false): boolean {
     const st = l.replay.state;
     let verdict: Side | null = null;
     if (auto.kind === "td_drive") {
-      verdict = st.score[auto.offense] - auto.score >= 6 ? "yes" : (st.possession && st.possession !== auto.offense) || st.status === "final" ? "no" : null;
+      // A drive also ends at halftime (and at the end of regulation), even when the same team gets the ball next.
+      const halfOver = (auto.period ?? 0) > 0 && ((auto.period! <= 2 && st.clock.period >= 3) || (auto.period! <= 4 && st.clock.period >= 5));
+      verdict = st.score[auto.offense] - auto.score >= 6 ? "yes" : (st.possession && st.possession !== auto.offense) || st.status === "final" || halfOver ? "no" : null;
     } else {
       const end = st.periodScores.find((x) => x.period === auto.period);
       if (end) {
@@ -988,7 +990,7 @@ const LIVE_REF_MS = 15_000;
  * An open live-board question: re-derive its moment from the live board (the Gemini price and the score may have
  * moved) and put that beside the room's price, like a Gemini quote. Never throws; null = nothing to change.
  */
-async function liveRefUpdate(l: Lobby, now: number): Promise<{ prob: number } | null> {
+async function liveRefUpdate(l: Lobby, now: number): Promise<{ prob: number; asOf?: string; live?: boolean } | null> {
   const m = l.market;
   const ref = m?.liveRef;
   if (!m || !ref || l.phase !== "open" || now - ref.at < LIVE_REF_MS) return null;
@@ -1000,18 +1002,29 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<{ prob: number } | 
     if (!b) return { prob: NaN };
     const g = b.games.find((x) => x.id === ref.event);
     const micro = g?.derived?.micros.find((x) => x.id === ref.micro);
-    return micro ? { prob: micro.p } : { prob: NaN };
+    // The board's own time and liveness, not "now": a kept board can be minutes old, Gemini's list a snapshot.
+    return micro ? { prob: micro.p, asOf: b.asOf, live: b.live } : { prob: NaN };
   } catch {
     return null;
   }
 }
 
-function applyLiveRef(l: Lobby, upd: { prob: number }, now: number): void {
+function applyLiveRef(l: Lobby, upd: { prob: number; asOf?: string; live?: boolean }, now: number): void {
   const m = l.market;
   if (!m?.liveRef) return;
   m.liveRef.at = now;
   if (!Number.isFinite(upd.prob)) return; // the game or the moment left the board: keep the last price
-  m.gemini = { ...(m.gemini ?? { label: "it", eventTicker: m.liveRef.event, contract: m.liveRef.micro, live: true, source: "live" as const }), prob: upd.prob, asOf: new Date(now).toISOString() };
+  const live = upd.live ?? true;
+  m.gemini = {
+    ...(m.gemini ?? { label: "it", eventTicker: m.liveRef.event, contract: m.liveRef.micro }),
+    prob: upd.prob, asOf: upd.asOf ?? new Date(now).toISOString(), live, source: live ? "live" : "snapshot",
+  };
+  // Gemini-odds mode trades at that price: it follows the live board like it follows Gemini elsewhere.
+  if (modeOf(m) === "mirror") {
+    const before = yesPrice(m);
+    setDisplayPrice(m, mirrorClamp(upd.prob));
+    if (lmsr.toCents(yesPrice(m)) !== lmsr.toCents(before)) pushHistory(m, before);
+  }
   noteTrail(m, now);
 }
 
@@ -1095,7 +1108,7 @@ export function openMoment(l: Lobby, kind: string, now: number): void {
         const m = l.market;
         m.ladder = ladders.createLadderState(lad, m.b, mk.lockSecs);
         m.ladder.auto = k === "third_down"
-          ? { kind: "td_drive", offense, score: run.state.score[offense] }
+          ? { kind: "td_drive", offense, score: run.state.score[offense], period: run.state.clock.period }
           : { kind: "period_win", team: offense, period: Math.max(1, run.state.clock.period) };
         m.model = lad.legs[0]!.prior;
         setDisplayPrice(m, ladders.activePrice(m.ladder));

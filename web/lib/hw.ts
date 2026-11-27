@@ -155,9 +155,12 @@ export function onResult(l: Lobby, m: Market, outcome: Side, now: number): void 
   const h = l.hw?.hotseat;
   if (h && h.questionId === m.questionId) {
     const paid = m.payouts[h.playerId] ?? 0;
-    const won = paid > 0 && backedSide(m, h.playerId, outcome);
+    // Ladders pay many bets from the joint result (refunds of "if" bets included): the hot seat doubles the profit
+    // only, and only for a player who came out ahead.
+    const spent = m.ladder?.spent[h.playerId] ?? 0;
+    const won = m.ladder ? paid > spent : paid > 0 && backedSide(m, h.playerId, outcome);
     if (h.accepted && won) {
-      const bonus = paid * (h.mult - 1);
+      const bonus = m.ladder ? (paid - spent) * (h.mult - 1) : paid * (h.mult - 1);
       const p = l.players[h.playerId];
       if (p) {
         p.balance += bonus;

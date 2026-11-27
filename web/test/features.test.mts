@@ -731,9 +731,15 @@ test("live parlay slip: up to four moments from different games, independent leg
   assert.ok(Math.abs((lad.parlay ?? 0) - 0.55 * 0.3 * 0.2) < 0.01, `independent legs: parlay is the product (${lad.parlay})`);
   assert.match(l.market!.source!.kind === "moment" ? l.market!.source.label : "", /Live parlay/);
   await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[0]), "parlay", 100, now));
-  for (const out of ["yes", "yes", "yes"] as const) {
+  for (const [i, out] of (["yes", "yes", "yes"] as const).entries()) {
     advance(31_000);
     l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, out, now));
+    if (i === 0) {
+      // Once a leg settles, the other games may already be decided: only the current leg trades.
+      await assert.rejects(lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[1]), "leg:2:yes", 100, now)), /Only the current leg/);
+      await assert.rejects(lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[1]), "parlay", 100, now)), /Only the current leg/);
+      await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[1]), "leg:1:yes", 100, now));
+    }
   }
   assert.equal(l.phase, "result");
   const sam = Object.values(l.players).find((p) => p.name === "Sam")!;

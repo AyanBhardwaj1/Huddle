@@ -65,7 +65,7 @@ export interface LadderState {
    * has scored 6+ more points, NO when the ball changes hands or the game ends. period_win: at the end of the
    * period, YES if the team outscored the other in it.
    */
-  auto?: { kind: "td_drive"; offense: "home" | "away"; score: number } | { kind: "period_win"; team: "home" | "away"; period: number };
+  auto?: { kind: "td_drive"; offense: "home" | "away"; score: number; period?: number } | { kind: "period_win"; team: "home" | "away"; period: number };
 }
 
 /** Which moments open a ladder, and how to build it from the game state. */
@@ -86,7 +86,7 @@ export const LADDER_MOMENTS: Record<string, (ctx: { state?: GameState | null; le
   timeout: ({ state, leg0 }) => withLeg0(nbaTimeoutLadder(state), leg0),
 };
 
-/** Keep the moment's own wording for leg 0 (the kiosk and TV already show it), and its model price. */
+/** Keep the moment's own wording for leg 0 (the kiosk and TV already show it); the price comes from the ladder model. */
 function withLeg0(l: Ladder, leg0: { text: string; short: string; prior: number }): Ladder {
   return { ...l, legs: [{ ...l.legs[0]!, text: leg0.text, short: leg0.short }, ...l.legs.slice(1)] };
 }
@@ -131,6 +131,11 @@ export interface Target {
  */
 export function parseTarget(s: LadderState, id: string): Target {
   const k = s.combo.k;
+  // A slip of moments from different games: once a leg has settled, another game may already be decided while the
+  // host settles in order, so only the current leg (the main card) trades from then on.
+  if (s.kind === "live.parlay" && s.legs.some((g) => g.outcome) && !new RegExp(`^leg:${s.active}:(yes|no)$`).test(id)) {
+    throw new Error("Only the current leg trades now: the other games may already be decided");
+  }
   const leg = /^leg:(\d):(yes|no)$/.exec(id);
   if (leg) {
     const i = Number(leg[1]);

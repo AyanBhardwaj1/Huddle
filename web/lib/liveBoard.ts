@@ -179,7 +179,9 @@ export async function boardFast(fresh = WARM_AFTER_MS, budget = PICK_BUDGET_MS):
   // Phones poll every second: when another request is already rebuilding, use the kept board.
   if (last && !(await kvSet(WARM_LOCK, "1", { nx: true, px: 20_000 }).catch(() => false))) return last.board;
   const made = await Promise.race([freshBoard().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), budget))]);
-  return made ?? last?.board ?? null;
+  // An empty fresh board (Gemini unreachable) never replaces a kept one with games in it.
+  if (made && (made.games.length || !last)) return made;
+  return last?.board ?? made ?? null;
 }
 
 /**
