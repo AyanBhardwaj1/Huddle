@@ -948,25 +948,27 @@ export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; jo
   if (lobbyMode(l) !== "market") throw new ApiError(400, "Ladders need Market mode");
   const game = getGame(l.gameId);
   if (!game) throw new ApiError(400, "Unknown game");
-  const raw = Array.isArray(q.legs) ? (q.legs as { text?: unknown; tag?: unknown; prior?: unknown }[]).slice(0, 2) : [];
-  if (raw.length !== 2) throw new ApiError(400, "A ladder needs two legs");
+  const raw = Array.isArray(q.legs) ? (q.legs as { text?: unknown; tag?: unknown; prior?: unknown }[]).slice(0, 5) : [];
+  if (raw.length < 2 || raw.length > 4) throw new ApiError(400, raw.length > 4 ? "A ladder has at most four legs" : "A ladder needs two legs");
   const prefix = kioskSafe(String(q.game ?? "")).slice(0, 40);
   const legs = raw.map((g) => {
-    const text = kioskSafe(String(g.text ?? "")).replace(/\s+/g, " ").trim().slice(0, 80);
+    const text = kioskSafe(String(g.text ?? "")).replace(/\s+/g, " ").trim().slice(0, 120);
     const prior = Number(g.prior);
     if (text.length < 4 || !Number.isFinite(prior) || prior <= 0 || prior >= 1) throw new ApiError(400, "Each leg needs a question and a probability");
     const tag = kioskSafe(String(g.tag ?? text)).slice(0, 18);
     const full = `${prefix ? `${prefix}: ` : ""}${text}`;
     return { text: full.endsWith("?") ? full : `${full}?`, short: `${tag}?`, tag, prior };
-  }) as [ladders.LadderLegInput, ladders.LadderLegInput];
-  const joint = Number(q.joint);
-  if (!Number.isFinite(joint) || joint < 0 || joint > 1) throw new ApiError(400, "joint must be a probability");
+  }) as ladders.LadderLegInput[];
+  // A joint only for two legs of one game; a slip from different games is priced as independent legs.
+  const joint = q.joint === undefined || q.joint === null ? null : Number(q.joint);
+  if (joint !== null && (!Number.isFinite(joint) || joint < 0 || joint > 1)) throw new ApiError(400, "joint must be a probability");
+  if (legs.length > 2 && joint !== null) throw new ApiError(400, "joint is for two legs");
   const lad = ladderFromLive(legs, joint, String(q.rationale ?? "").slice(0, 300));
   const lockSecs = 30;
   l.market = newMarket(l, now, {
     qIndex: l.qIndex, questionId: `moment-live-ladder-${now}`, text: lad.legs[0]!.text, short: lad.legs[0]!.short, b: game.b ?? 10, prior: lad.legs[0]!.prior,
     startAt: 0, lockAt: now + lockSecs * 1000, lockAtVideo: 0, resolveAt: null,
-    source: { kind: "moment", moment: "live", label: "Live ladder", rationale: lad.rationale },
+    source: { kind: "moment", moment: "live", label: legs.length > 2 || joint === null ? "Live parlay" : "Live ladder", rationale: lad.rationale },
   });
   l.market.ladder = ladders.createLadderState(lad, game.b ?? 10, lockSecs);
   setDisplayPrice(l.market, ladders.activePrice(l.market.ladder));

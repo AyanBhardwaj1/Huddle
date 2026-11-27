@@ -142,7 +142,8 @@ export function parseTarget(s: LadderState, id: string): Target {
   if (id === "parlay") {
     const open = s.legs.map((g, i) => (g.outcome ? -1 : i)).filter((i) => i >= 0);
     if (open.length < 2) throw new Error("The parlay needs two open legs");
-    return { id, label: `Parlay: ${s.legs.filter((g) => !g.outcome).map((g) => g.tag).join(" + ")}`, event: and(...open.map((i) => lit(k, i))) };
+    const tags = s.legs.filter((g) => !g.outcome).map((g) => g.tag);
+    return { id, label: tags.length > 2 ? `Parlay: all ${tags.length} legs` : `Parlay: ${tags.join(" + ")}`, event: and(...open.map((i) => lit(k, i))) };
   }
   const cond = /^if:(\d)$/.exec(id);
   if (cond) {

@@ -8,6 +8,7 @@ import { Icon, Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
 import type { Derived } from "@/lib/micro/derive";
 import { ladderBody, questionFor, whereLine } from "@/lib/micro/derive";
+import { Slip, SLIP_MAX, type SlipLeg } from "./Slip";
 
 interface Team { code: string; name: string; short: string; prob: number | null }
 interface Game {
@@ -78,6 +79,26 @@ export default function LivePage() {
   const liveN = games.filter((g) => g.live).length;
   const party = useMyParty();
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
+  // The parlay slip: moments from any games, opened in the party as one multi-leg ladder.
+  const [slip, setSlip] = useState<SlipLeg[]>([]);
+  const [slipBusy, setSlipBusy] = useState(false);
+  const toggleSlip = (leg: SlipLeg) =>
+    setSlip((x) => (x.some((y) => y.key === leg.key) ? x.filter((y) => y.key !== leg.key) : x.length >= SLIP_MAX ? x : [...x, leg]));
+  const openSlip = async () => {
+    if (!party || slip.length < 2) return;
+    setSlipBusy(true);
+    try {
+      await api(`/api/lobby/${party.code}/custom`, {
+        body: { ladder: { legs: slip.map((g) => ({ text: g.text, tag: g.tag, prior: g.prior })), rationale: `A ${slip.length}-leg slip from the live board, legs priced from Gemini's live odds.` } },
+      });
+      setNote({ text: `Parlay open in party ${party.code}: ${slip.length} legs. Settle each one from your host screen as it happens.`, ok: true });
+      setSlip([]);
+    } catch (e) {
+      setNote({ text: (e as Error).message, ok: false });
+    } finally {
+      setSlipBusy(false);
+    }
+  };
   const openLadder: LadderOpener = async (body) => {
     if (!party) return;
     try {
@@ -166,9 +187,21 @@ export default function LivePage() {
         )}
         <ul className="lv-grid" aria-label="Games">
           {games.map((g) => (
-            <GameCard key={g.id} g={g} time={time} open={party?.ready ? open : null} openLadder={party?.ready ? openLadder : null} trail={trail.current.get(g.id) ?? []} />
+            <GameCard
+              key={g.id}
+              g={g}
+              time={time}
+              open={party?.ready ? open : null}
+              openLadder={party?.ready ? openLadder : null}
+              trail={trail.current.get(g.id) ?? []}
+              inSlip={(k) => slip.some((x) => x.key === k)}
+              onSlip={toggleSlip}
+              slipFull={slip.length >= SLIP_MAX}
+            />
           ))}
         </ul>
+
+        <Slip legs={slip} onRemove={(k) => setSlip((x) => x.filter((y) => y.key !== k))} onClear={() => setSlip([])} onOpen={openSlip} canOpen={!!party?.ready} busy={slipBusy} />
 
         <footer className="lv-foot ph-hint">
           Prices are Gemini’s, with the bookmaker margin removed. Micromarkets are our models’ fair values, not offers: open one in a Huddle party to trade it with friends.
@@ -178,7 +211,12 @@ export default function LivePage() {
   );
 }
 
-function GameCard({ g, time, open, openLadder, trail }: { g: Game; time: Intl.DateTimeFormat; open: Opener | null; openLadder: LadderOpener | null; trail: number[] }) {
+function GameCard({
+  g, time, open, openLadder, trail, inSlip, onSlip, slipFull,
+}: {
+  g: Game; time: Intl.DateTimeFormat; open: Opener | null; openLadder: LadderOpener | null; trail: number[];
+  inSlip: (key: string) => boolean; onSlip: (leg: SlipLeg) => void; slipFull: boolean;
+}) {
   const d = g.derived;
   const usd0 = useMemo(() => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }), []);
   const day = useMemo(() => new Intl.DateTimeFormat(undefined, { weekday: "short" }), []);
@@ -244,11 +282,28 @@ function GameCard({ g, time, open, openLadder, trail }: { g: Game; time: Intl.Da
                 <span style={{ width: `${(m.p * 100).toFixed(2)}%` }} />
               </span>
               <b className="hd-num">{pct(m.p)}</b>
-              {open && (
-                <button type="button" className="lv-open" onClick={() => open(questionFor(g, m.label), m.p, `${whereLine(g)}: ${m.how}. ${d.model}`, { event: g.id, micro: m.id, league: g.league })} aria-label={`Open in my party: ${m.label}, ${pct(m.p)}`}>
-                  <Icon name="plus" size={14} /> Open in my party
-                </button>
-              )}
+              <span className="lv-m-actions">
+                {open && (
+                  <button type="button" className="lv-open" onClick={() => open(questionFor(g, m.label), m.p, `${whereLine(g)}: ${m.how}. ${d.model}`, { event: g.id, micro: m.id, league: g.league })} aria-label={`Open in my party: ${m.label}, ${pct(m.p)}`}>
+                    <Icon name="plus" size={14} /> Open in my party
+                  </button>
+                )}
+                {(() => {
+                  const key = `${g.id}:${m.id}`;
+                  const on = inSlip(key);
+                  return (
+                    <button
+                      type="button"
+                      className={cx("lv-open lv-slip-add", on && "on")}
+                      aria-pressed={on}
+                      disabled={!on && slipFull}
+                      onClick={() => onSlip({ key, text: questionFor(g, m.label), tag: m.label.slice(0, 18), prior: m.p })}
+                    >
+                      <Icon name={on ? "check" : "ticket"} size={14} /> {on ? "On your slip" : "Add to slip"}
+                    </button>
+                  );
+                })()}
+              </span>
             </li>
           ))}
         </ul>

@@ -716,3 +716,28 @@ test("live sports night on the box: the odds page lists the games in progress fr
   assert.equal(row!.p, 46);
   assert.match(s.oddsNote ?? "", /Games in progress/);
 });
+
+test("live parlay slip: up to four moments from different games, independent legs, settled one at a time", async () => {
+  const { code, tokens } = await setup("live-night");
+  const legs = [
+    { text: "Broncos at Steelers: Steelers outscore Broncos the rest of the 1st quarter", tag: "Steelers 1st Q", prior: 0.55 },
+    { text: "Chelsea at Forest: a goal in the next 10 minutes", tag: "Goal in 10", prior: 0.3 },
+    { text: "Leafs at Bruins: tied after regulation", tag: "Tied", prior: 0.2 },
+  ];
+  let l = await lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, { legs, rationale: "slip" }, now));
+  const v = lobby.publicView(l, tokens[0], "http://x");
+  const lad = v.market!.ladder!;
+  assert.equal(lad.legs.length, 3);
+  assert.ok(Math.abs((lad.parlay ?? 0) - 0.55 * 0.3 * 0.2) < 0.01, `independent legs: parlay is the product (${lad.parlay})`);
+  assert.match(l.market!.source!.kind === "moment" ? l.market!.source.label : "", /Live parlay/);
+  await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[0]), "parlay", 100, now));
+  for (const out of ["yes", "yes", "yes"] as const) {
+    advance(31_000);
+    l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, out, now));
+  }
+  assert.equal(l.phase, "result");
+  const sam = Object.values(l.players).find((p) => p.name === "Sam")!;
+  assert.ok(sam.balance > 5000 + 500, `a $1 three-leg parlay at about 3% pays big (${sam.balance - 4900})`);
+  assert.equal(totalMoney(l), deposited(l));
+  await assert.rejects(lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, { legs: [...legs, ...legs] }, now)), /at most four/);
+});

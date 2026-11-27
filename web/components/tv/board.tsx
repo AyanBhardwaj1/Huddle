@@ -897,7 +897,7 @@ export function LadderCard({ ladder }: { ladder: NonNullable<M["ladder"]> }) {
         <p className="tv-ladder-parlay">
           <span>All of it</span>
           <b className="hd-num">{pct(parlay)}</b>
-          <span className="tv-ladder-vs">vs {pct(ladder.independentParlay)} if the legs were independent</span>
+          {Math.abs(parlay - ladder.independentParlay) >= 0.005 && <span className="tv-ladder-vs">vs {pct(ladder.independentParlay)} if the legs were independent</span>}
         </p>
       )}
       {ladder.bets.length > 0 && (

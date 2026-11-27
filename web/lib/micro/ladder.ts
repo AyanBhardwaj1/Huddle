@@ -186,11 +186,12 @@ export function nbaTimeoutLadder(st: GameState | null | undefined): Ladder {
  * A two-leg ladder from a live derivation (lib/micro/derive.ts): the legs' prices and P(both), clamped into the
  * Frechet bounds and floored like the sport ladders, so the party trades exactly what the live board shows.
  */
-export function ladderFromLive(legs: [Leg, Leg], joint: number, rationale: string): Ladder {
-  const [a, b] = legs;
-  const p1 = Math.min(0.97, Math.max(0.03, a.prior));
-  const p2 = Math.min(0.97, Math.max(0.03, b.prior));
-  return build("live.ladder", [{ ...a, prior: p1 }, { ...b, prior: p2 }], [{ i: 0, j: 1, joint }], rationale);
+export function ladderFromLive(legs: Leg[], joint: number | null, rationale: string): Ladder {
+  if (legs.length < 2 || legs.length > 4) throw new Error("A ladder has 2 to 4 legs");
+  const clamped = legs.map((g) => ({ ...g, prior: Math.min(0.97, Math.max(0.03, g.prior)) }));
+  // Two legs from one game come with their joint; a slip of moments from different games is independent.
+  const links = legs.length === 2 && joint !== null ? [{ i: 0, j: 1, joint }] : [];
+  return build(legs.length === 2 && joint !== null ? "live.ladder" : "live.parlay", clamped, links, rationale);
 }
 
 /** A combo market for a ladder: depth `b`, or the b whose worst-case house subsidy is `subsidy` dollars. */

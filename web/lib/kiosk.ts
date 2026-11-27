@@ -501,7 +501,8 @@ export function oddsOf(l: Lobby, chart: KioskChart | undefined, now: number = Da
       v.legs.forEach((g, i) => {
         if (i !== v.active && !g.outcome) out.push({ label: k(g.text).slice(0, 80), p: lmsr.toCents(g.price), source: "room" });
       });
-      if (v.parlay !== null) out.push({ label: k(`All of it: ${v.legs.filter((g) => !g.outcome).map((g) => g.tag).join(" + ")}`).slice(0, 80), p: lmsr.toCents(v.parlay), source: "room" });
+      const open = v.legs.filter((g) => !g.outcome);
+      if (v.parlay !== null) out.push({ label: k(open.length > 2 ? `All ${open.length} legs` : `All of it: ${open.map((g) => g.tag).join(" + ")}`).slice(0, 80), p: lmsr.toCents(v.parlay), source: "room" });
     }
   }
   const s = l.gemini;
