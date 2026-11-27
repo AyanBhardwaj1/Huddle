@@ -144,7 +144,8 @@ export default function LivePage() {
     if (!party) return;
     try {
       await api(`/api/lobby/${party.code}/custom`, { body: { ladder: body } });
-      setNote({ text: `Ladder open in party ${party.code}: ${body.legs[0].text}, then ${body.legs[1].text.toLowerCase()}. Settle each step from your host screen.`, ok: true });
+      const settles = "rules" in body && !!body.rules;
+      setNote({ text: `Ladder open in party ${party.code}: ${body.legs[0].text}, then ${body.legs[1].text.toLowerCase()}. ${settles ? "Each step settles itself from the live score (or tap it on your host screen)." : "Settle each step from your host screen."}`, ok: true });
     } catch (e) {
       setNote({ text: (e as Error).message, ok: false });
     }
@@ -153,7 +154,7 @@ export default function LivePage() {
     if (!party) return;
     try {
       await api(`/api/lobby/${party.code}/custom`, { body: { text, prior, rationale, lockSecs: 30, label: "Live", ref, ...(rule ? { rule } : {}) } });
-      setNote({ text: `Open in party ${party.code}: “${text}?” at ${pct(prior)}. Settle it from your host screen.`, ok: true });
+      setNote({ text: `Open in party ${party.code}: “${text}?” at ${pct(prior)}. ${rule ? "It settles itself from the live score (or tap it on your host screen)." : "Settle it from your host screen."}`, ok: true });
     } catch (e) {
       setNote({ text: (e as Error).message, ok: false });
     }
