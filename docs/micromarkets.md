@@ -274,6 +274,8 @@ Single live questions settle the same way. Each in-play moment carries its rule 
 basketball), "goes to overtime" (past regulation), "score next" (next), "another goal before the end" and
 "$N$+ total goals" (soccer only: in hockey an overtime goal, or the shootout's +1 on ESPN's final, would count),
 "$N$+ total points" (reached at any time is a Yes) and "$N$+ points in the rest of the period" (from the linescores
-when the period is over). A question opened from the board picks up its moment's rule on the first read, anchored
-to the score at that moment. Moments with no rule (a comeback, a goal in the next ten minutes) are settled by the
+when the period is over). A question opened from the board is sent with its moment's rule (so it settles on the line
+the room was asked), anchored to the score at the first read; pregame rules, written from 0-0, are not
+re-anchored. Soccer extra time is not priced, so next goal, another goal and goal totals count regulation goals
+only. Moments with no rule (a comeback, a goal in the next ten minutes) are settled by the
 host.
