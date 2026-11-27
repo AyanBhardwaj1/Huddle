@@ -2,7 +2,7 @@
 // Brier score per forecaster over resolved questions: mean of (p - outcome)^2 where p is the probability
 // given to YES and outcome is 1 for YES, 0 for NO. Lower is better. Pure module.
 
-import { hedgeForecast, hedgeWeights, type Resolved } from "./micro/blend";
+import { brierDecomposition, hedgeForecast, hedgeWeights, type Resolved } from "./micro/blend";
 
 export interface ScoreEntry {
   /** Room: the YES price when trading locked. */
@@ -29,6 +29,12 @@ export interface Scorecard {
    */
   blend?: number | null;
   weights?: { room: number; model: number; gemini: number } | null;
+  /**
+   * Murphy's decomposition of the room's Brier score (5 bins): reliability (miscalibration, lower is better),
+   * resolution (how well the room separated YES from NO, higher is better), uncertainty (the night's base rate).
+   * Null under 5 questions, where it is mostly noise.
+   */
+  murphy?: { reliability: number; resolution: number; uncertainty: number } | null;
 }
 
 export function brier(pairs: { p: number; o: 0 | 1 }[]): number | null {
@@ -87,6 +93,7 @@ export function buildScorecard(entries: ScoreEntry[]): Scorecard {
   return {
     room: r3(room), model: r3(model), gemini: r3(gemini), n: entries.length, verdict,
     blend: nb ? r3(sq / nb) : null,
+    murphy: entries.length >= 5 ? (({ reliability, resolution, uncertainty }) => ({ reliability: r3(reliability)!, resolution: r3(resolution)!, uncertainty: r3(uncertainty)! }))(brierDecomposition(entries.map((e) => ({ p: e.room, o: e.outcome })), 5)) : null,
     weights: w ? { room: r3(w[0]!)!, model: r3(w[1]!)!, gemini: r3(w[2]!)! } : null,
   };
 }

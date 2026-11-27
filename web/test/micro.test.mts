@@ -550,3 +550,12 @@ test("GET /api/live always answers 200 with games it could price (or none, with 
   for (const g of j.games) assert.equal(g.league, "NBA");
   if (!j.count) assert.match(j.note, /Gemini/);
 });
+
+test("scorecard: Murphy's breakdown of the room's Brier score once there are 5 questions", () => {
+  const mk = (room: number, outcome: 0 | 1) => ({ room, model: null, gemini: null, outcome });
+  const four = buildScorecard([mk(0.7, 1), mk(0.3, 0), mk(0.6, 1), mk(0.2, 0)]);
+  assert.equal(four.murphy, null);
+  const six = buildScorecard([mk(0.7, 1), mk(0.3, 0), mk(0.6, 1), mk(0.2, 0), mk(0.9, 1), mk(0.5, 0)]);
+  const m = six.murphy!;
+  close(m.reliability - m.resolution + m.uncertainty, six.room!, 0.01);
+});

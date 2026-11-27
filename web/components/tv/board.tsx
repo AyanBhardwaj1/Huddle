@@ -782,6 +782,13 @@ export function ScorecardPanel({ card, compact = false }: { card: Card; compact?
           .
         </p>
       )}
+      {card.murphy && (
+        <p className="hd-rise tv-blend" style={delay(1050)}>
+          <b>The room’s score, taken apart:</b> calibration error <span className="hd-num">{card.murphy.reliability.toFixed(3)}</span>
+          {" · "}sorting skill <span className="hd-num">{card.murphy.resolution.toFixed(3)}</span>
+          {" · "}the night’s coin-flip noise <span className="hd-num">{card.murphy.uncertainty.toFixed(3)}</span>.
+        </p>
+      )}
     </div>
   );
 }

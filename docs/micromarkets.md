@@ -25,7 +25,7 @@ Every module is pure, with no I/O, and its state is JSON, so it sits in the lobb
 | `/host` | Run a party from a phone or a laptop with no box, or drive the real box with `?box=1`. A *Live sports night* party gets a Live moments panel to open any live game's moments inline. |
 | The box's **Live pick** (*Live sports night*) | Opens the most uncertain moment (closest to 50%, between 8% and 92%) of the busiest game in progress. Section 12. |
 | Live questions while they trade | The Gemini-implied price is re-derived every 15 s from Gemini's odds and ESPN's score, shown beside the room's and recorded for the scorecard. |
-| TV scorecard | Adds the Hedge blend of Room, Model and Gemini: its Brier score and the weights it ends on. Section 7. |
+| TV scorecard | Adds the Hedge blend of Room, Model and Gemini (its Brier score and the weights it ends on), and from 5 questions Murphy's breakdown of the room's score: calibration error, sorting skill, the night's coin-flip noise. Section 7. |
 | Phone stake tray | The model's half-Kelly stake against the market maker's impact, when the model and the room disagree by 3+ points. Section 8. |
 | Live-board questions (`/custom`, Live pick) | Trade on the **liquidity-sensitive LMSR** (section 5): seeded to open as deep as the game's $b$ with a 4% spread, so a quiet room still moves the price and a busy one cannot be pushed around. The phone's "get $X" previews run the same `sharesForSpend` on the market maker's state from the public view. |
 | `/math` | Three labs running this engine in the browser: linked legs with the house's bound, a learning scoring rate, and Kelly with impact. |
@@ -195,10 +195,9 @@ A combo market needs mass on every state, because the model is never certain: a 
 
 ## 10. Still on the bench
 
-These are tested in the engine but not yet used by the lobby:
+This is tested in the engine but not yet used by the lobby:
 
 1. **Re-anchored windows.** On each read, `reanchor` a window market to `windowFairValue`, so "goal in 5" decays as the minutes pass, with the drift booked against the house bound.
-2. **Murphy breakdown** (reliability, resolution, uncertainty) on the TV's end card, next to the Hedge blend that already shows there.
 
 The kiosk firmware needs no change for any of these: it only draws the screen JSON the site sends.
 
