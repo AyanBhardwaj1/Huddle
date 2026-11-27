@@ -42,7 +42,7 @@
 /* game picker */
 .hs-games { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
 .hs-game {
-  position: relative; display: grid; gap: 6px; justify-items: start; align-content: start; width: 100%; height: 100%; min-height: 112px; padding: 14px 14px 14px 18px; border: 0; border-radius: var(--k-r-tile);
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: start; align-content: start; width: 100%; height: 100%; min-height: 112px; padding: 14px 14px 14px 18px; border: 0; border-radius: var(--k-r-tile);
   background: var(--k-canvas-deep); color: inherit; text-align: left; font: inherit; cursor: pointer; overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--k-rule); transition: box-shadow var(--t-quick) var(--ease-out), transform var(--t-quick) var(--ease-out); touch-action: manipulation;
 }
@@ -163,3 +163,18 @@
 .hs-livem-note:empty { display: none; }
 .hs-livem-ladder { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 8px 10px 12px; border-radius: var(--k-r-chip); background: var(--k-gold-50); box-shadow: inset 0 0 0 1px rgba(217, 179, 108, 0.25); }
 .hs-livem-ladder b { color: var(--k-gold); }
+
+/* how to play */
+.hs-modes { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.hs-mode-card {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; justify-items: start; width: 100%; height: 100%; min-height: 84px; padding: 14px; border: 0; border-radius: var(--k-r-tile);
+  background: var(--k-canvas-deep); color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: inset 0 0 0 1px var(--k-rule);
+  transition: box-shadow var(--t-quick) var(--ease-out); touch-action: manipulation;
+}
+.hs-mode-card:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--k-rule-strong); }
+.hs-mode-card.rec { background: var(--k-green-50); box-shadow: inset 0 0 0 1px var(--k-green-100); }
+.hs-mode-card.busy { box-shadow: inset 0 0 0 2px var(--k-green); }
+.hs-mode-card:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
+.hs-mode-title { display: flex; align-items: center; gap: 8px; font-family: var(--k-font-head); font-size: 1.1875rem; font-weight: 700; }
+.hs-mode-title .hs-tag { font-family: var(--k-font-body); font-size: 0.75rem; }
+.hs-mode-line { font-size: 0.875rem; line-height: 1.4; color: var(--k-ink-2); }

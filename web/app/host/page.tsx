@@ -178,17 +178,20 @@ function Console({ s, code, joinUrl, pending, onTouch }: { s: KioskScreen; code:
     ...(s.calls ?? []).filter((c) => isCall(c.id)),
     ...s.buttons.filter((b) => isCall(b.id) && !(s.calls ?? []).some((c) => c.id === b.id)).map((b) => ({ id: b.id, label: b.label, enabled: true })),
   ];
-  const buttons = s.buttons.filter((b) => !isCall(b.id));
+  // "How do you want to play?": the four modes as cards (the join code comes on the next step).
+  const isModePick = s.screen === "message" && s.buttons.some((b) => b.id.startsWith("mode:")) && s.buttons.every((b) => b.id.startsWith("mode:"));
+  const buttons = isModePick ? [] : s.buttons.filter((b) => !isCall(b.id));
   const modeCall = (s.calls ?? []).find((c) => c.id.startsWith("mode:"));
   return (
     <div className="hs-console">
       <section className="hs-card hd-card hd-rise" aria-labelledby="hs-title">
         <p className="hs-kicker">{kicker(s)}</p>
         <h1 id="hs-title" className="hs-title">{s.title}</h1>
-        {s.subtitle && <p className="hs-sub">{s.subtitle}</p>}
+        {s.subtitle && !isModePick && <p className="hs-sub">{s.subtitle}</p>}
 
         {s.screen === "select" && <GamePicker s={s} pending={pending} onTouch={onTouch} />}
-        {(s.screen === "lobby" || (s.screen === "message" && s.code)) && joinUrl && <JoinPanel s={s} joinUrl={joinUrl} />}
+        {isModePick && <ModePicker s={s} pending={pending} onTouch={onTouch} />}
+        {(s.screen === "lobby" || (s.screen === "message" && s.code && !isModePick)) && joinUrl && <JoinPanel s={s} joinUrl={joinUrl} />}
         {(s.screen === "market" || s.screen === "locked") && <LivePanel s={s} />}
         {(s.screen === "market" || s.screen === "locked" || s.screen === "result") && <Standings s={s} />}
         {s.screen === "result" && <ResultPanel s={s} />}
@@ -295,6 +298,33 @@ function ActionButton({ b, pending, onTouch }: { b: Btn; pending: string | null;
     >
       {pending === b.id ? "Working…" : b.label}
     </button>
+  );
+}
+
+const MODES: Record<string, { title: string; line: string }> = {
+  "mode:market": { title: "Market", line: "Prices move with every bet. Ladders, parlays and live moments live here." },
+  "mode:pool": { title: "Pool", line: "Everyone’s stake goes in one pot; the winners split it." },
+  "mode:mirror": { title: "Gemini odds", line: "Bet at Gemini’s live price. A winning share pays\u00a0$1." },
+  "mode:h2h": { title: "Head to head", line: "Post an offer at your odds, or take a friend’s." },
+};
+
+function ModePicker({ s, pending, onTouch }: { s: KioskScreen; pending: string | null; onTouch: (id: string) => void }) {
+  const order = ["mode:market", "mode:pool", "mode:mirror", "mode:h2h"];
+  const modes = s.buttons.filter((b) => MODES[b.id]).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  return (
+    <ul className="hs-modes" aria-label="Ways to play">
+      {modes.map((b) => (
+        <li key={b.id}>
+          <button type="button" className={cx("hs-mode-card hd-press", b.id === "mode:market" && "rec", pending === b.id && "busy")} disabled={!!pending} onClick={() => onTouch(b.id)}>
+            <span className="hs-mode-title">
+              {MODES[b.id]!.title}
+              {b.id === "mode:market" && <span className="hs-tag">Most to do</span>}
+            </span>
+            <span className="hs-mode-line">{pending === b.id ? "Setting up…" : MODES[b.id]!.line}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
