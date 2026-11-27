@@ -668,3 +668,7 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-hostbar:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
 .ph-sc-blend { margin: 10px 0 0; }
 .ph-sc-blend b { color: var(--k-ink); }
+
+/* A question on a real game in progress: the score under it, refreshed from the live board. */
+.ph-livescore { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.875rem; font-weight: 600; color: var(--k-ink-muted); }
+.ph-dot-live { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--k-hot); }

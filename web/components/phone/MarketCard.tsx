@@ -92,6 +92,12 @@ export function MarketCard({ l, m, serverNow, actions }: { l: Lobby; m: Mkt; ser
             {!ring && <Status phase={phase} lockingNow={lockingNow} outcome={m.outcome} voided={!!m.voided} />}
           </div>
           <Kinetic as="h1" id="q-text" text={m.text} className="hd-q ph-question" delay={fresh ? 200 : 0} stagger={fresh ? 45 : 28} />
+          {m.score && (
+            <p className="ph-livescore">
+              <span className="ph-dot-live" aria-hidden="true" />
+              <span className="tnum">{m.score}</span>
+            </p>
+          )}
         </div>
         {ring && cd && (
           <LockRing compact fraction={cd.fraction} label={cd.label} state={cd.urgent ? "urgent" : "open"} size="3.5rem" className="ph-ring" />

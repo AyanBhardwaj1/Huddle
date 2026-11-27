@@ -37,6 +37,10 @@ export function LadderPanel({
   const hidden = collapsible ? ordered.length - LIMIT : 0;
   const [placing, setPlacing] = useState<number | null>(null);
   const inFlight = useRef(false);
+  // Legs on one game all start "Broncos at Steelers: ": say it once in the header instead.
+  const pre = /^([^:?]{3,40}): /.exec(ladder.legs[0]?.text ?? "")?.[0] ?? "";
+  const shared = pre && ladder.legs.every((g) => g.text.startsWith(pre)) ? pre : "";
+  const legText = (t: string) => (shared ? t.charAt(shared.length).toUpperCase() + t.slice(shared.length + 1) : t);
   const corr = ladder.parlay !== null && ladder.independentParlay > 0 ? ladder.parlayAtOpen / ladder.independentParlay : null;
 
   const place = async (target: string, cents: number) => {
@@ -56,7 +60,7 @@ export function LadderPanel({
         <h2 id="ladder-h" className="ph-h3">
           <Icon name="bolt" size={15} /> The ladder
         </h2>
-        <span className="ph-hint">One market prices every step</span>
+        <span className="ph-hint">{shared ? shared.slice(0, -2) : "One market prices every step"}</span>
       </header>
 
       <ol className="ph-ladder-steps">
@@ -67,7 +71,7 @@ export function LadderPanel({
               <span className="ph-step-dot" aria-hidden="true">
                 {g.outcome === "yes" ? <Icon name="check" size={13} strokeWidth={3} /> : g.outcome === "no" ? <Icon name="x" size={13} strokeWidth={3} /> : i + 1}
               </span>
-              <span className="ph-step-text">{g.text}</span>
+              <span className="ph-step-text">{legText(g.text)}</span>
               <span className="ph-step-p hd-num">{g.outcome ? (g.outcome === "yes" ? "Yes" : "No") : pct(g.price)}</span>
             </li>
           );
