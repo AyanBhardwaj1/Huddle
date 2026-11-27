@@ -29,7 +29,7 @@ export interface LiveGame {
   home: { code: string; name: string; prob: number | null; short: string };
   away: { code: string; name: string; prob: number | null; short: string };
   draw: number | null;
-  score: { home: number; away: number; display: string; state: string; period?: number } | null;
+  score: { home: number; away: number; display: string; state: string; period?: number; homeColor?: string; awayColor?: string } | null;
   derived: Derived | null;
   /** The market's total, fitted from its ladder: points (mean, sd of the final total) or goals (expected still to come). */
   total?: { kind: "points"; mu: number; sigma: number } | { kind: "goals"; lambda: number; scored: number } | null;
@@ -108,7 +108,7 @@ function toLiveGame(g: DiscoveredGame, board: LiveState[], ladder: { line: numbe
   return {
     id: g.base, league: g.league, title: g.title, startTime: g.startTime, live: st ? st.state === "in" : false, url: g.url ?? null, volume: g.volume,
     home: { ...g.home!, short: names.home }, away: { ...g.away!, short: names.away }, draw: g.draw,
-    score: st && st.state !== "pre" ? { home: st.homeScore, away: st.awayScore, display: st.display, state: st.state, period: st.period } : null,
+    score: st && st.state !== "pre" ? { home: st.homeScore, away: st.awayScore, display: st.display, state: st.state, period: st.period, homeColor: st.home.color, awayColor: st.away.color } : null,
     derived,
     total,
   };

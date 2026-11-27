@@ -851,3 +851,12 @@ test("live ladder settles itself from the score: the quarter, then the game, wit
   assert.equal(l.market!.outcome, "yes");
   assert.equal(totalMoney(l), deposited(l));
 });
+
+test("team colours for the box's scorebug stay readable on black", async () => {
+  const { readableColor } = await import("../lib/espn.ts");
+  assert.equal(readableColor("000000", "ffb612"), "#ffb612", "Steelers: black primary, gold alternate");
+  assert.equal(readableColor("FB4F14", "002244"), "#fb4f14", "Broncos orange is fine as it is");
+  assert.equal(readableColor("0a2343", "fc4c02"), "#fc4c02", "navy is too dark on black: the alternate");
+  assert.equal(readableColor("000000", "101010"), undefined, "nothing readable: the box keeps its default");
+  assert.equal(readableColor(undefined, undefined), undefined);
+});

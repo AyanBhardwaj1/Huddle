@@ -13,8 +13,19 @@ export interface LiveState {
   display: string;
   homeScore: number;
   awayScore: number;
-  home: { abbr: string; name: string };
-  away: { abbr: string; name: string };
+  home: { abbr: string; name: string; color?: string };
+  away: { abbr: string; name: string; color?: string };
+}
+
+/** A team colour that shows on a black screen: the primary, or the alternate when the primary is too dark. */
+export function readableColor(primary?: string, alternate?: string): string | undefined {
+  const lum = (h?: string) => {
+    if (!h || !/^[0-9a-f]{6}$/i.test(h)) return -1;
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const pick = lum(primary) >= 0.2 ? primary : lum(alternate) >= 0.2 ? alternate : undefined;
+  return pick ? `#${pick.toLowerCase()}` : undefined;
 }
 
 export const ESPN_PATH: Record<string, string> = {
@@ -35,7 +46,7 @@ type Raw = {
   events?: {
     competitions?: {
       status?: { period?: number; displayClock?: string; clock?: number; type?: { state?: string; shortDetail?: string } };
-      competitors?: { homeAway?: string; score?: string; team?: { abbreviation?: string; name?: string; shortDisplayName?: string; displayName?: string } }[];
+      competitors?: { homeAway?: string; score?: string; team?: { abbreviation?: string; name?: string; shortDisplayName?: string; displayName?: string; color?: string; alternateColor?: string } }[];
     }[];
   }[];
 };
@@ -63,8 +74,8 @@ export function parseScoreboard(raw: Raw): LiveState[] {
       display: st.type?.shortDetail ?? clock,
       homeScore: Number(h.score) || 0,
       awayScore: Number(a.score) || 0,
-      home: { abbr: (h.team.abbreviation ?? "").toUpperCase(), name: h.team.name ?? h.team.shortDisplayName ?? "" },
-      away: { abbr: (a.team.abbreviation ?? "").toUpperCase(), name: a.team.name ?? a.team.shortDisplayName ?? "" },
+      home: { abbr: (h.team.abbreviation ?? "").toUpperCase(), name: h.team.name ?? h.team.shortDisplayName ?? "", color: readableColor(h.team.color, h.team.alternateColor) },
+      away: { abbr: (a.team.abbreviation ?? "").toUpperCase(), name: a.team.name ?? a.team.shortDisplayName ?? "", color: readableColor(a.team.color, a.team.alternateColor) },
     });
   }
   return out;

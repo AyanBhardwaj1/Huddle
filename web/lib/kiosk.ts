@@ -373,11 +373,12 @@ function liveScoreOf(l: Lobby): KioskScore | undefined {
   if (!bug) return undefined;
   const sport = /^(EPL|UCL|MLS)$/.test(bug.league) ? "soccer" : undefined;
   const swapped = awayFirst(sport, bug.league);
-  const side = (t: { code: string; score: number }) => ({ name: k(t.code), short: k(t.code).slice(0, 5), score: t.score });
+  const side = (t: { code: string; score: number; color?: string }) => ({ name: k(t.code), short: k(t.code).slice(0, 5), score: t.score, color: hex(t.color) });
   const [a, b] = swapped ? [side(bug.away), side(bug.home)] : [side(bug.home), side(bug.away)];
   const m = /^(.+?) - (.+)$/.exec(bug.display.trim());
   return {
     home: a.name, away: b.name, homeShort: a.short, awayShort: b.short,
+    homeColor: a.color, awayColor: b.color,
     homeScore: a.score, awayScore: b.score,
     clock: k(m ? m[1]! : bug.display).slice(0, 11), period: k(m ? m[2]! : "").slice(0, 11),
     status: bug.state === "in" ? "live" : bug.state === "post" ? "final" : "pre",

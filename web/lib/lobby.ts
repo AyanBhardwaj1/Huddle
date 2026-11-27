@@ -1048,7 +1048,7 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | nul
     const micro = ref && g?.derived?.micros.find((x) => x.id === ref.micro);
     const line = g?.score ? whereLine(g).slice(0, 60) : undefined;
     const bug = g?.score
-      ? { league: g.league, home: { code: g.home.code, score: g.score.home }, away: { code: g.away.code, score: g.score.away }, display: g.score.display, state: g.score.state, ...(g.score.period ? { period: g.score.period } : {}) }
+      ? { league: g.league, home: { code: g.home.code, score: g.score.home, color: g.score.homeColor }, away: { code: g.away.code, score: g.score.away, color: g.score.awayColor }, display: g.score.display, state: g.score.state, ...(g.score.period ? { period: g.score.period } : {}) }
       : undefined;
     // The board's own time and liveness, not "now": a kept board can be minutes old, Gemini's list a snapshot.
     return { ...(micro ? { prob: micro.p, asOf: b.asOf, live: b.live } : { prob: NaN }), line, bug };
