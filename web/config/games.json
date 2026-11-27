@@ -154,7 +154,7 @@
     {
       "id": "live-night",
       "title": "Live sports night",
-      "subtitle": "Any game on TV: open moments from the live odds board",
+      "subtitle": "Whatever is on TV now",
       "live": true,
       "kind": "clip",
       "sport": "nfl",

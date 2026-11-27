@@ -667,7 +667,8 @@ function extras(l: Lobby | null): Partial<KioskScreen> {
 
 function extrasCore(l: Lobby | null): Partial<KioskScreen> {
   const base = common(l);
-  if (!l) return { ...base, cards: allGames().map(gameCard) };
+  // Live sports night first: it works with whatever game is on TV tonight (a stable sort keeps the rest in order).
+  if (!l) return { ...base, cards: allGames().map(gameCard).sort((a, b) => Number(!!b.livePick && b.enabled) - Number(!!a.livePick && a.enabled)) };
   const players = l.order.map((id) => l.players[id]).filter(Boolean);
   const m = l.market;
   if (l.phase === "lobby") {
