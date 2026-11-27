@@ -326,8 +326,13 @@ export function hwKioskFields(l: Lobby | null, now: number = Date.now()): HwKios
     }
     if (best) out.confirm = { name: l.players[best[0]]?.name ?? "?", side: best[1].side === "yes" ? "YES" : "NO", cents: best[1].cents, leftMs: Math.max(0, best[1].until - now) };
     out.betsIn = betsIn(l);
+    // A ladder whose legs are linked: the box's one-line pill shows the parlay against the independent price.
+    const lad = m.ladder;
     const tip = tipOf(l);
-    if (tip) out.tip = { label: "Inside info", text: tip };
+    if (lad && lad.legs.length > 1 && Math.abs(lad.parlayAtOpen - lad.independentParlay) >= 0.005) {
+      const pc = (p: number) => `${Math.round(p * 100)}%`;
+      out.tip = { label: "All legs", text: `${pc(lad.parlayAtOpen)} vs ${pc(lad.independentParlay)} apart` };
+    } else if (tip) out.tip = { label: "Inside info", text: tip };
     const h = s?.hotseat;
     if (h && !h.accepted && !h.done && h.questionId === m.questionId && now <= h.until) out.hotseat = { name: h.name, mult: h.mult, leftMs: Math.max(0, h.until - now) };
   }
