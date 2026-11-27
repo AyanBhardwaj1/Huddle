@@ -2,7 +2,7 @@
 // Live odds board: every sports market Gemini is trading, de-vigged, with the micromarkets inside each game
 // (halftime lead, a goal in the first 10', overtime...) and a linked two-leg ladder, all derived from the live
 // price by the scoring models in lib/micro/derive.ts. Polls /api/live every 30 s; the league filter is in the URL.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, usePoll } from "@/components/client";
 import { Icon, Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
@@ -58,7 +58,18 @@ export default function LivePage() {
     window.history.replaceState(null, "", u);
   };
   const { data, error } = usePoll(() => api<LiveData>(`/api/live?limit=120`), 30_000);
-  const games = useMemo(() => (data?.games ?? []).filter((g) => league === "ALL" || g.league === league), [data, league]);
+  const games = useMemo(() => (data?.games ?? []).filter((g) => league === "ALL" || (league === "LIVE" ? g.live : g.league === league)), [data, league]);
+  // Each game's home win price over the polls since this page opened (a 30 s step): the line on its card.
+  const trail = useRef(new Map<string, number[]>());
+  useEffect(() => {
+    for (const g of data?.games ?? []) {
+      const p = g.derived?.fair.home;
+      if (typeof p !== "number") continue;
+      const xs = trail.current.get(g.id) ?? [];
+      if (xs[xs.length - 1] !== p || xs.length === 0) xs.push(p);
+      trail.current.set(g.id, xs.slice(-40));
+    }
+  }, [data]);
   const leagues = useMemo(() => {
     const order = ["NFL", "NBA", "EPL", "NHL", "NCAAF", "NCAAM", "MLS", "UCL", "MLB"];
     return [...new Set((data?.games ?? []).map((g) => g.league))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
@@ -129,10 +140,12 @@ export default function LivePage() {
         </p>
 
         <nav className="lv-chips" aria-label="Leagues">
-          {["ALL", ...leagues].map((l) => (
-            <button key={l} type="button" className={cx("lv-chip", league === l && "on")} aria-pressed={league === l} onClick={() => pick(l)}>
-              {l === "ALL" ? "All" : l}
-              <span className="hd-num">{l === "ALL" ? data?.games.length ?? 0 : data?.games.filter((g) => g.league === l).length ?? 0}</span>
+          {["ALL", "LIVE", ...leagues].map((l) => (
+            <button key={l} type="button" className={cx("lv-chip", league === l && "on", l === "LIVE" && "is-live")} aria-pressed={league === l} onClick={() => pick(l)}>
+              {l === "ALL" ? "All" : l === "LIVE" ? "In progress" : l}
+              <span className="hd-num">
+                {l === "ALL" ? data?.games.length ?? 0 : l === "LIVE" ? data?.games.filter((g) => g.live).length ?? 0 : data?.games.filter((g) => g.league === l).length ?? 0}
+              </span>
             </button>
           ))}
         </nav>
@@ -143,7 +156,7 @@ export default function LivePage() {
         )}
         <ul className="lv-grid" aria-label="Games">
           {games.map((g) => (
-            <GameCard key={g.id} g={g} time={time} open={party?.ready ? open : null} />
+            <GameCard key={g.id} g={g} time={time} open={party?.ready ? open : null} trail={trail.current.get(g.id) ?? []} />
           ))}
         </ul>
 
@@ -155,7 +168,7 @@ export default function LivePage() {
   );
 }
 
-function GameCard({ g, time, open }: { g: Game; time: Intl.DateTimeFormat; open: Opener | null }) {
+function GameCard({ g, time, open, trail }: { g: Game; time: Intl.DateTimeFormat; open: Opener | null; trail: number[] }) {
   const d = g.derived;
   const usd0 = useMemo(() => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }), []);
   const day = useMemo(() => new Intl.DateTimeFormat(undefined, { weekday: "short" }), []);
@@ -206,6 +219,8 @@ function GameCard({ g, time, open }: { g: Game; time: Intl.DateTimeFormat; open:
           <span className="h" style={{ flexGrow: fair.home }} />
         </div>
       )}
+
+      {trail.length >= 2 && <MiniLine points={trail} label={`${g.home.short} win price since you opened this page`} />}
 
       {d && d.micros.length > 0 && (
         <ul className="lv-micros" aria-label={`Micromarkets in ${g.title}`}>
@@ -259,5 +274,29 @@ function GameCard({ g, time, open }: { g: Game; time: Intl.DateTimeFormat; open:
         )}
       </div>
     </li>
+  );
+}
+
+/** The home side's win price over this visit (no axes: direction and size of the move are the point). */
+function MiniLine({ points, label }: { points: number[]; label: string }) {
+  const w = 120;
+  const h = 28;
+  const lo = Math.min(...points);
+  const hi = Math.max(...points);
+  const span = Math.max(0.02, hi - lo);
+  const xy = points.map((p, i) => `${((i / (points.length - 1)) * w).toFixed(1)},${(h - 2 - ((p - lo) / span) * (h - 4)).toFixed(1)}`).join(" ");
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  const move = Math.round((last - first) * 100);
+  return (
+    <p className="lv-mini">
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${label}: ${Math.round(first * 100)}% to ${Math.round(last * 100)}%`}>
+        <polyline points={xy} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      </svg>
+      <span className={cx("hd-num", move > 0 && "up", move < 0 && "down")}>
+        {move > 0 ? "+" : move < 0 ? "−" : "±"}
+        {Math.abs(move)} pts
+      </span>
+    </p>
   );
 }

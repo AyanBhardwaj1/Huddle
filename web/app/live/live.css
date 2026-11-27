@@ -98,3 +98,8 @@
 .lv-open:hover { background: var(--k-green-100); }
 .lv-open:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
 .lv-inline { color: var(--k-green); font-weight: 700; text-underline-offset: 3px; }
+.lv-chip.is-live:not(.on) { color: var(--k-hot-600); }
+.lv-mini { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--k-green-deep); font-size: 0.8125rem; font-weight: 700; }
+.lv-mini span { color: var(--k-ink-muted); }
+.lv-mini span.up { color: var(--k-yes-600); }
+.lv-mini span.down { color: var(--k-no-600); }
