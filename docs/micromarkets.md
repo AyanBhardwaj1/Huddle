@@ -250,14 +250,21 @@ A moneyline is one number. Under a scoring model it pins down a whole distributi
 the same derivation that priced it, with the score $(h_0, a_0)$ at that moment:
 
 - *segment* ("outscore them the rest of the 2nd quarter"): once period $P$ is over (the next period has started,
-  ESPN shows "Halftime" or "End of …", or the game is final), Yes iff $h-h_0 > a-a_0$;
+  ESPN shows "Halftime" or "End of …", or the game is final), Yes iff $h_P-h_0 > a_P-a_0$, where $h_P$ is the score
+  at the end of period $P$ from ESPN's linescores (so a late read, or one in overtime, counts only that period's
+  points; the running score when there are no linescores);
 - *win*: at the final, Yes iff $h > a$ (a soccer draw is No; ESPN's hockey final already counts the overtime or
   shootout winner);
 - *next* ("score next"): the first read where exactly one side has scored since $(h_0, a_0)$; a final with no goal
-  is No. If both teams scored between two reads, the order is unknown and the host decides.
+  is No. In hockey only regulation goals count (the model prices regulation goals, "no more goals" is No), read
+  from the linescores once the game is past regulation. If both teams scored between two reads, the order is
+  unknown and the host decides.
 
-The lobby re-reads the score every 15 s while a leg is open or locked (`market.scoreRef`). A leg is settled only
-after its trading has locked. The board can lag the game by up to about 30 s, so a score that lands in a leg's
-last seconds of trading can reach a fast phone first; the host can still void that leg. The joint price is
-unchanged: the rule only reads what the moment's text already says. The TV and phones show the score next to the
-question, and the box's scorebug draws the real game.
+The rules are re-anchored to the score at the first read after the ladder opens, so a goal between the board's
+snapshot and the open cannot decide a leg. The lobby re-reads the score every 15 s while a leg is open or locked
+(`market.scoreRef`, stamped with the board's own read time; an older board never overwrites a newer score). A leg
+whose result the score already shows never stays on sale: it locks and settles at once, and so does the next leg
+if the same score decides it (the final whistle settles "win the quarter" and "win" together). The board can lag
+the game by up to about 30 s, so a score in a leg's last seconds of trading can reach a fast phone first; the host
+can still void that leg, and can always tap the result sooner (a "win" leg otherwise waits for the final). The TV
+and phones show the score next to the question, and the box's scorebug draws the real game.
