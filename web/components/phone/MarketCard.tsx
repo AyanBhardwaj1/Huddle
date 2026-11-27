@@ -276,7 +276,7 @@ function Tiles({ m, live, locked, actions, flow }: { m: Mkt; live: boolean; lock
       </div>
       {locked && (
         <p className="ph-locked-line hd-rise">
-          <Icon name="lock" size={16} /> Trading closed. Watch the play.
+          <Icon name="lock" size={16} /> {m.scoreSettles ? "Trading closed. The live score settles it." : "Trading closed. Watch the play."}
         </p>
       )}
       {pick && live && (
@@ -675,7 +675,7 @@ function ResultRow({ l, m }: { l: Lobby; m: Mkt }) {
   if (l.phase === "locked")
     return (
       <p className="ph-line">
-        <Icon name="hourglass" size={16} /> Locked. Waiting for the result…
+        <Icon name="hourglass" size={16} /> {m.scoreSettles ? "Locked. The live score settles it…" : "Locked. Waiting for the result…"}
       </p>
     );
   if (l.phase !== "result" || !m.outcome) return null;
