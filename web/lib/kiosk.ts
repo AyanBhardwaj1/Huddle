@@ -223,6 +223,10 @@ export interface KioskCard {
   date?: string;
   color?: string;
   gemini?: boolean;
+  /** Live sports night: the game is whatever is on TV (the live board), not one fixed matchup. */
+  livePick?: boolean;
+  /** The game's own one-liner, also for games that are not playable yet (their `sub` says "Coming soon"). */
+  about?: string;
   home?: KioskTeam;
   away?: KioskTeam;
   /** true = US style "Away at Home" (draw away first); false = "Home v Away". */
@@ -329,7 +333,8 @@ function gameCard(g: Game): KioskCard {
   return {
     id: `game:${g.id}`, title: k(g.title), sub: k(enabled ? g.subtitle || "Live" : "Coming soon"), enabled,
     // A real past game is a replay to the room, scripted clip or not.
-    league, kind: g.real ? "replay" : g.kind ?? "clip", date, color: hex(g.color), gemini: !!g.gemini?.event,
+    league: g.livePick ? "Any league" : league, kind: g.real ? "replay" : g.kind ?? "clip", date, color: hex(g.color), gemini: !!g.gemini?.event,
+    ...(g.livePick ? { livePick: true } : {}), ...(g.subtitle ? { about: k(g.subtitle) } : {}),
     // US leagues (MLS too) write "Away at Home"; soccer elsewhere writes "Home v Away" (lib/matchup.ts).
     ...(home && away ? { home, away, at: awayFirst(sport, typeof x.league === "string" ? x.league : league) } : {}),
   };

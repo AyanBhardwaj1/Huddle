@@ -7,6 +7,7 @@
 // On a laptop the TV board for the party sits next to the controls.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, usePoll, useQueryParam, type KioskScreen } from "@/components/client";
+import type { KioskCard } from "@/lib/kiosk";
 import { Qr } from "@/components/Qr";
 import { Icon, Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
@@ -358,18 +359,19 @@ function ModePicker({ s, pending, onTouch }: { s: KioskScreen; pending: string |
 
 function GamePicker({ s, pending, onTouch }: { s: KioskScreen; pending: string | null; onTouch: (id: string) => void }) {
   const cards = s.cards ?? (s.tiles ?? []).map((t) => ({ id: t.id, title: t.label, sub: t.sub, enabled: t.enabled }));
-  const live = cards.filter((c) => c.enabled);
+  // Live sports night first: it works with whatever game is on TV tonight.
+  const live = cards.filter((c) => c.enabled).sort((a, b) => Number(!!(b as KioskCard).livePick) - Number(!!(a as KioskCard).livePick));
   const soon = cards.filter((c) => !c.enabled);
   return (
     <>
       <ul className="hs-games" aria-label="Games">
         {live.map((c) => {
-          const card = c as (typeof cards)[number] & { league?: string; date?: string; color?: string; gemini?: boolean; kind?: string };
+          const card = c as KioskCard;
           return (
             <li key={c.id}>
               <button
                 type="button"
-                className={cx("hs-game hd-press", pending === c.id && "busy")}
+                className={cx("hs-game hd-press", card.livePick && "is-live", pending === c.id && "busy")}
                 style={{ ["--team" as string]: card.color ?? "var(--k-green)" }}
                 disabled={!!pending}
                 onClick={() => onTouch(c.id)}
@@ -378,6 +380,7 @@ function GamePicker({ s, pending, onTouch }: { s: KioskScreen; pending: string |
                   {card.league && <span>{card.league}</span>}
                   {card.date && <span>{card.date}</span>}
                   {card.gemini && <span className="hs-tag">Gemini odds</span>}
+                  {card.livePick && <span className="hs-tag hs-tag-live">On right now</span>}
                 </span>
                 <span className="hs-game-title">{c.title}</span>
                 <span className="hs-game-sub">{pending === c.id ? "Setting up…" : c.sub}</span>
@@ -386,7 +389,11 @@ function GamePicker({ s, pending, onTouch }: { s: KioskScreen; pending: string |
           );
         })}
       </ul>
-      {soon.length > 0 && <p className="ph-hint hs-soon">Coming soon: {soon.map((c) => c.title).join(", ")}</p>}
+      {soon.length > 0 && (
+        <p className="ph-hint hs-soon">
+          Quick demos coming soon: {soon.map((c) => ((c as KioskCard).about ? `${c.title.toLowerCase()} (${(c as KioskCard).about!.toLowerCase()})` : c.title.toLowerCase())).join(", ")}.
+        </p>
+      )}
     </>
   );
 }
