@@ -796,7 +796,11 @@ test("de-vig: a wide late-game book is de-vigged by the power method, a normal o
   const normal = D.devig({ home: 0.52, away: 0.5 })!;
   assert.ok(Math.abs(normal.home - 0.52 / 1.02) < 1e-12, "a 2% book stays proportional");
   const sharp2 = D.devig({ home: 0.97, away: 0.12 })!;
-  assert.ok(sharp2.home > 0.94 && sharp2.home < 0.97, `two-way ${sharp2.home}`);
+  assert.ok(sharp2.home > 0.9 && sharp2.home < 0.96, `two-way ${sharp2.home}`);
+  // No jump between the methods: they are blended from a 4% to a 12% overround.
+  const lo = D.devig({ home: 0.97, away: 0.109 })!.home;
+  const hi = D.devig({ home: 0.97, away: 0.111 })!.home;
+  assert.ok(Math.abs(hi - lo) < 0.005, `7.9% vs 8.1%: ${lo} vs ${hi}`);
 });
 
 test("soccer in play: a leader's own scoring rate is not left free by the prices (no goal a minute at 90'+5')", () => {
@@ -814,4 +818,12 @@ test("period tags for the by-period score line", () => {
   assert.deepEqual([3, 4].map((i) => D.periodTag("NHL", i, 5, "Final/SO")), ["OT", "SO"], "regular-season shootout");
   assert.deepEqual([3, 4].map((i) => D.periodTag("NHL", i, 5, "Final/2OT")), ["OT", "2OT"], "playoff double overtime");
   assert.equal(D.periodTag("EPL", 1, 2, "FT"), "H2");
+});
+
+test("soccer: the remaining-goals prior stays out of the early game, and extra time prices nothing", () => {
+  // Early, the fit matches the quoted 1X2 (here from 1.0 + 0.8 expected goals).
+  const early = D.deriveInPlay("EPL", { home: 0.4199, away: 0.2541, draw: 0.326 }, { home: "A", away: "B" }, { homeScore: 0, awayScore: 0, period: 1, clockSecs: 0, minute: 1 } as never)!;
+  assert.match(early.model, /1\.0\d more goals for A|0\.9\d more goals for A/, early.model);
+  assert.equal(D.periodTag("MLB", 9, 10, "Final/10"), "10");
+  assert.equal(D.periodTag("NHL", 4, 5, "Shootout"), "SO");
 });

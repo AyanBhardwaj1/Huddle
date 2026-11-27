@@ -38,8 +38,14 @@ export interface Quote {
  * Remove the book's margin. Two-way: proportional; missing side = the complement. Three-way: proportional.
  * Returns null when nothing usable is quoted.
  */
-/** Over this overround, proportional de-vig is replaced by the power method (see devig). */
+/** Around this overround, proportional de-vig hands over to the power method (see devig). */
 export const WIDE_BOOK = 0.08;
+
+/** How much of the power method to use: 0 up to a 4% overround, 1 from 12%, linear between (no jump at 8%). */
+function wideWeight(over: number): number {
+  return Math.min(1, Math.max(0, (over - (WIDE_BOOK - 0.04)) / 0.08));
+}
+const mix = (a: number, b: number, w: number) => a * (1 - w) + b * w;
 
 /**
  * Power de-vig: the k with sum p_i^k = 1 (bisection; k > 1 for an overround), applied to every price. It takes more
@@ -70,18 +76,20 @@ export function devig(q: Quote): { home: number; away: number; draw: number; ove
     if (!(s > 0)) return null;
     // A wide book (late in a game: stale quotes on the long shots) is de-vigged by the power method; a normal book
     // proportionally, where the two barely differ.
-    if (s - 1 > WIDE_BOOK) {
+    const w = wideWeight(s - 1);
+    if (w > 0) {
       const [ph, pa, pd] = powerDevig([h, a, d]);
-      return { home: ph!, away: pa!, draw: pd!, overround: s - 1 };
+      return { home: mix(h / s, ph!, w), away: mix(a / s, pa!, w), draw: mix(d / s, pd!, w), overround: s - 1 };
     }
     return { home: h / s, away: a / s, draw: d / s, overround: s - 1 };
   }
   if (h !== null && a !== null) {
     const s = h + a;
     if (!(s > 0)) return null;
-    if (s - 1 > WIDE_BOOK) {
+    const w = wideWeight(s - 1);
+    if (w > 0) {
       const [ph, pa] = powerDevig([h, a]);
-      return { home: ph!, away: pa!, draw: 0, overround: s - 1 };
+      return { home: mix(h / s, ph!, w), away: mix(a / s, pa!, w), draw: 0, overround: s - 1 };
     }
     return { home: h / s, away: a / s, draw: 0, overround: s - 1 };
   }
@@ -446,7 +454,7 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
       // Soccer: a weak prior on the total toward 2.7 goals a match for the time left. With a lead, the leader's own rate
       // barely moves win/draw/loss, so the prices alone leave it free (it drifted to a goal a minute at 90'+5').
       return sport === "soccer"
-        ? (m.home - target.home) ** 2 + (m.draw - target.draw) ** 2 + (m.away - target.away) ** 2 + 0.02 * (lh + la - (2.7 * remain) / 93) ** 2
+        ? (m.home - target.home) ** 2 + (m.draw - target.draw) ** 2 + (m.away - target.away) ** 2 + 0.02 * Math.max(0, 1 - remain / 30) * (lh + la - (2.7 * remain) / 93) ** 2
         : (m.home + m.draw / 2 - target.home) ** 2 + ((lh + la) / remain - (SCALE[L]?.goals ?? 6) / 60) ** 2 * 50;
     };
     let best = { lh: 0.5, la: 0.5, e: Infinity };
@@ -643,8 +651,9 @@ export function goalsMicros(lambda: number, scored: number, sport?: string): Mic
 /** "Q1", "P2", "H1", "OT", "SO": the period's short tag for the by-period line. */
 export function periodTag(league: string, i: number, n: number, display = ""): string {
   const L = league.toUpperCase();
-  const reg = L === "NHL" ? 3 : /^(EPL|UCL|MLS|NCAAM)$/.test(L) ? 2 : 4;
+  const reg = L === "NHL" ? 3 : L === "MLB" ? 9 : /^(EPL|UCL|MLS|NCAAM)$/.test(L) ? 2 : 4;
   // A regular-season shootout is the last entry and ESPN says so ("Final/SO"); playoff overtimes are 2OT, 3OT...
-  if (i >= reg) return L === "NHL" && i === n - 1 && i >= reg + 1 && /SO/.test(display) ? "SO" : i === reg ? "OT" : `${i - reg + 1}OT`;
-  return `${L === "NHL" ? "P" : reg === 2 ? "H" : "Q"}${i + 1}`;
+  if (L === "MLB" && i >= reg) return `${i + 1}`; // extra innings are just innings
+  if (i >= reg) return L === "NHL" && i === n - 1 && i >= reg + 1 && /\bSO\b|shootout/i.test(display) ? "SO" : i === reg ? "OT" : `${i - reg + 1}OT`;
+  return `${L === "NHL" ? "P" : L === "MLB" ? "" : reg === 2 ? "H" : "Q"}${i + 1}`;
 }

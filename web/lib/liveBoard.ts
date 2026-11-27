@@ -85,8 +85,10 @@ function toLiveGame(g: DiscoveredGame, board: LiveState[], ladder: { line: numbe
   const q = { home: g.home!.prob, away: g.away!.prob, draw: g.draw };
   let derived = st?.state === "post" ? null : st?.state === "in" ? deriveInPlay(g.league, q, names, st) : deriveMicros(g.league, q, names);
   // Hockey overtime and shootouts are sudden death: the regulation goal model says nothing useful there.
-  const hockeyOT = g.league === "NHL" && st?.state === "in" && st.period > 3;
-  if (derived && hockeyOT) derived = { ...derived, micros: [], ladder: null, model: "Overtime: sudden death. No moments priced until it is decided." };
+  // Soccer extra time (cup ties) is outside the 90-minute model, and its moments would settle on regulation goals.
+  const soccerET = /^(EPL|UCL|MLS)$/.test(g.league) && st?.state === "in" && st.period > 2;
+  const hockeyOT = (g.league === "NHL" && st?.state === "in" && st.period > 3) || soccerET;
+  if (derived && hockeyOT) derived = { ...derived, micros: [], ladder: null, model: soccerET ? "Extra time: no moments priced until it is decided." : "Overtime: sudden death. No moments priced until it is decided." };
   // The market's total ladder: points moments (football, basketball) or goals moments (soccer, hockey).
   let total: LiveGame["total"] = null;
   if (derived && ladder && !hockeyOT) {
