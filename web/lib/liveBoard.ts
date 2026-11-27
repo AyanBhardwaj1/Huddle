@@ -101,6 +101,7 @@ export function pickFrom(games: LiveGame[]): { text: string; prior: number; rati
 // state poll warms it in the background while "Live pick" is on screen, and a pick waits at most PICK_BUDGET_MS
 // for a fresh board before using the kept one.
 const LAST_KEY = "live:board:last";
+const WARM_LOCK = "live:board:warming";
 const WARM_AFTER_MS = 60_000;
 const KEEP_MS = 15 * 60_000;
 const PICK_BUDGET_MS = 4_500;
@@ -130,7 +131,7 @@ export async function warmLiveBoard(): Promise<void> {
   const last = await lastBoard();
   if (last && Date.now() - last.at < WARM_AFTER_MS) return;
   // The box polls every second: one rebuild at a time (the lock lapses after 20 s if a rebuild dies).
-  const mine = await kvSet("live:board:warming", "1", { nx: true, px: 20_000 }).catch(() => false);
+  const mine = await kvSet(WARM_LOCK, "1", { nx: true, px: 20_000 }).catch(() => false);
   if (!mine) return;
   await freshBoard().catch(() => undefined);
 }
@@ -142,6 +143,8 @@ export async function warmLiveBoard(): Promise<void> {
 export async function boardFast(fresh = WARM_AFTER_MS, budget = PICK_BUDGET_MS): Promise<LiveBoard | null> {
   const last = await lastBoard();
   if (last && Date.now() - last.at < fresh) return last.board;
+  // Phones poll every second: when another request is already rebuilding, use the kept board.
+  if (last && !(await kvSet(WARM_LOCK, "1", { nx: true, px: 20_000 }).catch(() => false))) return last.board;
   const made = await Promise.race([freshBoard().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), budget))]);
   return made ?? last?.board ?? null;
 }
