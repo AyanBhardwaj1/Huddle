@@ -574,3 +574,9 @@ test("live pick, ladder first: the busiest in-play game whose ladder is still a 
   assert.equal(body.legs[0]!.tag, "Lead at half");
   assert.equal(pickLadderFrom([mk("pre", false, 1, 0.5)]), null);
 });
+
+test("ladderBody survives a kept board from before leg tags existed", () => {
+  const old = { legs: ["Home lead at half", "Home win"], p1: 0.5, p2: 0.5, joint: 0.375, independent: 0.25, given: 0.75 } as unknown as D.DerivedLadder;
+  const b = D.ladderBody({ home: { short: "Home" }, away: { short: "Away" } }, old, "m");
+  assert.equal(b.legs[0]!.tag, "Home lead at half");
+});

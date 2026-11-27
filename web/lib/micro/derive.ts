@@ -362,9 +362,10 @@ export function ladderBody(g: { home: { short: string }; away: { short: string }
   const pc = (p: number) => `${Math.round(p * 100)}%`;
   return {
     game: `${g.away.short} at ${g.home.short}`,
+    // A board kept from before tags existed (lib/liveBoard.ts keeps one for 15 min) has none: fall back to the text.
     legs: [
-      { text: l.legs[0], tag: l.tags[0], prior: l.p1 },
-      { text: l.legs[1], tag: l.tags[1], prior: l.p2 },
+      { text: l.legs[0], tag: l.tags?.[0] ?? l.legs[0], prior: l.p1 },
+      { text: l.legs[1], tag: l.tags?.[1] ?? l.legs[1], prior: l.p2 },
     ],
     joint: l.joint,
     rationale: `From the live odds: both legs ${pc(l.joint)}, against ${pc(l.independent)} if they were independent. ${model}`,
