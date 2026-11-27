@@ -527,7 +527,7 @@ function Waiting({ l }: { l: LobbyData }) {
       <p className="ph-lead">
         {replay
           ? "Questions drop by themselves on the big plays. Keep this open."
-          : `The host starts question ${l.qIndex + 1} from the box. When something happens on TV, they can call it and a quick question opens here.`}
+          : `The host starts question ${l.qIndex + 1} from the box or their host screen. When something happens on TV, they can call it and a quick question opens here.`}
       </p>
       {l.nextQuestion && (
         <p className="ph-next">

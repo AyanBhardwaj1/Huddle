@@ -272,11 +272,27 @@ function kicker(s: KioskScreen): string {
   }
 }
 
+const DESTRUCTIVE: Record<string, string> = {
+  end: "End the game for everyone? Players can still cash out on their phones.",
+  cancel: "Cancel this party? Everyone in it is sent back to the start.",
+};
+
 function ActionButton({ b, pending, onTouch }: { b: Btn; pending: string | null; onTouch: (id: string) => void }) {
   const cls =
     b.style === "yes" ? (b.id.startsWith("resolve") ? "hs-yes" : "hd-btn-prime") : b.style === "no" ? "hs-no" : b.style === "primary" ? "hd-btn-prime" : "hd-btn-secondary";
   return (
-    <button type="button" className={cx("hd-btn hd-press", cls)} disabled={!!pending} onClick={() => onTouch(b.id)} aria-busy={pending === b.id}>
+    <button
+      type="button"
+      className={cx("hd-btn hd-press", cls)}
+      disabled={!!pending}
+      aria-busy={pending === b.id}
+      onClick={() => {
+        // Ending or cancelling stops the party for everyone: ask first (the box's own buttons are one tap away anyway).
+        const ask = DESTRUCTIVE[b.id.split(":")[0]!];
+        if (ask && !window.confirm(ask)) return;
+        onTouch(b.id);
+      }}
+    >
       {pending === b.id ? "Working…" : b.label}
     </button>
   );
