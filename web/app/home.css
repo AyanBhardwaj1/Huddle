@@ -67,3 +67,11 @@
 .hm-demo-ladder li.gold { background: var(--k-gold-50); color: var(--k-gold); font-weight: 700; }
 .hm-demo-ladder li.gold b { color: var(--k-gold); }
 .hm-demo-vs { flex-basis: 100%; font-size: 0.8125rem; font-weight: 400; color: var(--k-ink-muted); }
+
+/* 404 (app/not-found.tsx) */
+.nf-brand { display: inline-flex; color: inherit; text-decoration: none; }
+.nf-main { max-width: 38rem; padding: 12vh 0 64px; }
+.nf-code { margin: 0; font-size: 1rem; font-weight: 700; color: var(--k-green); letter-spacing: 0.08em; }
+.nf-h { margin: 8px 0 0; font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.04; text-wrap: balance; }
+.nf-p { margin: 14px 0 0; color: var(--k-ink-2); font-size: 1.0625rem; line-height: 1.5; text-wrap: pretty; }
+.nf-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
