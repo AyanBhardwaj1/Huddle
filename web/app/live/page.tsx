@@ -1,0 +1,200 @@
+"use client";
+// Live odds board: every sports market Gemini is trading, de-vigged, with the micromarkets inside each game
+// (halftime lead, a goal in the first 10', overtime...) and a linked two-leg ladder, all derived from the live
+// price by the scoring models in lib/micro/derive.ts. Polls /api/live every 30 s; the league filter is in the URL.
+import { useEffect, useMemo, useState } from "react";
+import { api, usePoll } from "@/components/client";
+import { Icon, Wordmark } from "@/components/huddle";
+import { cx } from "@/components/phone/ui";
+import type { Derived } from "@/lib/micro/derive";
+
+interface Team { code: string; name: string; short: string; prob: number | null }
+interface Game {
+  id: string; league: string; title: string; startTime: string | null; live: boolean; url: string | null; volume: number | null;
+  home: Team; away: Team; draw: number | null; derived: Derived | null;
+  score: { home: number; away: number; display: string; state: string } | null;
+}
+interface LiveData { asOf: string; live: boolean; source: string; note: string; leagues: string[]; count: number; games: Game[] }
+
+const pct = (p: number) => `${Math.round(p * 100)}%`;
+
+export default function LivePage() {
+  const [league, setLeague] = useState<string>("ALL");
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("league");
+    if (q) setLeague(q.toUpperCase());
+  }, []);
+  const pick = (l: string) => {
+    setLeague(l);
+    const u = new URL(window.location.href);
+    if (l === "ALL") u.searchParams.delete("league");
+    else u.searchParams.set("league", l);
+    window.history.replaceState(null, "", u);
+  };
+  const { data, error } = usePoll(() => api<LiveData>(`/api/live?limit=120`), 30_000);
+  const games = useMemo(() => (data?.games ?? []).filter((g) => league === "ALL" || g.league === league), [data, league]);
+  const leagues = useMemo(() => {
+    const order = ["NFL", "NBA", "EPL", "NHL", "NCAAF", "NCAAM", "MLS", "UCL", "MLB"];
+    return [...new Set((data?.games ?? []).map((g) => g.league))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  }, [data]);
+  const liveN = games.filter((g) => g.live).length;
+  const time = useMemo(() => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }), []);
+
+  return (
+    <div className="ph-screen lv">
+      <header className="lv-top">
+        <a href="/" className="lv-brand" aria-label="Huddle home">
+          <Wordmark lit={3} />
+        </a>
+        <span className="lv-role">Live odds</span>
+        <a className="hd-btn hd-btn-secondary lv-host" href="/host">
+          Host a party <Icon name="arrowRight" size={16} />
+        </a>
+      </header>
+
+      <main className="lv-main" id="main">
+        <section className="lv-hero" aria-labelledby="lv-h">
+          <h1 id="lv-h" className="lv-h">Every game has a hundred smaller games inside it.</h1>
+          <p className="lv-lead">
+            Gemini prices who wins. Our models turn that one live number into the moments inside the game: who leads at the half, a goal in the first ten minutes, overtime. Linked moments are priced together, so a two-step ladder is never just the product of its steps.
+          </p>
+          <p className="lv-status" role="status" aria-live="polite">
+            {data ? (
+              <>
+                <span className={cx("lv-dot", data.live && "on")} aria-hidden="true" />
+                {data.live ? "Live from Gemini Prediction Markets" : data.note} · updated {time.format(new Date(data.asOf))}
+                {liveN > 0 && ` · ${liveN} in progress`}
+              </>
+            ) : error ? (
+              <>Can’t reach the odds right now. Retrying…</>
+            ) : (
+              <>Loading live prices…</>
+            )}
+          </p>
+        </section>
+
+        <nav className="lv-chips" aria-label="Leagues">
+          {["ALL", ...leagues].map((l) => (
+            <button key={l} type="button" className={cx("lv-chip", league === l && "on")} aria-pressed={league === l} onClick={() => pick(l)}>
+              {l === "ALL" ? "All" : l}
+              <span className="hd-num">{l === "ALL" ? data?.games.length ?? 0 : data?.games.filter((g) => g.league === l).length ?? 0}</span>
+            </button>
+          ))}
+        </nav>
+
+        {!data && !error && <div className="lv-grid">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="lv-card lv-skel" />)}</div>}
+        {data && games.length === 0 && (
+          <p className="lv-empty">No {league === "ALL" ? "" : `${league} `}markets open on Gemini right now. Check back closer to game time.</p>
+        )}
+        <ul className="lv-grid" aria-label="Games">
+          {games.map((g) => (
+            <GameCard key={g.id} g={g} time={time} />
+          ))}
+        </ul>
+
+        <footer className="lv-foot ph-hint">
+          Prices are Gemini’s, with the bookmaker margin removed. Micromarkets are our models’ fair values, not offers: open one in a Huddle party to trade it with friends.
+        </footer>
+      </main>
+    </div>
+  );
+}
+
+function GameCard({ g, time }: { g: Game; time: Intl.DateTimeFormat }) {
+  const d = g.derived;
+  const usd0 = useMemo(() => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }), []);
+  const day = useMemo(() => new Intl.DateTimeFormat(undefined, { weekday: "short" }), []);
+  const start = g.startTime ? new Date(g.startTime) : null;
+  const fair = d?.fair;
+  return (
+    <li className={cx("lv-card", g.live && "is-live")}>
+      <div className="lv-card-top">
+        <span className="lv-league">{g.league}</span>
+        {g.score ? (
+          <span className={cx(g.score.state === "in" ? "lv-live" : "lv-when")}>
+            {g.score.state === "in" && <span className="lv-dot on" aria-hidden="true" />} {g.score.display}
+          </span>
+        ) : start ? (
+          <span className="lv-when">
+            {day.format(start)} {time.format(start)}
+          </span>
+        ) : null}
+        {g.volume !== null && g.volume > 0 && <span className="lv-vol hd-num">{usd0.format(g.volume)} traded</span>}
+      </div>
+
+      <div className="lv-teams">
+        <div className="lv-team">
+          <span className="lv-team-name">
+            {g.away.short}
+            {g.score && <span className="lv-score hd-num">{g.score.away}</span>}
+          </span>
+          <span className="lv-team-p hd-num">{fair ? pct(fair.away) : "–"}</span>
+        </div>
+        {fair && fair.draw > 0 && (
+          <div className="lv-team is-draw">
+            <span className="lv-team-name">Draw</span>
+            <span className="lv-team-p hd-num">{pct(fair.draw)}</span>
+          </div>
+        )}
+        <div className="lv-team is-home">
+          <span className="lv-team-name">
+            {g.score && <span className="lv-score hd-num">{g.score.home}</span>}
+            {g.home.short}
+          </span>
+          <span className="lv-team-p hd-num">{fair ? pct(fair.home) : "–"}</span>
+        </div>
+      </div>
+      {fair && (
+        <div className="lv-bar" role="img" aria-label={`${g.away.short} ${pct(fair.away)}${fair.draw ? `, draw ${pct(fair.draw)}` : ""}, ${g.home.short} ${pct(fair.home)}`}>
+          <span className="a" style={{ flexGrow: fair.away }} />
+          {fair.draw > 0 && <span className="d" style={{ flexGrow: fair.draw }} />}
+          <span className="h" style={{ flexGrow: fair.home }} />
+        </div>
+      )}
+
+      {d && d.micros.length > 0 && (
+        <ul className="lv-micros" aria-label={`Micromarkets in ${g.title}`}>
+          {d.micros.map((m) => (
+            <li key={m.id} title={m.how}>
+              <span className="lv-m-label">{m.label}</span>
+              <span className="lv-m-track" aria-hidden="true">
+                <span style={{ width: `${m.p * 100}%` }} />
+              </span>
+              <b className="hd-num">{pct(m.p)}</b>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {d?.ladder && (
+        <div className="lv-ladder">
+          <p className="lv-ladder-legs">
+            <span>{d.ladder.legs[0]}</span>
+            <Icon name="arrowRight" size={14} />
+            <span>{d.ladder.legs[1]}</span>
+          </p>
+          <p className="lv-ladder-nums">
+            <span>
+              Both <b className="hd-num">{pct(d.ladder.joint)}</b>
+            </span>
+            <span>
+              if independent <b className="hd-num">{pct(d.ladder.independent)}</b>
+            </span>
+            <span>
+              2nd given 1st <b className="hd-num">{pct(d.ladder.given)}</b>
+            </span>
+          </p>
+        </div>
+      )}
+
+      <div className="lv-card-foot">
+        {d ? <p className="lv-model">{d.model}</p> : g.score?.state === "post" ? <p className="lv-model">Final. Gemini settles this market soon.</p> : null}
+        {g.url && (
+          <a className="lv-link" href={g.url} target="_blank" rel="noreferrer">
+            On Gemini <Icon name="external" size={13} />
+          </a>
+        )}
+      </div>
+    </li>
+  );
+}

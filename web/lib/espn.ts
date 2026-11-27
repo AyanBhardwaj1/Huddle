@@ -1,0 +1,106 @@
+// Live scores from ESPN's public scoreboards (site.api.espn.com, no key), for pricing micromarkets in play:
+// the score and the clock turn a live win price into "outscore them the rest of the quarter", "takes the lead",
+// "another goal". Cached 30 s per league; never throws (no state = pregame pricing).
+import { kvGet, kvSet } from "./store";
+
+export interface LiveState {
+  state: "pre" | "in" | "post";
+  period: number;
+  /** Seconds left in the current period (0 when unknown). */
+  clockSecs: number;
+  /** Soccer: the match minute. */
+  minute: number | null;
+  display: string;
+  homeScore: number;
+  awayScore: number;
+  home: { abbr: string; name: string };
+  away: { abbr: string; name: string };
+}
+
+export const ESPN_PATH: Record<string, string> = {
+  NFL: "football/nfl",
+  NCAAF: "football/college-football?groups=80&limit=300",
+  NBA: "basketball/nba",
+  NCAAM: "basketball/mens-college-basketball?groups=50&limit=400",
+  NHL: "hockey/nhl",
+  EPL: "soccer/eng.1",
+  MLS: "soccer/usa.1",
+  UCL: "soccer/uefa.champions",
+};
+
+const BASE = (process.env.ESPN_API_BASE || "https://site.api.espn.com/apis/site/v2/sports").replace(/\/$/, "");
+const CACHE_MS = 30_000;
+
+type Raw = {
+  events?: {
+    competitions?: {
+      status?: { period?: number; displayClock?: string; clock?: number; type?: { state?: string; shortDetail?: string } };
+      competitors?: { homeAway?: string; score?: string; team?: { abbreviation?: string; name?: string; shortDisplayName?: string; displayName?: string } }[];
+    }[];
+  }[];
+};
+
+/** Parse one scoreboard payload (pure; exported for tests). */
+export function parseScoreboard(raw: Raw): LiveState[] {
+  const out: LiveState[] = [];
+  for (const e of raw.events ?? []) {
+    const c = e.competitions?.[0];
+    if (!c) continue;
+    const st = c.status ?? {};
+    const side = (s: string) => c.competitors?.find((x) => x.homeAway === s);
+    const h = side("home");
+    const a = side("away");
+    if (!h?.team || !a?.team) continue;
+    const state = st.type?.state === "in" ? "in" : st.type?.state === "post" ? "post" : "pre";
+    const clock = st.displayClock ?? "";
+    const mm = /^(\d+):(\d{2})/.exec(clock);
+    const minuteMatch = /^(\d+)'/.exec(clock);
+    out.push({
+      state,
+      period: Number(st.period) || 0,
+      clockSecs: mm ? Number(mm[1]) * 60 + Number(mm[2]) : Number.isFinite(st.clock) ? Number(st.clock) : 0,
+      minute: minuteMatch ? Number(minuteMatch[1]) : null,
+      display: st.type?.shortDetail ?? clock,
+      homeScore: Number(h.score) || 0,
+      awayScore: Number(a.score) || 0,
+      home: { abbr: (h.team.abbreviation ?? "").toUpperCase(), name: h.team.name ?? h.team.shortDisplayName ?? "" },
+      away: { abbr: (a.team.abbreviation ?? "").toUpperCase(), name: a.team.name ?? a.team.shortDisplayName ?? "" },
+    });
+  }
+  return out;
+}
+
+export async function scoreboard(league: string, f: typeof fetch = fetch): Promise<LiveState[]> {
+  const path = ESPN_PATH[league.toUpperCase()];
+  if (!path) return [];
+  const key = `espn:sb:${league.toUpperCase()}`;
+  try {
+    const hit = await kvGet(key);
+    if (hit) {
+      const c = JSON.parse(hit) as { at: number; s: LiveState[] };
+      if (Date.now() - c.at < CACHE_MS) return c.s;
+    }
+  } catch {
+    /* miss */
+  }
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 6000);
+    const [sportPath, query] = path.split("?");
+    const r = await f(`${BASE}/${sportPath}/scoreboard${query ? `?${query}` : ""}`, { signal: ctl.signal, cache: "no-store" }).finally(() => clearTimeout(t));
+    if (!r.ok) return [];
+    const s = parseScoreboard((await r.json()) as Raw);
+    await kvSet(key, JSON.stringify({ at: Date.now(), s }), { px: 5 * 60_000 }).catch(() => undefined);
+    return s;
+  } catch {
+    return [];
+  }
+}
+
+/** Find a game by the two teams: abbreviations first, then nicknames. */
+export function findGame(states: LiveState[], home: { code: string; name: string }, away: { code: string; name: string }): LiveState | null {
+  const nick = (s: string) => s.trim().toLowerCase().split(/\s+/).slice(-1)[0] ?? "";
+  for (const s of states) if (s.home.abbr === home.code.toUpperCase() && s.away.abbr === away.code.toUpperCase()) return s;
+  for (const s of states) if (nick(s.home.name) === nick(home.name) && nick(s.away.name) === nick(away.name)) return s;
+  return null;
+}

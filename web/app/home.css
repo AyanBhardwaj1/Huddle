@@ -61,4 +61,3 @@
 @media (hover: hover) { .hm-link-prime:hover { background: var(--k-green-100); } }
 .hm-link-prime b { color: var(--k-green); }
 .hm-link:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
-.hm-host .hm-link + .hm-link { margin-top: 8px; }

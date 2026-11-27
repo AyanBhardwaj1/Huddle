@@ -425,3 +425,72 @@ test("kelly: risk-neutral spend pushes the price exactly to your belief", () => 
   const best = K.expectedProfit("yes", m, 0.72, 3, 1, 10);
   for (const d of [-0.5, 0.5]) assert.ok(K.expectedProfit("yes", m + d, 0.72, 3, 1, 10) <= best + 1e-12);
 });
+
+// ---------------------------------------------------------------- micromarkets from a live moneyline (derive.ts)
+import * as D from "../lib/micro/derive.ts";
+
+test("derive: de-vig two-way and three-way books", () => {
+  const two = D.devig({ home: 0.46, away: 0.87 })!;
+  close(two.home + two.away, 1, 1e-12);
+  close(two.overround, 0.33, 1e-12);
+  const one = D.devig({ home: null, away: 0.3 })!;
+  close(one.home, 0.7, 1e-12);
+  const three = D.devig({ home: 0.5, away: 0.3, draw: 0.25 })!;
+  close(three.home + three.away + three.draw, 1, 1e-12);
+  assert.equal(D.devig({ home: null, away: null }), null);
+});
+
+test("derive: basketball micros and the half -> win ladder hang together", () => {
+  const d = D.deriveMicros("NBA", { home: 0.7, away: 0.3 }, { home: "Clippers", away: "Thunder" })!;
+  const half = d.micros.find((m) => m.id === "half")!.p;
+  assert.ok(half > 0.5 && half < 0.7, `the half is less decided than the game (${half})`);
+  const l = d.ladder!;
+  close(l.p2, 0.7, 1e-6);
+  assert.ok(l.joint > l.independent && l.joint < Math.min(l.p1, l.p2), "leading at half and winning are linked");
+  assert.ok(l.given > l.p2);
+  const even = D.deriveMicros("NBA", { home: 0.5, away: 0.5 }, { home: "A", away: "B" })!;
+  close(even.ladder!.joint, 3 / 8, 1e-4); // two fair halves of a symmetric walk: P(X1 > 0, X1 + X2 > 0) = 3/8
+});
+
+test("derive: soccer and hockey use Poisson rates fitted to the price", () => {
+  const s = D.deriveMicros("EPL", { home: 0.45, away: 0.28, draw: 0.27 }, { home: "Arsenal", away: "Spurs" })!;
+  assert.equal(s.sport, "soccer");
+  for (const m of s.micros) assert.ok(m.p > 0 && m.p < 1);
+  assert.ok(s.ladder!.joint > s.ladder!.independent);
+  const h = D.deriveMicros("NHL", { home: 0.6, away: 0.4 }, { home: "Bruins", away: "Leafs" })!;
+  const ot = h.micros.find((m) => m.id === "ot")!.p;
+  assert.ok(ot > 0.15 && ot < 0.3, `regulation ties ~ 20% (${ot})`);
+  assert.deepEqual(D.deriveMicros("MLB", { home: 0.5, away: 0.5 }, { home: "a", away: "b" })!.micros, []);
+});
+
+test("derive in play: first passage, anchored to the live price, ladders from the score", () => {
+  // Driftless: P(hit a by t) = 2 Phi(-a / sqrt t).
+  close(D.hitProb(1, 0, 1, 1), 2 * (1 - 0.8413447460685429), 1e-6);
+  assert.ok(D.hitProb(1, 0.5, 1, 1) > D.hitProb(1, 0, 1, 1));
+  const st = { period: 3, clockSecs: 300, homeScore: 70, awayScore: 62 };
+  const d = D.deriveInPlay("NBA", { home: 0.8, away: 0.2 }, { home: "Clippers", away: "Thunder" }, st)!;
+  assert.match(d.micros[0]!.label, /rest of the 3rd quarter/);
+  const comeback = d.micros.find((m) => m.id === "comeback")!;
+  assert.match(comeback.label, /Thunder take the lead/);
+  assert.ok(comeback.p > 0.2 && comeback.p < 0.8 + 1e-9);
+  assert.ok(d.ladder!.joint > d.ladder!.independent);
+  const soc = D.deriveInPlay("EPL", { home: 0.7, away: 0.1, draw: 0.2 }, { home: "Arsenal", away: "Spurs" }, { period: 2, clockSecs: 0, minute: 60, homeScore: 1, awayScore: 0 })!;
+  assert.match(soc.model, /In play at 1-0/);
+  for (const m of soc.micros) assert.ok(m.p > 0 && m.p < 1);
+});
+
+import { parseScoreboard, findGame } from "../lib/espn.ts";
+
+test("espn: scoreboard parsing and matching by abbreviation or nickname", () => {
+  const s = parseScoreboard({
+    events: [{ competitions: [{ status: { period: 2, displayClock: "4:21", type: { state: "in", shortDetail: "4:21 - 2nd" } }, competitors: [
+      { homeAway: "home", score: "41", team: { abbreviation: "UML", name: "River Hawks" } },
+      { homeAway: "away", score: "30", team: { abbreviation: "HAMP", name: "Pirates" } },
+    ] }] }],
+  });
+  assert.equal(s[0]!.state, "in");
+  assert.equal(s[0]!.clockSecs, 261);
+  assert.equal(findGame(s, { code: "UML", name: "UMass Lowell River Hawks" }, { code: "HAMP", name: "Hampton Pirates" })!.homeScore, 41);
+  assert.equal(findGame(s, { code: "X", name: "Lowell River Hawks" }, { code: "Y", name: "Hampton Pirates" })!.awayScore, 30);
+  assert.equal(findGame(s, { code: "X", name: "A" }, { code: "Y", name: "B" }), null);
+});

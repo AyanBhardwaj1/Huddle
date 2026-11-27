@@ -1,0 +1,348 @@
+// Micromarkets from a live market price: what Gemini's moneyline implies about the moments inside the game.
+//
+// A moneyline is one number, but under a scoring model it pins down a whole distribution, and every micromarket
+// is an event in that distribution:
+//
+//   soccer      win/draw/loss -> two Poisson goal rates (solvePoissonRates) -> goal in the first 10', both teams
+//               score, over 2.5, who scores first (competing hazards)
+//   basketball  win prob -> expected margin mu = sd * Phi^-1(p) -> the margin is a Brownian motion with drift, so
+//   football    halftime lead, a one-score finish, overtime are normal probabilities at the right time scale
+//   hockey      win prob (overtime included) -> split a league goal total into two rates -> first-goal race,
+//               regulation tie (overtime), a goal in the first five minutes
+//
+// Each game also gets a two-leg ladder (leads at half -> wins), priced jointly from the same model: for the
+// random walk, P(lead at half and win) integrates the second-half walk over the halftime margin.
+// The input prices are de-vigged first: a two-way book's quotes rarely add up to exactly 100%.
+//
+// Pure module.
+import { normalCdf, normalInv, poissonAtLeast, poissonMatch, solvePoissonRates } from "../replay/math";
+
+export type Sport = "soccer" | "basketball" | "football" | "hockey" | "other";
+
+export function sportOfLeague(league: string): Sport {
+  const l = league.toUpperCase();
+  if (["EPL", "MLS", "UCL", "SOCCER", "WC"].includes(l)) return "soccer";
+  if (["NBA", "NCAAM", "NCAAW", "WNBA"].includes(l)) return "basketball";
+  if (["NFL", "NCAAF"].includes(l)) return "football";
+  if (["NHL"].includes(l)) return "hockey";
+  return "other";
+}
+
+export interface Quote {
+  home: number | null;
+  away: number | null;
+  draw?: number | null;
+}
+
+/**
+ * Remove the book's margin. Two-way: proportional; missing side = the complement. Three-way: proportional.
+ * Returns null when nothing usable is quoted.
+ */
+export function devig(q: Quote): { home: number; away: number; draw: number; overround: number } | null {
+  const h = q.home ?? null;
+  const a = q.away ?? null;
+  const d = q.draw ?? null;
+  if (d !== null && h !== null && a !== null) {
+    const s = h + a + d;
+    if (!(s > 0)) return null;
+    return { home: h / s, away: a / s, draw: d / s, overround: s - 1 };
+  }
+  if (h !== null && a !== null) {
+    const s = h + a;
+    if (!(s > 0)) return null;
+    return { home: h / s, away: a / s, draw: 0, overround: s - 1 };
+  }
+  if (h !== null) return { home: h, away: 1 - h, draw: 0, overround: 0 };
+  if (a !== null) return { home: 1 - a, away: a, draw: 0, overround: 0 };
+  return null;
+}
+
+export interface Micro {
+  id: string;
+  label: string;
+  p: number;
+  /** One line on where the number comes from. */
+  how: string;
+}
+
+export interface DerivedLadder {
+  legs: [string, string];
+  p1: number;
+  p2: number;
+  /** P(both): from the model's joint, not the product. */
+  joint: number;
+  independent: number;
+  /** P(leg 2 | leg 1). */
+  given: number;
+}
+
+export interface Derived {
+  sport: Sport;
+  fair: { home: number; away: number; draw: number; overround: number };
+  model: string;
+  micros: Micro[];
+  ladder: DerivedLadder | null;
+}
+
+/** League scales: final-margin sd (points) for the random walk, and goals per game for the Poisson sports. */
+const SCALE: Record<string, { sd?: number; goals?: number }> = {
+  NBA: { sd: 13.5 }, WNBA: { sd: 12 }, NCAAM: { sd: 11.5 }, NCAAW: { sd: 13 },
+  NFL: { sd: 13.5 }, NCAAF: { sd: 17 },
+  NHL: { goals: 6.1 },
+};
+
+/** Random-walk margin: final ~ N(mu, sd^2), the half ~ N(mu/2, sd^2/2), independent increments. */
+function walk(mu: number, sd: number) {
+  const half = { mu: mu / 2, sd: sd / Math.SQRT2 };
+  const leadAtHalf = 1 - normalCdf((0 - half.mu) / half.sd);
+  const win = 1 - normalCdf(-mu / sd);
+  // P(X1 > 0 and X1 + X2 > 0): integrate the second half over the halftime margin (Simpson, 400 panels).
+  const lo = Math.max(0, half.mu - 8 * half.sd);
+  const hi = half.mu + 8 * half.sd;
+  const n = 400;
+  const h = (hi - lo) / n;
+  const f = (x: number) => {
+    const dens = Math.exp(-0.5 * ((x - half.mu) / half.sd) ** 2) / (half.sd * Math.sqrt(2 * Math.PI));
+    return dens * (1 - normalCdf((-x - half.mu) / half.sd));
+  };
+  let s = f(lo) + f(hi);
+  for (let i = 1; i < n; i++) s += f(lo + i * h) * (i % 2 ? 4 : 2);
+  const both = (s * h) / 3;
+  return { leadAtHalf, win, both };
+}
+
+const clamp01 = (x: number) => Math.min(0.995, Math.max(0.005, x));
+
+export function deriveMicros(league: string, q: Quote, names: { home: string; away: string }): Derived | null {
+  const fair = devig(q);
+  if (!fair) return null;
+  const sport = sportOfLeague(league);
+  const L = league.toUpperCase();
+  const micros: Micro[] = [];
+  let ladder: DerivedLadder | null = null;
+  let model = "";
+
+  if (sport === "soccer") {
+    const r = solvePoissonRates(fair.home, Math.max(0.05, fair.draw || 0.26), fair.away);
+    const lh = r.home;
+    const la = r.away;
+    const tot = lh + la;
+    model = `Poisson goals fitted to the win/draw/loss prices: ${names.home} ${lh.toFixed(2)}, ${names.away} ${la.toFixed(2)} expected goals.`;
+    micros.push(
+      { id: "goal10", label: "A goal in the first 10 minutes", p: clamp01(1 - Math.exp((-tot * 10) / 90)), how: `Poisson at ${tot.toFixed(2)} goals a match` },
+      { id: "btts", label: "Both teams score", p: clamp01((1 - Math.exp(-lh)) * (1 - Math.exp(-la))), how: "Independent Poisson scorers" },
+      { id: "over25", label: "3 or more goals", p: clamp01(poissonAtLeast(3, tot)), how: `P(N >= 3), N ~ Poisson(${tot.toFixed(2)})` },
+      { id: "first", label: `${names.home} score first`, p: clamp01((lh / tot) * (1 - Math.exp(-tot))), how: "Competing hazards; no goal at all is a No" },
+    );
+    // Ladder: home scores first -> home wins. Joint by simulation-free enumeration of the two Poisson processes:
+    // P(first = home and home wins) = sum over final scores (i, j) with i > j of P(i, j) * P(first is home | i, j),
+    // and given the final counts the order of goals is a random interleaving, so P(first home | i, j) = i / (i + j).
+    let both = 0;
+    const pmf = (k: number, l: number) => Math.exp(-l + k * Math.log(l) - lgammaInt(k + 1));
+    for (let i = 1; i <= 12; i++) for (let j = 0; j < i; j++) both += pmf(i, lh) * pmf(j, la) * (i / (i + j));
+    const p1 = (lh / tot) * (1 - Math.exp(-tot));
+    const win = poissonMatch(lh, la).home;
+    ladder = { legs: [`${names.home} score first`, `${names.home} win`], p1, p2: win, joint: both, independent: p1 * win, given: both / p1 };
+  } else if (sport === "basketball" || sport === "football") {
+    const sd = SCALE[L]?.sd ?? (sport === "basketball" ? 12 : 14);
+    const mu = sd * normalInv(Math.min(0.99, Math.max(0.01, fair.home)));
+    const w = walk(mu, sd);
+    const close = sport === "basketball" ? 5 : 8;
+    model = `Margin as a random walk: ${names.home} by ${mu >= 0 ? "+" : ""}${mu.toFixed(1)} expected, sd ${sd} over the game.`;
+    micros.push(
+      { id: "half", label: `${names.home} lead at halftime`, p: clamp01(w.leadAtHalf), how: "Half the drift, sd / sqrt 2 by the half" },
+      {
+        id: "close", label: sport === "basketball" ? "Decided by 5 or fewer" : "A one-score game (8 or fewer)",
+        p: clamp01(normalCdf((close + 0.5 - mu) / sd) - normalCdf((-close - 0.5 - mu) / sd)), how: "Normal final margin",
+      },
+      {
+        id: "ot", label: "Goes to overtime", p: clamp01((sport === "basketball" ? 1 : 2.2) * Math.exp(-0.5 * (mu / sd) ** 2) / (sd * Math.sqrt(2 * Math.PI))),
+        how: sport === "basketball" ? "Density of a tied margin, one point wide" : "Density at a tie, widened for field-goal ties",
+      },
+      { id: "q1", label: `${names.home} win the first quarter`, p: clamp01(1 - normalCdf((0.5 - mu / 4) / (sd / 2))), how: "A quarter of the drift, sd / 2" },
+    );
+    ladder = { legs: [`${names.home} lead at half`, `${names.home} win`], p1: w.leadAtHalf, p2: w.win, joint: w.both, independent: w.leadAtHalf * w.win, given: w.both / w.leadAtHalf };
+  } else if (sport === "hockey") {
+    const goals = SCALE[L]?.goals ?? 6;
+    // Split the total so that P(home wins) = regulation win + half the regulation ties (a coin-flip overtime).
+    let lo = 0.05;
+    let hi = 0.95;
+    for (let i = 0; i < 50; i++) {
+      const s = (lo + hi) / 2;
+      const m = poissonMatch(goals * s, goals * (1 - s));
+      if (m.home + m.draw / 2 < fair.home) lo = s;
+      else hi = s;
+    }
+    const share = (lo + hi) / 2;
+    const lh = goals * share;
+    const la = goals - lh;
+    const m = poissonMatch(lh, la);
+    model = `Poisson goals: ${goals} a game split ${Math.round(share * 100)}/${Math.round((1 - share) * 100)} to match the moneyline.`;
+    micros.push(
+      { id: "goal5", label: "A goal in the first 5 minutes", p: clamp01(1 - Math.exp((-goals * 5) / 60)), how: `Poisson at ${goals} goals a game` },
+      { id: "ot", label: "Tied after regulation", p: clamp01(m.draw), how: "Two independent Poisson scorers" },
+      { id: "first", label: `${names.home} score first`, p: clamp01(share * (1 - Math.exp(-goals))), how: "Competing hazards" },
+      { id: "both3", label: "Both teams score 3+", p: clamp01(poissonAtLeast(3, lh) * poissonAtLeast(3, la)), how: "Independent Poisson scorers" },
+    );
+  } else {
+    return { sport, fair, model: "No scoring model for this league yet.", micros: [], ladder: null };
+  }
+  return { sport, fair, model, micros, ladder };
+}
+
+function lgammaInt(n: number): number {
+  let s = 0;
+  for (let i = 2; i < n; i++) s += Math.log(i);
+  return s;
+}
+
+// ---------------------------------------------------------------- in play (score + clock from lib/espn.ts)
+
+export interface InPlay {
+  period: number;
+  /** Seconds left in the current period. */
+  clockSecs: number;
+  /** Soccer: the match minute. */
+  minute?: number | null;
+  homeScore: number;
+  awayScore: number;
+}
+
+/** Regulation shape per league: periods, seconds per period, and what a period is called. */
+const SHAPE: Record<string, { periods: number; secs: number; name: string }> = {
+  NBA: { periods: 4, secs: 720, name: "quarter" }, WNBA: { periods: 4, secs: 600, name: "quarter" },
+  NCAAM: { periods: 2, secs: 1200, name: "half" }, NCAAW: { periods: 4, secs: 600, name: "quarter" },
+  NFL: { periods: 4, secs: 900, name: "quarter" }, NCAAF: { periods: 4, secs: 900, name: "quarter" },
+  NHL: { periods: 3, secs: 1200, name: "period" },
+};
+
+const ORD = ["", "1st", "2nd", "3rd", "4th"];
+
+/**
+ * P(a Brownian motion with drift nu and variance s2 per unit time, started at 0, reaches level a > 0 by time t).
+ * First-passage formula (reflection with drift).
+ */
+export function hitProb(a: number, nu: number, s2: number, t: number): number {
+  if (a <= 0) return 1;
+  if (t <= 0 || s2 <= 0) return 0;
+  const sd = Math.sqrt(s2 * t);
+  const e = Math.exp(Math.min(700, (2 * nu * a) / s2));
+  return Math.min(1, normalCdf((-a + nu * t) / sd) + e * normalCdf((-a - nu * t) / sd));
+}
+
+/** P(X1 > 0 and lead + X1 + X2 > 0) for independent normal steps X1 ~ N(m1, v1), X2 ~ N(m2, v2) (Simpson). */
+function twoStep(lead: number, m1: number, v1: number, m2: number, v2: number): number {
+  const s1 = Math.sqrt(v1);
+  const s2 = Math.sqrt(v2);
+  const lo = Math.max(0, m1 - 8 * s1);
+  const hi = Math.max(lo + 1e-9, m1 + 8 * s1);
+  const n = 400;
+  const h = (hi - lo) / n;
+  const f = (x: number) => (Math.exp(-0.5 * ((x - m1) / s1) ** 2) / (s1 * Math.sqrt(2 * Math.PI))) * (1 - normalCdf((-lead - x - m2) / s2));
+  let s = f(lo) + f(hi);
+  for (let i = 1; i < n; i++) s += f(lo + i * h) * (i % 2 ? 4 : 2);
+  return (s * h) / 3;
+}
+
+/**
+ * Micromarkets for a game in progress. The live win price is the anchor: with lead L and a fraction f of the game
+ * left, the model's remaining drift mu_r solves  Phi((L + mu_r) / (sd sqrt f)) = p, so every in-play number agrees
+ * with the market's own price of the game and only adds the shape of the rest of it.
+ */
+export function deriveInPlay(league: string, q: Quote, names: { home: string; away: string }, s: InPlay): Derived | null {
+  const fair = devig(q);
+  if (!fair) return null;
+  const sport = sportOfLeague(league);
+  const L = league.toUpperCase();
+  const lead = s.homeScore - s.awayScore;
+  const micros: Micro[] = [];
+  let ladder: DerivedLadder | null = null;
+  let model = "";
+
+  if (sport === "basketball" || sport === "football") {
+    const shape = SHAPE[L] ?? (sport === "basketball" ? SHAPE.NBA! : SHAPE.NFL!);
+    const sd = SCALE[L]?.sd ?? (sport === "basketball" ? 12 : 14);
+    const T = shape.periods * shape.secs;
+    const inOT = s.period > shape.periods;
+    const left = inOT ? Math.max(30, s.clockSecs) : Math.max(1, (shape.periods - s.period) * shape.secs + s.clockSecs);
+    const f = Math.min(1, left / T);
+    const v = sd * sd; // margin variance per unit of game
+    const p = Math.min(0.995, Math.max(0.005, fair.home));
+    const muR = sd * Math.sqrt(f) * normalInv(p) - lead;
+    const nu = muR / f; // drift per unit of game
+    const q = Math.min(f, Math.max(1 / T, s.clockSecs / T)); // rest of this period
+    const pname = shape.name;
+    const rest = inOT ? "overtime" : `the rest of the ${ORD[s.period] ?? `${s.period}th`} ${pname}`;
+    model = `In play: ${names.home} ${lead >= 0 ? "+" : ""}${lead} with ${Math.round(f * 100)}% of the game left; the live price implies ${muR >= 0 ? "+" : ""}${muR.toFixed(1)} more for ${names.home}.`;
+    const segHome = 1 - normalCdf((0.5 - nu * q) / Math.sqrt(v * q));
+    micros.push({ id: "seg", label: `${names.home} outscore ${names.away} ${rest}`, p: clamp01(segHome), how: "Drift and variance for the time left in the period" });
+    const close = sport === "basketball" ? 5 : 8;
+    const mFinal = lead + muR;
+    const sdF = Math.sqrt(v * f);
+    micros.push({ id: "close", label: sport === "basketball" ? "Decided by 5 or fewer" : "A one-score finish (8 or fewer)", p: clamp01(normalCdf((close + 0.5 - mFinal) / sdF) - normalCdf((-close - 0.5 - mFinal) / sdF)), how: "Normal final margin from here" });
+    if (lead !== 0) {
+      const trailer = lead > 0 ? names.away : names.home;
+      // The trailer needs the margin to move |L| + 0.5 their way; their drift is -nu if home leads.
+      const pLead = hitProb(Math.abs(lead) + 0.5, lead > 0 ? -nu : nu, v, f);
+      micros.push({ id: "comeback", label: `${trailer} take the lead at some point`, p: clamp01(pLead), how: "First passage of a drifting random walk" });
+    }
+    micros.push({ id: "ot", label: "Goes to overtime", p: clamp01((sport === "basketball" ? 1 : 2.2) * Math.exp(-0.5 * (mFinal / sdF) ** 2) / (sdF * Math.sqrt(2 * Math.PI))), how: "Density of a tie at the end of regulation" });
+    if (!inOT && q < f) {
+      const joint = twoStep(lead, nu * q, v * q, nu * (f - q), v * (f - q));
+      ladder = { legs: [`${names.home} win ${rest}`, `${names.home} win`], p1: segHome, p2: p, joint, independent: segHome * p, given: joint / Math.max(1e-9, segHome) };
+    }
+    return { sport, fair, model, micros, ladder };
+  }
+
+  if (sport === "soccer" || sport === "hockey") {
+    const full = sport === "soccer" ? 93 : 60;
+    const elapsed = sport === "soccer"
+      ? Math.min(full - 1, s.minute ?? 45)
+      : Math.min(59, (Math.max(1, s.period) - 1) * 20 + (20 - s.clockSecs / 60));
+    const remain = Math.max(1, full - elapsed);
+    // Remaining-goal rates matching the live price given the score: home win + draw + away win (soccer), or
+    // home win incl. a coin-flip overtime (hockey). Grid, then refine.
+    const target = fair;
+    const err = (lh: number, la: number) => {
+      const m = poissonMatch(lh, la, lead);
+      return sport === "soccer"
+        ? (m.home - target.home) ** 2 + (m.draw - target.draw) ** 2 + (m.away - target.away) ** 2
+        : (m.home + m.draw / 2 - target.home) ** 2 + ((lh + la) / remain - (SCALE[L]?.goals ?? 6) / 60) ** 2 * 50;
+    };
+    let best = { lh: 0.5, la: 0.5, e: Infinity };
+    let step = 0.1;
+    let lo = { h: 0.01, a: 0.01 };
+    let hi = { h: 4, a: 4 };
+    for (let pass = 0; pass < 3; pass++) {
+      for (let lh = lo.h; lh <= hi.h + 1e-9; lh += step) for (let la = lo.a; la <= hi.a + 1e-9; la += step) {
+        const e = err(lh, la);
+        if (e < best.e) best = { lh, la, e };
+      }
+      lo = { h: Math.max(0.005, best.lh - step), a: Math.max(0.005, best.la - step) };
+      hi = { h: best.lh + step, a: best.la + step };
+      step /= 5;
+    }
+    const { lh, la } = best;
+    const tot = lh + la;
+    model = `In play at ${s.homeScore}-${s.awayScore}, ${Math.round(remain)} minutes left: the live price implies ${lh.toFixed(2)} more goals for ${names.home}, ${la.toFixed(2)} for ${names.away}.`;
+    const w = sport === "soccer" ? 10 : 5;
+    micros.push(
+      { id: "goalw", label: `A goal in the next ${w} minutes`, p: clamp01(1 - Math.exp((-tot * Math.min(w, remain)) / remain)), how: "Remaining rate spread evenly over the time left" },
+      { id: "next", label: `${names.home} score next`, p: clamp01((lh / Math.max(1e-9, tot)) * (1 - Math.exp(-tot))), how: "Competing hazards; no more goals is a No" },
+      { id: "more", label: "Another goal before the end", p: clamp01(1 - Math.exp(-tot)), how: `Poisson at ${tot.toFixed(2)} more goals` },
+    );
+    // Ladder: home scores next -> home wins, by enumeration of the remaining goals (random interleaving).
+    let both = 0;
+    const pmf = (k: number, l: number) => Math.exp(-l + k * Math.log(Math.max(1e-12, l)) - lgammaInt(k + 1));
+    for (let i = 1; i <= 10; i++) for (let j = 0; j <= 10; j++) {
+      const finalLead = lead + i - j;
+      const win = finalLead > 0 ? 1 : finalLead === 0 && sport === "hockey" ? 0.5 : 0;
+      if (win) both += pmf(i, lh) * pmf(j, la) * (i / (i + j)) * win;
+    }
+    const p1 = (lh / Math.max(1e-9, tot)) * (1 - Math.exp(-tot));
+    const p2 = sport === "soccer" ? target.home : target.home;
+    if (p1 > 0.001) ladder = { legs: [`${names.home} score next`, `${names.home} win`], p1, p2, joint: both, independent: p1 * p2, given: both / p1 };
+    return { sport, fair, model, micros, ladder };
+  }
+  return deriveMicros(league, q, names);
+}
