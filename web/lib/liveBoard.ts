@@ -129,6 +129,9 @@ export async function keptBoard(): Promise<LiveBoard | null> {
 export async function warmLiveBoard(): Promise<void> {
   const last = await lastBoard();
   if (last && Date.now() - last.at < WARM_AFTER_MS) return;
+  // The box polls every second: one rebuild at a time (the lock lapses after 20 s if a rebuild dies).
+  const mine = await kvSet("live:board:warming", "1", { nx: true, px: 20_000 }).catch(() => false);
+  if (!mine) return;
   await freshBoard().catch(() => undefined);
 }
 
