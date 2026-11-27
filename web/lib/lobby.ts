@@ -509,6 +509,13 @@ export async function getLobby(code: string, opts: { gemini?: boolean } = {}): P
   // gemini: false (the speaker's audio poll) never waits on a Gemini quote; the timers still run.
   const g = opts.gemini !== false && (l.phase === "open" || l.phase === "lobby") ? await geminiFor(l) : null;
   const stale = !!g && (!l.gemini || g.at !== l.gemini.at || g.live !== l.gemini.live);
+  const live = opts.gemini !== false ? await liveRefUpdate(l, Date.now()) : null;
+  if (live) {
+    const key = l.market?.questionId;
+    return mutate(code, (x, now) => {
+      if (x.market?.questionId === key && x.phase === "open") applyLiveRef(x, live, now);
+    }, g);
+  }
   if (stale || tick(l, Date.now(), true)) return mutate(code, () => {}, g);
   return l;
 }
@@ -865,7 +872,7 @@ function stepLadder(l: Lobby, m: Market, outcome: Side, now: number): boolean {
  * A micromarket from the live board (/live): the host opens a question on a real game in progress, priced at the
  * model's fair value derived from Gemini's live price. Between questions only; the host taps the result.
  */
-export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationale?: unknown; lockSecs?: unknown; label?: unknown }, now: number): void {
+export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationale?: unknown; lockSecs?: unknown; label?: unknown; ref?: unknown }, now: number): void {
   if (l.phase !== "lobby" && l.phase !== "result") throw new ApiError(400, l.phase === "ended" ? "This session has ended" : "Finish the current question first");
   const game = getGame(l.gameId);
   if (!game) throw new ApiError(400, "Unknown game");
@@ -882,9 +889,49 @@ export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationa
     startAt: 0, lockAt: now + lockSecs * 1000, lockAtVideo: 0, resolveAt: null,
     source: { kind: "moment", moment: "live", label, rationale },
   });
+  // Follows the live board while it is open: the Gemini-implied price sits beside the room's, and the announcer
+  // reads it as "Gemini has it at 53%" (liveRefUpdate).
+  const ref = q.ref as { event?: unknown; micro?: unknown; league?: unknown } | undefined;
+  if (ref && typeof ref.event === "string" && typeof ref.micro === "string") {
+    const event = ref.event.slice(0, 64);
+    const micro = ref.micro.slice(0, 24);
+    l.market.liveRef = { event, micro, league: String(ref.league ?? "").slice(0, 8), at: now };
+    l.market.gemini = { prob: prior, label: "it", asOf: new Date(now).toISOString(), live: true, eventTicker: event, contract: micro, source: "live" };
+  }
   l.phase = "open";
   markOpen(l, now);
   announceOpen(l, l.market, now);
+}
+
+/** How often an open live-board question re-reads the live board (Gemini 2 min cache, ESPN 30 s). */
+const LIVE_REF_MS = 15_000;
+
+/**
+ * An open live-board question: re-derive its moment from the live board (the Gemini price and the score may have
+ * moved) and put that beside the room's price, like a Gemini quote. Never throws; null = nothing to change.
+ */
+async function liveRefUpdate(l: Lobby, now: number): Promise<{ prob: number } | null> {
+  const m = l.market;
+  const ref = m?.liveRef;
+  if (!m || !ref || l.phase !== "open" || now - ref.at < LIVE_REF_MS) return null;
+  try {
+    const { liveBoard } = await import("./liveBoard");
+    const b = await liveBoard({ leagues: ref.league ? [ref.league] : undefined, limit: 120 });
+    const g = b.games.find((x) => x.id === ref.event);
+    const micro = g?.derived?.micros.find((x) => x.id === ref.micro);
+    return micro ? { prob: micro.p } : { prob: NaN };
+  } catch {
+    return null;
+  }
+}
+
+function applyLiveRef(l: Lobby, upd: { prob: number }, now: number): void {
+  const m = l.market;
+  if (!m?.liveRef) return;
+  m.liveRef.at = now;
+  if (!Number.isFinite(upd.prob)) return; // the game or the moment left the board: keep the last price
+  m.gemini = { ...(m.gemini ?? { label: "it", eventTicker: m.liveRef.event, contract: m.liveRef.micro, live: true, source: "live" as const }), prob: upd.prob, asOf: new Date(now).toISOString() };
+  noteTrail(m, now);
 }
 
 /** A ladder bet (another leg, the parlay, or "next leg if this one hits"). */

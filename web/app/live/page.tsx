@@ -42,7 +42,7 @@ function useMyParty(): Party | null {
   return { code, ready: data.screen === "lobby" || data.screen === "result" };
 }
 
-type Opener = (text: string, prior: number, rationale: string) => Promise<void>;
+type Opener = (text: string, prior: number, rationale: string, ref: { event: string; micro: string; league: string }) => Promise<void>;
 
 export default function LivePage() {
   const [league, setLeague] = useState<string>("ALL");
@@ -66,10 +66,10 @@ export default function LivePage() {
   const liveN = games.filter((g) => g.live).length;
   const party = useMyParty();
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
-  const open: Opener = async (text, prior, rationale) => {
+  const open: Opener = async (text, prior, rationale, ref) => {
     if (!party) return;
     try {
-      await api(`/api/lobby/${party.code}/custom`, { body: { text, prior, rationale, lockSecs: 30, label: "Live" } });
+      await api(`/api/lobby/${party.code}/custom`, { body: { text, prior, rationale, lockSecs: 30, label: "Live", ref } });
       setNote({ text: `Open in party ${party.code}: “${text}?” at ${pct(prior)}. Settle it from your host screen.`, ok: true });
     } catch (e) {
       setNote({ text: (e as Error).message, ok: false });
@@ -219,7 +219,7 @@ function GameCard({ g, time, open }: { g: Game; time: Intl.DateTimeFormat; open:
               </span>
               <b className="hd-num">{pct(m.p)}</b>
               {open && (
-                <button type="button" className="lv-open" onClick={() => open(questionFor(g, m.label), m.p, `${m.how}. ${d.model}`)} aria-label={`Open in my party: ${m.label}, ${pct(m.p)}`}>
+                <button type="button" className="lv-open" onClick={() => open(questionFor(g, m.label), m.p, `${m.how}. ${d.model}`, { event: g.id, micro: m.id, league: g.league })} aria-label={`Open in my party: ${m.label}, ${pct(m.p)}`}>
                   <Icon name="plus" size={14} /> Open in my party
                 </button>
               )}

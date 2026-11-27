@@ -30,7 +30,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
     const l = await mutate(code, (lobby, now) => {
       if (pick) {
         if (!getGame(lobby.gameId)?.livePick) throw new ApiError(400, "This game does not offer live picks");
-        openCustom(lobby, { text: pick.text, prior: pick.prior, rationale: pick.rationale, lockSecs: 30, label: "Live pick" }, now);
+        openCustom(lobby, { text: pick.text, prior: pick.prior, rationale: pick.rationale, lockSecs: 30, label: "Live pick", ref: pick.ref }, now);
       } else openMoment(lobby, kind, now);
     });
     const m = l.market!;

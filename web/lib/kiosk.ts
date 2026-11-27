@@ -925,7 +925,7 @@ export async function kioskTouch(kioskId: string, id: string, baseUrl: string): 
         if (lobby.phase !== "lobby" && lobby.phase !== "result") throw new ApiError(400, "Finish the current question first");
         const pick = await pickLiveMoment();
         if (!pick) throw new ApiError(400, "No live game to pick from right now");
-        await mutate(code, (l, now) => openCustom(l, { text: pick.text, prior: pick.prior, rationale: pick.rationale, lockSecs: 30, label: "Live pick" }, now));
+        await mutate(code, (l, now) => openCustom(l, { text: pick.text, prior: pick.prior, rationale: pick.rationale, lockSecs: 30, label: "Live pick", ref: pick.ref }, now));
         break;
       }
       await mutate(code, (l, now) => open(l, kind, now));

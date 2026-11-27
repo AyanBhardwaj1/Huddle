@@ -548,3 +548,22 @@ test("live board micromarket: the host opens a question on a real game at the mo
   await assert.rejects(lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "x", prior: 0.5 }, now)), /Write the question/);
   await assert.rejects(lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Valid question here", prior: 1.2 }, now)), /probability/);
 });
+
+test("live board question: the Gemini-implied price rides along while it is open", async () => {
+  process.env.ESPN_API_BASE = "http://127.0.0.1:9";
+  const { code } = await setup("live-night");
+  let l = await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Rebels win the rest of the 4th quarter", prior: 0.53, ref: { event: "NCAAF-X-A-B", micro: "seg", league: "NCAAF" } }, now));
+  let v = lobby.publicView(l, null, "http://x");
+  assert.equal(v.market!.gemini!.prob, 0.53);
+  assert.equal(v.market!.gemini!.label, "it");
+  assert.match(l.captions!.at(-1)!.text, /Gemini has it at 53%/);
+  assert.equal(v.market!.geminiAtOpen, 0.53);
+  const at = l.market!.liveRef!.at;
+  advance(16_000);
+  // Gemini is unreachable in tests: the board has no such game, so the last price stays and the clock moves on.
+  l = (await lobby.getLobby(code))!;
+  assert.ok(l.market!.liveRef!.at > at);
+  assert.equal(l.market!.gemini!.prob, 0.53);
+  v = lobby.publicView(l, null, "http://x");
+  assert.equal(v.market!.moment, "live");
+});

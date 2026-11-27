@@ -440,11 +440,11 @@ function LiveMoments({ code }: { code: string }) {
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
   const games = (data?.games ?? []).filter((g) => g.derived && g.derived.micros.length);
   const g = games.find((x) => x.id === pick) ?? games[0];
-  const open = async (label: string, p: number, how: string) => {
+  const open = async (id: string, label: string, p: number, how: string) => {
     if (!g?.derived) return;
     setBusy(label);
     try {
-      await api(`/api/lobby/${code}/custom`, { body: { text: questionFor(g, label), prior: p, rationale: `${how}. ${g.derived.model}`, lockSecs: 30, label: "Live" } });
+      await api(`/api/lobby/${code}/custom`, { body: { text: questionFor(g, label), prior: p, rationale: `${how}. ${g.derived.model}`, lockSecs: 30, label: "Live", ref: { event: g.id, micro: id, league: g.league } } });
       setNote({ text: `Open on every phone at ${Math.round(p * 100)}%.`, ok: true });
     } catch (e) {
       setNote({ text: (e as Error).message, ok: false });
@@ -480,7 +480,7 @@ function LiveMoments({ code }: { code: string }) {
                 <li key={m.id}>
                   <span className="hs-livem-label">{m.label}</span>
                   <b className="hd-num">{Math.round(m.p * 100)}%</b>
-                  <button type="button" className="hs-call hs-livem-open hd-press" disabled={!!busy} onClick={() => open(m.label, m.p, m.how)}>
+                  <button type="button" className="hs-call hs-livem-open hd-press" disabled={!!busy} onClick={() => open(m.id, m.label, m.p, m.how)}>
                     {busy === m.label ? "Opening…" : "Open"}
                   </button>
                 </li>
