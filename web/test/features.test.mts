@@ -696,3 +696,23 @@ test("ladder in a replayed NBA game: timeout -> the ball team scores next -> win
   assert.equal(legsDone, 2, `both legs settled from the plays (phase ${l.phase})`);
   assert.equal(totalMoney(l), deposited(l));
 });
+
+test("live sports night on the box: the odds page lists the games in progress from the kept live board", async () => {
+  const { kvSet } = await import("../lib/store.ts");
+  const game = {
+    id: "NFL-X-DEN-PIT", league: "NFL", title: "Denver vs Pittsburgh", startTime: null, live: true, url: null, volume: 1000,
+    home: { code: "PIT", name: "Pittsburgh Steelers", prob: 0.46, short: "Steelers" }, away: { code: "DEN", name: "Denver Broncos", prob: 0.54, short: "Broncos" }, draw: null,
+    score: { home: 7, away: 0, display: "5:55 - 1st", state: "in" },
+    derived: { sport: "football", fair: { home: 0.46, away: 0.54, draw: 0, overround: 0 }, model: "m", micros: [], ladder: null },
+  };
+  await kvSet("live:board:last", JSON.stringify({ at: Date.now(), board: { asOf: "", live: true, source: "live", note: "", leagues: ["NFL"], games: [game] } }), { px: 60_000 });
+  const { code, kiosk } = await setup("live-night");
+  await kioskTouch(kiosk, "start", "http://x");
+  const s = await kioskScreen(kiosk, "http://x");
+  assert.ok(code);
+  const row = (s.odds ?? []).find((o) => o.source === "gemini");
+  assert.ok(row, JSON.stringify(s.odds));
+  assert.match(row!.label, /^Broncos 0-7 Steelers \(5:55 - 1st\): Steelers win$/);
+  assert.equal(row!.p, 46);
+  assert.match(s.oddsNote ?? "", /Games in progress/);
+});

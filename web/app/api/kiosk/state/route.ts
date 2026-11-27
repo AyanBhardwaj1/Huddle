@@ -12,7 +12,7 @@ export async function GET(req: Request) {
     const kiosk = normKiosk(new URL(req.url).searchParams.get("kiosk"));
     const screen = await kioskScreen(kiosk, baseUrl(req));
     // "Live pick" on screen: keep the live board warm so the tap answers inside the box's 6 s timeout.
-    if (screen.calls?.some((c) => c.id === "moment:live_pick") || screen.buttons.some((b) => b.id === "moment:live_pick")) {
+    if (screen.calls?.some((c) => c.id === "moment:live_pick") || screen.buttons.some((b) => b.id === "moment:live_pick") || screen.oddsNote?.startsWith("Games in progress")) {
       try {
         after(() => warmLiveBoard());
       } catch {

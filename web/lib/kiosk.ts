@@ -45,7 +45,7 @@ import QRCode from "qrcode";
 import { allGames, getGame } from "./games";
 import { getTimeline } from "./replay/timeline";
 import { ladderView } from "./ladderLobby";
-import { pickLiveLadder, pickLiveMoment } from "./liveBoard";
+import { keptBoard, pickLiveLadder, pickLiveMoment } from "./liveBoard";
 import { bestCandidate, replayMs } from "./replay/run";
 import { buildScorecard } from "./scorecard";
 import {
@@ -689,7 +689,28 @@ function extrasCore(l: Lobby | null): Partial<KioskScreen> {
 
 export async function kioskScreen(kioskId: string, baseUrl: string): Promise<KioskScreen> {
   const l = await getKioskLobby(kioskId);
-  return forFlashedBox({ ...(await kioskScreenV1(kioskId, baseUrl, l)), ...extras(l) }, l);
+  const s = forFlashedBox({ ...(await kioskScreenV1(kioskId, baseUrl, l)), ...extras(l) }, l);
+  return l && getGame(l.gameId)?.livePick ? withLiveOdds(s) : s;
+}
+
+/**
+ * Live sports night: the box's odds page also lists the real games in progress (score, clock and Gemini's
+ * de-vigged win price) from the kept live board (lib/liveBoard.ts; never a fresh fetch here: the state poll warms
+ * it). The firmware already draws odds rows, so this needs no reflash.
+ */
+async function withLiveOdds(s: KioskScreen): Promise<KioskScreen> {
+  if (!s.odds) return s;
+  const board = await keptBoard().catch(() => null);
+  const rows: KioskOdds[] = (board?.games ?? [])
+    .filter((g) => g.live && g.score && g.derived)
+    .slice(0, Math.max(0, MAX_ODDS - s.odds.length))
+    .map((g) => ({
+      label: k(`${g.away.short} ${g.score!.away}-${g.score!.home} ${g.home.short} (${g.score!.display}): ${g.home.short} win`).slice(0, 80),
+      p: Math.round(g.derived!.fair.home * 100),
+      source: "gemini",
+    }));
+  if (!rows.length) return s;
+  return { ...s, odds: [...s.odds, ...rows], oddsNote: k("Games in progress: Gemini's live win prices, ESPN's score.").slice(0, 140) };
 }
 
 /**

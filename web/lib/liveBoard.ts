@@ -99,6 +99,11 @@ async function freshBoard(): Promise<LiveBoard> {
   return board;
 }
 
+/** The kept board as it is (no fetch), or null. */
+export async function keptBoard(): Promise<LiveBoard | null> {
+  return (await lastBoard())?.board ?? null;
+}
+
 /** Refresh the kept board when it is over a minute old (called after the box's state poll). Never throws. */
 export async function warmLiveBoard(): Promise<void> {
   const last = await lastBoard();
