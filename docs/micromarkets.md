@@ -29,7 +29,7 @@ Every module is pure, with no I/O, and its state is JSON, so it sits in the lobb
 | TV scorecard | Adds the Hedge blend of Room, Model and Gemini (its Brier score and the weights it ends on), and from 5 questions Murphy's breakdown of the room's score: calibration error, sorting skill, the night's coin-flip noise. Section 7. |
 | Phone stake tray | The model's half-Kelly stake against the market maker's impact, when the model and the room disagree by 3+ points. Section 8. |
 | Live-board questions (`/custom`, Live pick) | Trade on the **liquidity-sensitive LMSR** (section 5): seeded to open as deep as the game's $b$ with a 4% spread, so a quiet room still moves the price and a busy one cannot be pushed around. The phone's "get $X" previews run the same `sharesForSpend` on the market maker's state from the public view. |
-| `/math` | Three labs running this engine in the browser: linked legs with the house's bound, a learning scoring rate, and Kelly with impact. |
+| `/math` | Five labs running this engine in the browser: linked legs with the house's bound, a learning scoring rate, Kelly with impact, the liquidity-sensitive maker next to a fixed-depth one, and in-play pricing from a live price. |
 
 ---
 
