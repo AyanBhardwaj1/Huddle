@@ -279,7 +279,8 @@ export function hitProb(a: number, nu: number, s2: number, t: number): number {
 function twoStep(lead: number, m1: number, v1: number, m2: number, v2: number): number {
   const s1 = Math.sqrt(v1);
   const s2 = Math.sqrt(v2);
-  const lo = Math.max(0, m1 - 8 * s1);
+  // Outscoring them in the segment is X1 >= 0.5 (whole points), the same continuity correction as the leg's own price.
+  const lo = Math.max(0.5, m1 - 8 * s1);
   const hi = Math.max(lo + 1e-9, m1 + 8 * s1);
   const n = 400;
   const h = (hi - lo) / n;
@@ -336,7 +337,8 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     }
     micros.push({ id: "ot", label: "Goes to overtime", p: clamp01((sport === "basketball" ? 1 : 2.2) * Math.exp(-0.5 * (mFinal / sdF) ** 2) / (sdF * Math.sqrt(2 * Math.PI))), how: "Density of a tie at the end of regulation" });
     if (!inOT && q < f) {
-      const joint = twoStep(lead, nu * q, v * q, nu * (f - q), v * (f - q));
+      // Never above either leg (numerical safety; the integral and the closed forms share their thresholds).
+      const joint = Math.min(twoStep(lead, nu * q, v * q, nu * (f - q), v * (f - q)), segHome, p);
       ladder = {
         legs: [`${names.home} win ${rest}`, `${names.home} win`], tags: [inOT ? "Win OT" : `Win the ${pname}`, "Win"], p1: segHome, p2: p, joint, independent: segHome * p, given: joint / Math.max(1e-9, segHome),
         rules: [{ kind: "segment", team: "home", period: between ? s.period + 1 : s.period, base: { home: s.homeScore, away: s.awayScore } }, { kind: "win", team: "home" }],

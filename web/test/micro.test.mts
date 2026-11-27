@@ -709,3 +709,17 @@ test("live legs settle from the scoreboard: segment, win, next goal", () => {
   assert.equal((D.deriveMicros("NCAAM", { home: 0.6, away: 0.4 }, { home: "Duke", away: "UNC" })?.ladder?.rules?.[0] as { period: number }).period, 1);
   assert.deepEqual(D.deriveMicros("EPL", { home: 0.45, away: 0.3, draw: 0.25 }, { home: "Chelsea", away: "Forest" })?.ladder?.rules?.[0], { kind: "next", team: "home", base: { home: 0, away: 0 } });
 });
+
+test("in-play ladder: the joint never beats either leg, at a break or mid-period", () => {
+  for (const [period, clockSecs] of [[2, 0], [2, 20], [2, 230], [1, 600], [3, 40]] as const) {
+    for (const p of [0.1, 0.5, 0.86, 0.97]) {
+      for (const [hs, as] of [[24, 5], [7, 7], [0, 10]] as const) {
+        const d = D.deriveInPlay("NFL", { home: p, away: 1 - p }, { home: "Steelers", away: "Broncos" }, { homeScore: hs, awayScore: as, period, clockSecs, minute: null } as never);
+        const lad = d?.ladder;
+        if (!lad) continue;
+        assert.ok(lad.joint <= lad.p1 + 1e-9 && lad.joint <= lad.p2 + 1e-9, `joint ${lad.joint} vs ${lad.p1}, ${lad.p2} (Q${period} ${clockSecs}s, p ${p}, ${hs}-${as})`);
+        assert.ok(lad.given <= 1 + 1e-9, `given ${lad.given}`);
+      }
+    }
+  }
+});

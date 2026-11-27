@@ -400,6 +400,7 @@ function GameCard({
               2nd given 1st <b className="hd-num">{pct(d.ladder.given)}</b>
             </span>
           </p>
+          {d.ladder.rules && <p className="lv-ladder-auto">Each step settles itself from the live score.</p>}
           {openLadder && (
             <button type="button" className="lv-open lv-open-ladder" onClick={() => openLadder(ladderBody(g, d.ladder!, d.model))}>
               <Icon name="plus" size={14} /> Open this ladder in my party
