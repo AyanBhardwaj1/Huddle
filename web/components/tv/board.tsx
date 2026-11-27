@@ -214,7 +214,7 @@ export function MarketStage({ l, m, clock, compact = false, chart }: { l: L; m: 
       {flash && locked && <div key={flash} className="hd-flashout tv-lockflash" aria-hidden="true" />}
       <p className="tv-market-meta">
         {locked ? (
-          <span key="locked" className="hd-pop tv-badge ink"><Icon name="lock" /> Locked, watch the play</span>
+          <span key="locked" className="hd-pop tv-badge ink"><Icon name="lock" /> {m.scoreSettles ? "Locked, the score settles it" : "Locked, watch the play"}</span>
         ) : moment ? (
           <span key="moment" className="hd-pop tv-badge brand"><Icon name="bolt" strokeWidth={2.4} /> {moment} called</span>
         ) : (
