@@ -837,7 +837,7 @@ function stepLadder(l: Lobby, m: Market, outcome: Side, now: number): boolean {
   const { next, model } = ladders.settleLeg(lad, outcome, atLock);
   if (next === null) {
     // Last leg: the normal result path scores it (room at lock vs this leg's model) and pays the joint state.
-    m.text = lad.legs.map((g) => `${g.short.replace(/\?$/, "")} ${g.outcome === "yes" ? "YES" : "NO"}`).join(" · ");
+    m.text = lad.legs.map((g) => `${g.tag} ${g.outcome === "yes" ? "YES" : "NO"}`).join(" · ");
     m.model = legModel;
     return false;
   }

@@ -418,13 +418,20 @@ export function Dock({ tab, onTab, caption, badge }: { tab: Tab; onTab: (t: Tab)
 /** The announcer's latest line as an ink pill, word by word; the speaker dot pings while it is fresh. */
 function CaptionPill({ caption }: { caption: { id: number; text: string; at: number } }) {
   const [fresh, setFresh] = useState(true);
+  // The pill floats over the page: after a line has been read it tucks away, so it never sits on the Yes/No tiles.
+  const [shown, setShown] = useState(true);
   useEffect(() => {
     setFresh(true);
+    setShown(true);
     const t = setTimeout(() => setFresh(false), 6000);
-    return () => clearTimeout(t);
+    const h = setTimeout(() => setShown(false), 9000);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(h);
+    };
   }, [caption.id]);
   return (
-    <p className="ph-caption" aria-live="polite">
+    <p className={cx("ph-caption", !shown && "is-tucked")} aria-live="polite">
       <span className={cx("ph-caption-dot", fresh && "on")} aria-hidden="true">
         <Icon name="speaker" size={15} />
       </span>

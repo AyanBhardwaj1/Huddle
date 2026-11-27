@@ -12,6 +12,7 @@ import {
   type Lobby, type MarketMode, type Mkt, type Side,
 } from "./derive";
 import { InlineError, Money, cx, d } from "./ui";
+import { LadderPanel } from "./LadderPanel";
 
 export interface Actions {
   busy: boolean;
@@ -19,6 +20,8 @@ export interface Actions {
   buy(side: Side, cents: number): Promise<boolean>;
   offer(side: Side, cents: number, odds: number): Promise<boolean>;
   take(offerId: string, cents: number): Promise<boolean>;
+  /** Ladder moments: bet on another leg, the parlay, or "next leg if this one hits". */
+  ladder?(target: string, cents: number): Promise<boolean>;
   addMoney(): void;
 }
 
@@ -105,6 +108,9 @@ export function MarketCard({ l, m, serverNow, actions }: { l: Lobby; m: Mkt; ser
         )}
       </div>
 
+      {m.ladder && actions.ladder && (
+        <LadderPanel ladder={m.ladder} live={live} balance={actions.balance} busy={actions.busy} onBet={actions.ladder} />
+      )}
       <Position l={l} m={m} />
       <ResultRow l={l} m={m} />
       {coins}

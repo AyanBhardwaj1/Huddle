@@ -413,6 +413,11 @@ export default function PhonePage() {
         () => api(`/api/lobby/${code}/offer`, { body: { side, cents, odds }, token }),
         () => `Offer posted: ${usd(cents)} on ${SIDE[side]} at ${odds}x`,
       )),
+    ladder: async (target, cents) =>
+      !!(await run(
+        () => api<{ label: string }>(`/api/lobby/${code}/ladder`, { body: { target, cents }, token }),
+        (r) => `${usd(cents)} on ${r.label}. You’re in.`,
+      )),
     take: async (offerId, cents) =>
       !!(await run(
         () => api<{ takerCents: number }>(`/api/lobby/${code}/take`, { body: { offerId, cents }, token }),

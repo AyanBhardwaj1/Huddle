@@ -13,6 +13,7 @@ import type { Side } from "./lmsr";
 export interface LadderLeg {
   text: string;
   short: string;
+  tag: string;
   /** Model probability when the ladder opened (marginal). */
   prior: number;
   outcome: Side | null;
@@ -83,7 +84,7 @@ export function createLadderState(l: Ladder, b: number, stepSecs = 20): LadderSt
   return {
     kind: l.kind,
     rationale: l.rationale,
-    legs: l.legs.map((g, i) => ({ text: g.text, short: g.short, prior: g.prior, outcome: null, priceAtLock: null, modelWhenActive: i === 0 ? g.prior : null })),
+    legs: l.legs.map((g, i) => ({ text: g.text, short: g.short, tag: g.tag ?? g.short.replace(/\?$/, ""), prior: g.prior, outcome: null, priceAtLock: null, modelWhenActive: i === 0 ? g.prior : null })),
     active: 0,
     combo: combo.createCombo(l.joint, b),
     holdings: {},
@@ -121,19 +122,19 @@ export function parseTarget(s: LadderState, id: string): Target {
     if (i >= k) throw new Error("No such leg");
     if (s.legs[i]!.outcome) throw new Error("That leg is settled");
     const yes = leg[2] === "yes";
-    return { id, label: `${s.legs[i]!.short} ${yes ? "Yes" : "No"}`, event: lit(k, i, yes) };
+    return { id, label: `${s.legs[i]!.short.replace(/\?$/, "")}: ${yes ? "Yes" : "No"}`, event: lit(k, i, yes) };
   }
   if (id === "parlay") {
     const open = s.legs.map((g, i) => (g.outcome ? -1 : i)).filter((i) => i >= 0);
     if (open.length < 2) throw new Error("The parlay needs two open legs");
-    return { id, label: `Parlay: ${s.legs.filter((g) => !g.outcome).map((g) => g.short.replace(/\?$/, "")).join(" + ")}`, event: and(...open.map((i) => lit(k, i))) };
+    return { id, label: `Parlay: ${s.legs.filter((g) => !g.outcome).map((g) => g.tag).join(" + ")}`, event: and(...open.map((i) => lit(k, i))) };
   }
   const cond = /^if:(\d)$/.exec(id);
   if (cond) {
     const i = Number(cond[1]);
     if (i < 1 || i >= k) throw new Error("No such leg");
     if (s.legs[i]!.outcome || s.legs[i - 1]!.outcome) throw new Error("Both legs must still be open");
-    return { id, label: `${s.legs[i]!.short.replace(/\?$/, "")} if ${s.legs[i - 1]!.short.replace(/\?$/, "").toLowerCase()}`, event: lit(k, i), given: lit(k, i - 1) };
+    return { id, label: `${s.legs[i]!.tag} if ${s.legs[i - 1]!.tag.toLowerCase()} hits`, event: lit(k, i), given: lit(k, i - 1) };
   }
   throw new Error("Unknown bet");
 }
@@ -248,7 +249,7 @@ export function ladderView(s: LadderState, me: string | null) {
         .map((p, st) => ({ st, p, cents: Math.floor((hold[st] ?? 0) * 100 + 1e-6) }))
         .filter((x) => s.combo.alive[x.st] === 1)
         .map((x) => ({
-          label: s.legs.map((g, i) => `${g.short.replace(/\?$/, "")} ${(x.st >> i) & 1 ? "✓" : "✗"}`).join(" · "),
+          label: s.legs.map((g, i) => `${g.tag} ${(x.st >> i) & 1 ? "✓" : "✗"}`).join(" · "),
           prob: x.p,
           cents: x.cents,
         }))
@@ -258,7 +259,7 @@ export function ladderView(s: LadderState, me: string | null) {
     rationale: s.rationale,
     active: s.active,
     legs: s.legs.map((g, i) => ({
-      text: g.text, short: g.short, prior: g.prior, outcome: g.outcome,
+      text: g.text, short: g.short, tag: g.tag, prior: g.prior, outcome: g.outcome,
       price: g.outcome ? (g.outcome === "yes" ? 1 : 0) : combo.price(s.combo, lit(k, i)),
     })),
     parlay: s.legs.filter((g) => !g.outcome).length >= 2 ? combo.price(s.combo, and(...s.legs.map((g, i) => (g.outcome ? null : lit(k, i))).filter((x): x is Mask => !!x))) : null,

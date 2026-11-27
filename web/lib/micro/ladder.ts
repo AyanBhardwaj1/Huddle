@@ -16,6 +16,8 @@ import { atLeast, frechet, independent, jointFromPhi, jointPrior, phi, prob, typ
 export interface Leg {
   text: string;
   short: string;
+  /** One or two words for tight spots (scenario tables, the box): "Convert", "TD". */
+  tag?: string;
   prior: number;
 }
 
@@ -98,8 +100,8 @@ export function nflThirdDownLadder(s: { distance?: number; yardline?: number; se
   return build(
     "nfl.third_down_ladder",
     [
-      { text: `Do ${who} convert on 3rd & ${distance}?`, short: "Convert?", prior: convert },
-      { text: `Touchdown on this drive?`, short: "TD this drive?", prior: td },
+      { text: `Do ${who} convert on 3rd & ${distance}?`, short: "Convert?", tag: "Convert", prior: convert },
+      { text: `Touchdown on this drive?`, short: "TD this drive?", tag: "TD", prior: td },
     ],
     [{ i: 0, j: 1, jGivenI: tdIfConvert }],
     `Convert ${pct(convert)}; a first down at the ${after > 50 ? `opponent ${100 - after}` : `own ${after}`} scores a TD ${pct(tdIfConvert)} of the time, a miss only ${pct(tdIfMiss)} (they must go for it on 4th and make it).`,
@@ -120,8 +122,8 @@ export function nbaFreeThrowLadder(opts: { player?: string; rate?: number; kappa
   return build(
     "nba.ft_ladder",
     [
-      { text: `Does ${name} make the first free throw?`, short: "1st FT?", prior: p },
-      { text: `Does ${name} make the second?`, short: "2nd FT?", prior: p },
+      { text: `Does ${name} make the first free throw?`, short: "1st FT?", tag: "1st FT", prior: p },
+      { text: `Does ${name} make the second?`, short: "2nd FT?", tag: "2nd FT", prior: p },
     ],
     [{ i: 0, j: 1, jGivenI: secondGivenFirst }],
     `League rate ${pct(p)}; shooters differ (Beta prior, concentration ${kappa}), so a make lifts the second to ${pct(secondGivenFirst)}.`,
@@ -136,8 +138,8 @@ export function soccerCornerLadder(opts: { goalGivenSot?: number } = {}): Ladder
   return build(
     "soccer.corner_ladder",
     [
-      { text: "Shot on target from this corner?", short: "On target?", prior: sot },
-      { text: "Goal from this corner?", short: "Corner goal?", prior: goal },
+      { text: "Shot on target from this corner?", short: "On target?", tag: "On target", prior: sot },
+      { text: "Goal from this corner?", short: "Corner goal?", tag: "Goal", prior: goal },
     ],
     [{ i: 0, j: 1, joint: goal }],
     `${pct(sot)} of corners bring a shot on target and about ${pct(goalGivenSot)} of those go in, so ${pct(goal)} end in a goal.`,

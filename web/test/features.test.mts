@@ -510,7 +510,7 @@ test("ladder: 3rd down opens convert -> TD on one market maker; legs settle in t
   assert.ok(alex.balance - alexBefore > 600, `Alex collects (${alex.balance - alexBefore})`);
   assert.equal(totalMoney(l), deposited(l), "every cent is accounted for");
   assert.equal(l.scoreEntries!.length, 2, "each leg is scored");
-  assert.match(l.results.at(-1)!.text, /Convert 3rd down YES · TD this drive YES/);
+  assert.match(l.results.at(-1)!.text, /Convert YES · TD YES/);
 });
 
 test("ladder: a void refunds every ladder bet; pool lobbies keep plain moments", async () => {
@@ -523,4 +523,13 @@ test("ladder: a void refunds every ladder bet; pool lobbies keep plain moments",
   const pool = await setup("football", "pool");
   l = await lobby.mutate(pool.code, (x, now) => lobby.openMoment(x, "third_down", now));
   assert.equal(l.market!.ladder, undefined);
+});
+
+test("ladder on the box: the odds page lists the other leg and the parlay", async () => {
+  const { code } = await setup("football");
+  const l = await lobby.mutate(code, (x, now) => lobby.openMoment(x, "third_down", now));
+  const s = await kioskScreen(l.kioskId, "http://x");
+  const labels = (s.odds ?? []).map((o) => o.label);
+  assert.ok(labels.some((x) => /Touchdown on this drive/.test(x)), labels.join(" | "));
+  assert.ok(labels.some((x) => /^All of it: Convert \+ TD/.test(x)), labels.join(" | "));
 });

@@ -31,6 +31,7 @@
 //     or null; model = the model's YES price (cents) or null; outcome "YES" | "NO" | null; x0/x1 axis labels.
 //   odds [{label, p, hist[]?, source}]   "Odds right now": the room's open question (source "room") and the
 //     game's Gemini markets (source "gemini": moneyline, total, period winners; p 0-100, hist <= 30 points)
+//     Ladder moments add their other open legs and an "All of it: ..." parlay row (source "room").
 //   oddsNote   one sentence on where the Gemini prices come from
 //   standings [{name,cents,pnl,rank,lead}]   who is ahead right now (worth = balance + cashed out + open)
 //   trades     also on result now (newest first)
@@ -42,6 +43,7 @@
 import QRCode from "qrcode";
 import { allGames, getGame } from "./games";
 import { getTimeline } from "./replay/timeline";
+import { ladderView } from "./ladderLobby";
 import { bestCandidate, replayMs } from "./replay/run";
 import { buildScorecard } from "./scorecard";
 import {
@@ -490,6 +492,15 @@ export function oddsOf(l: Lobby, chart: KioskChart | undefined, now: number = Da
   const m = l.market;
   if (m && (l.phase === "open" || l.phase === "locked")) {
     out.push({ label: k(m.text || m.short).slice(0, 80), p: lmsr.toCents(yesNow(m)), ...(chart ? { hist: downsample(chart.room, ODDS_POINTS) } : {}), source: "room" });
+    // Ladder moments: the other open legs and the parlay, all priced by the same market maker (no reflash needed:
+    // the box already draws odds rows).
+    if (m.ladder) {
+      const v = ladderView(m.ladder, null);
+      v.legs.forEach((g, i) => {
+        if (i !== v.active && !g.outcome) out.push({ label: k(g.text).slice(0, 80), p: lmsr.toCents(g.price), source: "room" });
+      });
+      if (v.parlay !== null) out.push({ label: k(`All of it: ${v.legs.filter((g) => !g.outcome).map((g) => g.tag).join(" + ")}`).slice(0, 80), p: lmsr.toCents(v.parlay), source: "room" });
+    }
   }
   const s = l.gemini;
   const game = getGame(l.gameId);

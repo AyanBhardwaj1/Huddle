@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { HttpError, api, useNow, usePoll, type LobbyData } from "@/components/client";
 import { useRoomAudio } from "@/components/tv/roomAudio";
 import {
+  LadderCard,
   CaptionBar,
   EndStage,
   IdleStage,
@@ -209,6 +210,7 @@ export default function WatchPage() {
           <section className="hd-rise tv-card"><ScorecardPanel card={l.scorecard} compact /></section>
         ) : null}
         {m && live && m.mode === "h2h" && <OffersCard m={m} />}
+        {m && (live || showResult) && m.ladder && <LadderCard ladder={m.ladder} />}
         <Leaderboard players={players} max={m && live && m.mode === "h2h" ? 4 : showResult ? 5 : 7} />
       </>
     );

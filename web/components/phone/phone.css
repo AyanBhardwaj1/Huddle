@@ -196,6 +196,9 @@ html:has(.ph-screen) {
   width: calc(100% - 32px); min-height: 44px; padding: 8px 16px 8px 8px; border-radius: 999px;
   background: var(--k-ink); color: var(--k-on-fill); box-shadow: var(--k-shadow-pop); font-size: 0.9375rem; line-height: 1.3;
 }
+.ph-caption { transition: transform var(--t-slow) var(--ease-out), opacity var(--t-base) var(--ease-out); }
+.ph-caption.is-tucked { transform: translateY(calc(100% + 16px)); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .ph-caption { transition: opacity var(--t-base) linear; } .ph-caption.is-tucked { transform: none; } }
 .ph-caption-dot { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: rgba(0, 0, 0, 0.14); position: relative; }
 .ph-caption-dot.on { background: var(--k-prime); }
 .ph-caption-dot.on::after { content: ""; position: absolute; inset: 0; border-radius: 999px; background: var(--k-green); animation: hd-ping 1.6s var(--ease-out) infinite; z-index: -1; }
@@ -600,3 +603,44 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 @keyframes ph-sol-pop { from { transform: scale(0.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes ph-sol-draw { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .ph-sol-busy, .ph-sol-busy .ph-sol-mark, .ph-sol-check, .ph-sol-check path { animation: none; stroke-dashoffset: 0; } }
+
+/* ---------------------------------------------------------------- ladder (LadderPanel.tsx) */
+.ph-ladder { margin-top: 16px; padding: 14px; border-radius: var(--k-r-tile); background: var(--k-canvas-deep); box-shadow: inset 0 0 0 1px var(--k-rule); }
+.ph-ladder-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ph-ladder-head .ph-h3 { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--k-green); }
+.ph-ladder-steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; counter-reset: none; }
+.ph-step { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--k-r-chip); background: var(--k-card); }
+.ph-step-dot { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--k-well); color: var(--k-ink-2); font-family: var(--k-font-num); font-weight: 700; font-size: 0.8125rem; }
+.ph-step-text { min-width: 0; font-size: 0.9375rem; line-height: 1.3; color: var(--k-ink-2); text-wrap: pretty; }
+.ph-step-p { font-size: 1.0625rem; font-weight: 700; color: var(--k-ink); font-variant-numeric: tabular-nums; }
+.ph-step.is-now { box-shadow: inset 0 0 0 1px var(--k-green-deep); }
+.ph-step.is-now .ph-step-dot { background: var(--k-green); color: var(--k-on-fill); }
+.ph-step.is-now .ph-step-text { color: var(--k-ink); }
+.ph-step.is-yes .ph-step-dot { background: var(--k-yes); color: var(--k-on-fill); }
+.ph-step.is-no .ph-step-dot { background: var(--k-no); color: var(--k-on-fill); }
+.ph-step.is-yes .ph-step-text, .ph-step.is-no .ph-step-text { text-decoration: line-through; text-decoration-color: var(--k-ink-faint); }
+.ph-ladder-opts { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.ph-lopt { border-radius: var(--k-r-chip); background: var(--k-card); box-shadow: inset 0 0 0 1px var(--k-rule); transition: box-shadow var(--t-quick) var(--ease-out); }
+.ph-lopt.is-parlay { background: var(--k-gold-50); box-shadow: inset 0 0 0 1px rgba(217, 179, 108, 0.35); }
+.ph-lopt.is-open { box-shadow: inset 0 0 0 1px var(--k-green-deep); }
+.ph-lopt-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; min-height: 52px; background: none; border: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; border-radius: var(--k-r-chip); touch-action: manipulation; }
+.ph-lopt-row:hover:not(:disabled) { background: rgba(255, 255, 255, 0.03); }
+.ph-lopt-row:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
+.ph-lopt-row:disabled { cursor: not-allowed; opacity: 0.55; }
+.ph-lopt-label { min-width: 0; display: grid; gap: 2px; font-weight: 600; color: var(--k-ink); overflow-wrap: anywhere; }
+.ph-lopt-sub { font-size: 0.8125rem; font-weight: 400; color: var(--k-ink-muted); }
+.ph-lopt.is-parlay .ph-lopt-label { color: var(--k-gold); }
+.ph-lopt-price { display: grid; justify-items: end; gap: 2px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.ph-lopt-price b { font-size: 1.25rem; color: var(--k-ink); }
+.ph-lopt-price span { font-size: 0.8125rem; color: var(--k-ink-2); }
+.ph-lopt-chips { padding: 0 12px 12px; margin-top: 0; }
+.ph-ladder-mine { margin-top: 14px; }
+.ph-scen { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: 0.875rem; }
+.ph-scen th, .ph-scen td { padding: 6px 4px; text-align: right; border-top: 1px solid var(--k-rule); font-variant-numeric: tabular-nums; }
+.ph-scen thead th { border-top: 0; color: var(--k-ink-muted); font-weight: 600; font-size: 0.75rem; }
+.ph-scen th[scope="row"], .ph-scen thead th:first-child { text-align: left; font-weight: 500; color: var(--k-ink-2); }
+.ph-scen tr.win td:last-child { color: var(--k-green); font-weight: 700; }
+.ph-ladder-feed { margin: 10px 0 0; }
+@media (prefers-reduced-motion: reduce) { .ph-lopt { transition: none; } }
+.ph-ladder-mine-line { margin: 0; font-size: 0.875rem; color: var(--k-ink-2); }
+.ph-ladder-mine-line b { color: var(--k-ink); }
