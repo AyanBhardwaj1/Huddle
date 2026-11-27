@@ -10,7 +10,7 @@ import { api, usePoll, useQueryParam, type KioskScreen } from "@/components/clie
 import { Qr } from "@/components/Qr";
 import { Icon, Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
-import { questionFor } from "@/lib/micro/derive";
+import { ladderBody, questionFor, type DerivedLadder } from "@/lib/micro/derive";
 
 const BOX_KEY = "huddle:host-box";
 
@@ -426,7 +426,7 @@ interface LiveGameRow {
   home: { short: string };
   away: { short: string };
   score: { home: number; away: number; display: string } | null;
-  derived: { model: string; micros: { id: string; label: string; p: number; how: string }[] } | null;
+  derived: { model: string; micros: { id: string; label: string; p: number; how: string }[]; ladder: DerivedLadder | null } | null;
 }
 
 /**
@@ -486,6 +486,32 @@ function LiveMoments({ code }: { code: string }) {
                 </li>
               ))}
             </ul>
+          )}
+          {g?.derived?.ladder && (
+            <div className="hs-livem-ladder">
+              <span className="hs-livem-label">
+                <b>Ladder:</b> {g.derived.ladder.legs[0]}, then {g.derived.ladder.legs[1].toLowerCase()}. Both {Math.round(g.derived.ladder.joint * 100)}% (not {Math.round(g.derived.ladder.independent * 100)}%: linked)
+              </span>
+              <button
+                type="button"
+                className="hs-call hs-livem-open hd-press"
+                disabled={!!busy}
+                onClick={async () => {
+                  if (!g?.derived?.ladder) return;
+                  setBusy("ladder");
+                  try {
+                    await api(`/api/lobby/${code}/custom`, { body: { ladder: ladderBody(g, g.derived.ladder, g.derived.model) } });
+                    setNote({ text: "Ladder open on every phone. Settle each step here.", ok: true });
+                  } catch (e) {
+                    setNote({ text: (e as Error).message, ok: false });
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+              >
+                {busy === "ladder" ? "Opening…" : "Open ladder"}
+              </button>
+            </div>
           )}
           <p className="hs-livem-note" role="status" aria-live="polite" data-ok={note?.ok ? "1" : "0"}>
             {note?.text}

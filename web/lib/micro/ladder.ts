@@ -146,6 +146,17 @@ export function soccerCornerLadder(opts: { goalGivenSot?: number } = {}): Ladder
   );
 }
 
+/**
+ * A two-leg ladder from a live derivation (lib/micro/derive.ts): the legs' prices and P(both), clamped into the
+ * Frechet bounds and floored like the sport ladders, so the party trades exactly what the live board shows.
+ */
+export function ladderFromLive(legs: [Leg, Leg], joint: number, rationale: string): Ladder {
+  const [a, b] = legs;
+  const p1 = Math.min(0.97, Math.max(0.03, a.prior));
+  const p2 = Math.min(0.97, Math.max(0.03, b.prior));
+  return build("live.ladder", [{ ...a, prior: p1 }, { ...b, prior: p2 }], [{ i: 0, j: 1, joint }], rationale);
+}
+
 /** A combo market for a ladder: depth `b`, or the b whose worst-case house subsidy is `subsidy` dollars. */
 export function ladderMarket(l: Ladder, opts: { b?: number; subsidy?: number } = {}): ComboMarket {
   const b = opts.b ?? (opts.subsidy !== undefined ? opts.subsidy / Math.log(1 / Math.min(...l.joint)) : 10);

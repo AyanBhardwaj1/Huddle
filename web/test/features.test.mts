@@ -613,3 +613,25 @@ test("ladder in a replayed NFL game: the play-by-play settles the conversion, th
   assert.ok(l.market!.outcome, "the ladder paid out");
   assert.equal(totalMoney(l), deposited(l), "every cent is accounted for");
 });
+
+test("live ladder: two legs from the live board on one market maker, settled by the host", async () => {
+  const { code, tokens } = await setup("live-night");
+  const { ladderBody, deriveMicros } = await import("../lib/micro/derive.ts");
+  const d = deriveMicros("NFL", { home: 0.32, away: 0.68 }, { home: "Steelers", away: "Broncos" })!;
+  const body = ladderBody({ home: { short: "Steelers" }, away: { short: "Broncos" } }, d.ladder!, d.model);
+  let l = await lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, body, now));
+  let v = lobby.publicView(l, tokens[0], "http://x");
+  assert.match(v.market!.text, /^Broncos at Steelers: Steelers lead at half\?$/);
+  const lad = v.market!.ladder!;
+  assert.ok(Math.abs(lad.legs[1]!.price - 0.32) < 0.02, "the win leg opens at the live price");
+  assert.ok(Math.abs((lad.parlay ?? 0) - d.ladder!.joint) < 0.02, "the parlay opens at the live joint");
+  await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[0]), "parlay", 300, now));
+  advance(31_000);
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  assert.equal(l.phase, "open");
+  advance(31_000);
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "no", now));
+  assert.equal(l.phase, "result");
+  assert.equal(totalMoney(l), deposited(l));
+  await assert.rejects(lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, { legs: [body.legs[0]], joint: 0.2 }, now)), /two legs/);
+});

@@ -161,3 +161,5 @@
 .hs-livem-note { margin: 10px 0 0; font-weight: 600; color: var(--k-green); }
 .hs-livem-note[data-ok="0"] { color: var(--k-hot-600); }
 .hs-livem-note:empty { display: none; }
+.hs-livem-ladder { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 8px 10px 12px; border-radius: var(--k-r-chip); background: var(--k-gold-50); box-shadow: inset 0 0 0 1px rgba(217, 179, 108, 0.25); }
+.hs-livem-ladder b { color: var(--k-gold); }

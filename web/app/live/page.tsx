@@ -7,7 +7,7 @@ import { api, usePoll } from "@/components/client";
 import { Icon, Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
 import type { Derived } from "@/lib/micro/derive";
-import { questionFor } from "@/lib/micro/derive";
+import { ladderBody, questionFor } from "@/lib/micro/derive";
 
 interface Team { code: string; name: string; short: string; prob: number | null }
 interface Game {
@@ -43,6 +43,7 @@ function useMyParty(): Party | null {
 }
 
 type Opener = (text: string, prior: number, rationale: string, ref: { event: string; micro: string; league: string }) => Promise<void>;
+type LadderOpener = (body: ReturnType<typeof ladderBody>) => Promise<void>;
 
 export default function LivePage() {
   const [league, setLeague] = useState<string>("ALL");
@@ -77,6 +78,15 @@ export default function LivePage() {
   const liveN = games.filter((g) => g.live).length;
   const party = useMyParty();
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
+  const openLadder: LadderOpener = async (body) => {
+    if (!party) return;
+    try {
+      await api(`/api/lobby/${party.code}/custom`, { body: { ladder: body } });
+      setNote({ text: `Ladder open in party ${party.code}: ${body.legs[0].text}, then ${body.legs[1].text.toLowerCase()}. Settle each step from your host screen.`, ok: true });
+    } catch (e) {
+      setNote({ text: (e as Error).message, ok: false });
+    }
+  };
   const open: Opener = async (text, prior, rationale, ref) => {
     if (!party) return;
     try {
@@ -156,7 +166,7 @@ export default function LivePage() {
         )}
         <ul className="lv-grid" aria-label="Games">
           {games.map((g) => (
-            <GameCard key={g.id} g={g} time={time} open={party?.ready ? open : null} trail={trail.current.get(g.id) ?? []} />
+            <GameCard key={g.id} g={g} time={time} open={party?.ready ? open : null} openLadder={party?.ready ? openLadder : null} trail={trail.current.get(g.id) ?? []} />
           ))}
         </ul>
 
@@ -168,7 +178,7 @@ export default function LivePage() {
   );
 }
 
-function GameCard({ g, time, open, trail }: { g: Game; time: Intl.DateTimeFormat; open: Opener | null; trail: number[] }) {
+function GameCard({ g, time, open, openLadder, trail }: { g: Game; time: Intl.DateTimeFormat; open: Opener | null; openLadder: LadderOpener | null; trail: number[] }) {
   const d = g.derived;
   const usd0 = useMemo(() => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }), []);
   const day = useMemo(() => new Intl.DateTimeFormat(undefined, { weekday: "short" }), []);
@@ -262,6 +272,11 @@ function GameCard({ g, time, open, trail }: { g: Game; time: Intl.DateTimeFormat
               2nd given 1st <b className="hd-num">{pct(d.ladder.given)}</b>
             </span>
           </p>
+          {openLadder && (
+            <button type="button" className="lv-open lv-open-ladder" onClick={() => openLadder(ladderBody(g, d.ladder!, d.model))}>
+              <Icon name="plus" size={14} /> Open this ladder in my party
+            </button>
+          )}
         </div>
       )}
 

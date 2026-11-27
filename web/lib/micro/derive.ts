@@ -67,6 +67,8 @@ export interface Micro {
 
 export interface DerivedLadder {
   legs: [string, string];
+  /** Short names for the legs ("Score first", "Win"). */
+  tags: [string, string];
   p1: number;
   p2: number;
   /** P(both): from the model's joint, not the product. */
@@ -142,7 +144,7 @@ export function deriveMicros(league: string, q: Quote, names: { home: string; aw
     for (let i = 1; i <= 12; i++) for (let j = 0; j < i; j++) both += pmf(i, lh) * pmf(j, la) * (i / (i + j));
     const p1 = (lh / tot) * (1 - Math.exp(-tot));
     const win = poissonMatch(lh, la).home;
-    ladder = { legs: [`${names.home} score first`, `${names.home} win`], p1, p2: win, joint: both, independent: p1 * win, given: both / p1 };
+    ladder = { legs: [`${names.home} score first`, `${names.home} win`], tags: ["Score first", "Win"], p1, p2: win, joint: both, independent: p1 * win, given: both / p1 };
   } else if (sport === "basketball" || sport === "football") {
     const sd = SCALE[L]?.sd ?? (sport === "basketball" ? 12 : 14);
     const mu = sd * normalInv(Math.min(0.99, Math.max(0.01, fair.home)));
@@ -161,7 +163,7 @@ export function deriveMicros(league: string, q: Quote, names: { home: string; aw
       },
       { id: "q1", label: `${names.home} win the first quarter`, p: clamp01(1 - normalCdf((0.5 - mu / 4) / (sd / 2))), how: "A quarter of the drift, sd / 2" },
     );
-    ladder = { legs: [`${names.home} lead at half`, `${names.home} win`], p1: w.leadAtHalf, p2: w.win, joint: w.both, independent: w.leadAtHalf * w.win, given: w.both / w.leadAtHalf };
+    ladder = { legs: [`${names.home} lead at half`, `${names.home} win`], tags: ["Lead at half", "Win"], p1: w.leadAtHalf, p2: w.win, joint: w.both, independent: w.leadAtHalf * w.win, given: w.both / w.leadAtHalf };
   } else if (sport === "hockey") {
     const goals = SCALE[L]?.goals ?? 6;
     // Split the total so that P(home wins) = regulation win + half the regulation ties (a coin-flip overtime).
@@ -289,7 +291,7 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     micros.push({ id: "ot", label: "Goes to overtime", p: clamp01((sport === "basketball" ? 1 : 2.2) * Math.exp(-0.5 * (mFinal / sdF) ** 2) / (sdF * Math.sqrt(2 * Math.PI))), how: "Density of a tie at the end of regulation" });
     if (!inOT && q < f) {
       const joint = twoStep(lead, nu * q, v * q, nu * (f - q), v * (f - q));
-      ladder = { legs: [`${names.home} win ${rest}`, `${names.home} win`], p1: segHome, p2: p, joint, independent: segHome * p, given: joint / Math.max(1e-9, segHome) };
+      ladder = { legs: [`${names.home} win ${rest}`, `${names.home} win`], tags: [inOT ? "Win OT" : `Win the ${pname}`, "Win"], p1: segHome, p2: p, joint, independent: segHome * p, given: joint / Math.max(1e-9, segHome) };
     }
     return { sport, fair, model, micros, ladder };
   }
@@ -341,7 +343,7 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     }
     const p1 = (lh / Math.max(1e-9, tot)) * (1 - Math.exp(-tot));
     const p2 = sport === "soccer" ? target.home : target.home;
-    if (p1 > 0.001) ladder = { legs: [`${names.home} score next`, `${names.home} win`], p1, p2, joint: both, independent: p1 * p2, given: both / p1 };
+    if (p1 > 0.001) ladder = { legs: [`${names.home} score next`, `${names.home} win`], tags: ["Score next", "Win"], p1, p2, joint: both, independent: p1 * p2, given: both / p1 };
     return { sport, fair, model, micros, ladder };
   }
   return deriveMicros(league, q, names);
@@ -353,4 +355,18 @@ export function questionFor(g: { home: { short: string }; away: { short: string 
   const first = label.split(" ")[0] ?? "";
   const common = ["A", "An", "Another", "Both", "Goes", "Decided", "Tied", "The"].includes(first);
   return `${g.away.short} at ${g.home.short}: ${common ? first.toLowerCase() + label.slice(first.length) : label}`;
+}
+
+/** The body of POST /api/lobby/CODE/custom {ladder} for a live game's two-leg ladder. */
+export function ladderBody(g: { home: { short: string }; away: { short: string } }, l: DerivedLadder, model: string) {
+  const pc = (p: number) => `${Math.round(p * 100)}%`;
+  return {
+    game: `${g.away.short} at ${g.home.short}`,
+    legs: [
+      { text: l.legs[0], tag: l.tags[0], prior: l.p1 },
+      { text: l.legs[1], tag: l.tags[1], prior: l.p2 },
+    ],
+    joint: l.joint,
+    rationale: `From the live odds: both legs ${pc(l.joint)}, against ${pc(l.independent)} if they were independent. ${model}`,
+  };
 }

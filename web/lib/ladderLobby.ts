@@ -10,6 +10,14 @@ import { nbaFreeThrowLadder, nflThirdDownLadder, soccerCornerLadder, type Ladder
 import type { GameState } from "./replay/types";
 import type { Side } from "./lmsr";
 
+/** A leg as a ladder is built from (lib/micro/ladder.ts Leg). */
+export interface LadderLegInput {
+  text: string;
+  short: string;
+  tag?: string;
+  prior: number;
+}
+
 export interface LadderLeg {
   text: string;
   short: string;

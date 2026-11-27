@@ -103,3 +103,5 @@
 .lv-mini span { color: var(--k-ink-muted); }
 .lv-mini span.up { color: var(--k-yes-600); }
 .lv-mini span.down { color: var(--k-no-600); }
+.lv-open-ladder { margin-top: 8px; background: rgba(217, 179, 108, 0.12); color: var(--k-gold); box-shadow: inset 0 0 0 1px rgba(217, 179, 108, 0.35); }
+.lv-open-ladder:hover { background: rgba(217, 179, 108, 0.2); }
