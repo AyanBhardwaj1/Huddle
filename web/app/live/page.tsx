@@ -15,6 +15,7 @@ interface Game {
   id: string; league: string; title: string; startTime: string | null; live: boolean; url: string | null; volume: number | null;
   home: Team; away: Team; draw: number | null; derived: Derived | null;
   score: { home: number; away: number; display: string; state: string } | null;
+  total?: { kind: "points"; mu: number; sigma: number } | { kind: "goals"; lambda: number; scored: number } | null;
 }
 interface LiveData { asOf: string; live: boolean; source: string; note: string; leagues: string[]; count: number; games: Game[] }
 
@@ -328,6 +329,19 @@ function GameCard({
       )}
 
       {trail.length >= 2 && <MiniLine points={trail} label={`${g.home.short} win price since you opened this page`} />}
+      {g.total && (
+        <p className="lv-total">
+          {g.total.kind === "points" ? (
+            <>
+              Market total: <b className="hd-num">{g.total.mu.toFixed(1)}</b> points, give or take <b className="hd-num">{g.total.sigma.toFixed(1)}</b>
+            </>
+          ) : (
+            <>
+              Market expects <b className="hd-num">{g.total.lambda.toFixed(2)}</b> more goals{g.total.scored ? ` after ${g.total.scored}` : ""}
+            </>
+          )}
+        </p>
+      )}
 
       {d && d.micros.length > 0 && (
         <ul className="lv-micros" aria-label={`Micromarkets in ${g.title}`}>

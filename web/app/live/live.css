@@ -145,3 +145,5 @@
 .lv-search { position: relative; display: flex; align-items: center; margin-top: 18px; max-width: 30rem; }
 .lv-search svg { position: absolute; left: 14px; color: var(--k-ink-muted); pointer-events: none; }
 .lv-q { width: 100%; min-height: 46px; padding-left: 40px; background-color: var(--k-card); color: var(--k-ink); }
+.lv-total { margin: 0; font-size: 0.8125rem; color: var(--k-ink-muted); }
+.lv-total b { color: var(--k-ink); font-variant-numeric: tabular-nums; }

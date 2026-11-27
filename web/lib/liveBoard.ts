@@ -31,6 +31,8 @@ export interface LiveGame {
   draw: number | null;
   score: { home: number; away: number; display: string; state: string } | null;
   derived: Derived | null;
+  /** The market's total, fitted from its ladder: points (mean, sd of the final total) or goals (expected still to come). */
+  total?: { kind: "points"; mu: number; sigma: number } | { kind: "goals"; lambda: number; scored: number } | null;
 }
 
 export interface LiveBoard {
@@ -84,14 +86,19 @@ function toLiveGame(g: DiscoveredGame, board: LiveState[], ladder: { line: numbe
   const hockeyOT = g.league === "NHL" && st?.state === "in" && st.period > 3;
   if (derived && hockeyOT) derived = { ...derived, micros: [], ladder: null, model: "Overtime: sudden death. No moments priced until it is decided." };
   // The market's total ladder: points moments (football, basketball) or goals moments (soccer, hockey).
+  let total: LiveGame["total"] = null;
   if (derived && ladder && !hockeyOT) {
     if (POINTS_SPORT.has(g.league)) {
       const fit = fitTotal(ladder);
-      if (fit) derived.micros.push(...totalsMicros(g.league, fit, st?.state === "in" ? st : null));
+      if (fit) {
+        derived.micros.push(...totalsMicros(g.league, fit, st?.state === "in" ? st : null));
+        total = { kind: "points", mu: fit.mu, sigma: fit.sigma };
+      }
     } else {
       const scored = st?.state === "in" ? st.homeScore + st.awayScore : 0;
       const fit = fitGoals(ladder, scored);
       if (fit) {
+        total = { kind: "goals", lambda: fit.lambda, scored };
         const goals = goalsMicros(fit.lambda, scored);
         // The market's own total beats the moneyline's estimate of "another goal": replace it.
         derived.micros = [...derived.micros.filter((m) => !goals.some((x) => x.id === m.id)), ...goals];
@@ -103,6 +110,7 @@ function toLiveGame(g: DiscoveredGame, board: LiveState[], ladder: { line: numbe
     home: { ...g.home!, short: names.home }, away: { ...g.away!, short: names.away }, draw: g.draw,
     score: st && st.state !== "pre" ? { home: st.homeScore, away: st.awayScore, display: st.display, state: st.state } : null,
     derived,
+    total,
   };
 }
 
