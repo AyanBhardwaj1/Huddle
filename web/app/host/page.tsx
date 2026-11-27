@@ -118,11 +118,12 @@ export default function HostPage() {
           <Icon name="wifiOff" size={16} /> Reconnecting…
         </p>
       )}
-      {pollError && !s && (
+      {pollError && !s && !/kiosk key/i.test(pollError.message) && (
         <p className="hs-banner" role="alert">
-          <Icon name="warn" size={16} /> {pollError.message.includes("key") ? "This box needs its kiosk key: add ?key=… to the address." : `Can’t reach Huddle: ${pollError.message}`}
+          <Icon name="warn" size={16} /> Can’t reach Huddle: {pollError.message}
         </p>
       )}
+      {((pollError && /kiosk key/i.test(pollError.message)) || (toast && /kiosk key/i.test(toast))) && <KeyPrompt />}
 
       <div className={cx("hs-grid", showTv && "with-tv")}>
         <main id="host-main" className="hs-main" aria-busy={!s}>
@@ -158,6 +159,33 @@ export default function HostPage() {
         )}
       </p>
     </div>
+  );
+}
+
+/**
+ * This deployment protects its boxes with KIOSK_KEY: ask for it once and keep it in the address (?key=...),
+ * the same way the box preview (/kiosk) takes it.
+ */
+function KeyPrompt() {
+  const [v, setV] = useState("");
+  return (
+    <form
+      className="hs-banner hs-key"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const u = new URL(window.location.href);
+        u.searchParams.set("key", v.trim());
+        window.location.replace(u.toString());
+      }}
+    >
+      <label htmlFor="hs-key">This box needs its kiosk key (from the person who set it up).</label>
+      <span className="hs-key-row">
+        <input id="hs-key" name="kiosk-key" className="hd-field" value={v} onChange={(e) => setV(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Kiosk key…" />
+        <button type="submit" className="hd-btn hd-btn-prime" disabled={!v.trim()}>
+          Use key
+        </button>
+      </span>
+    </form>
   );
 }
 
