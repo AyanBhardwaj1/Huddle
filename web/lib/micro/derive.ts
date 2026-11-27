@@ -371,3 +371,8 @@ export function ladderBody(g: { home: { short: string }; away: { short: string }
     rationale: `From the live odds: both legs ${pc(l.joint)}, against ${pc(l.independent)} if they were independent. ${model}`,
   };
 }
+
+/** "Broncos 0, Steelers 7 (5:55 - 1st)" in play, else "Broncos at Steelers": the context line of a live question. */
+export function whereLine(g: { home: { short: string }; away: { short: string }; score?: { home: number; away: number; display: string } | null }): string {
+  return g.score ? `${g.away.short} ${g.score.away}, ${g.home.short} ${g.score.home} (${g.score.display})` : `${g.away.short} at ${g.home.short}`;
+}

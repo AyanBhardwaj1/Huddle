@@ -10,7 +10,7 @@ import { api, usePoll, useQueryParam, type KioskScreen } from "@/components/clie
 import { Qr } from "@/components/Qr";
 import { Icon, Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
-import { ladderBody, questionFor, type DerivedLadder } from "@/lib/micro/derive";
+import { ladderBody, questionFor, whereLine, type DerivedLadder } from "@/lib/micro/derive";
 
 const BOX_KEY = "huddle:host-box";
 
@@ -490,7 +490,7 @@ function LiveMoments({ code }: { code: string }) {
     if (!g?.derived) return;
     setBusy(label);
     try {
-      await api(`/api/lobby/${code}/custom`, { body: { text: questionFor(g, label), prior: p, rationale: `${how}. ${g.derived.model}`, lockSecs: 30, label: "Live", ref: { event: g.id, micro: id, league: g.league } } });
+      await api(`/api/lobby/${code}/custom`, { body: { text: questionFor(g, label), prior: p, rationale: `${whereLine(g)}: ${how}. ${g.derived.model}`, lockSecs: 30, label: "Live", ref: { event: g.id, micro: id, league: g.league } } });
       setNote({ text: `Open on every phone at ${Math.round(p * 100)}%.`, ok: true });
     } catch (e) {
       setNote({ text: (e as Error).message, ok: false });

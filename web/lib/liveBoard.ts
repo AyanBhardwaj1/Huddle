@@ -3,7 +3,7 @@
 // micromarkets the scoring models derive from them (lib/micro/derive.ts).
 import { DISCOVERY_LEAGUES, discoverMarkets, type DiscoveredGame } from "./gemini";
 import { findGame, scoreboard, ESPN_PATH, type LiveState } from "./espn";
-import { deriveInPlay, deriveMicros, ladderBody, questionFor, type Derived } from "./micro/derive";
+import { deriveInPlay, deriveMicros, ladderBody, questionFor, whereLine, type Derived } from "./micro/derive";
 import { kvGet, kvSet } from "./store";
 export { questionFor };
 
@@ -70,7 +70,7 @@ export function pickFrom(games: LiveGame[]): { text: string; prior: number; rati
   if (!g?.derived) return null;
   const m = [...g.derived.micros].filter((x) => x.p > 0.08 && x.p < 0.92).sort((a, b) => Math.abs(a.p - 0.5) - Math.abs(b.p - 0.5))[0];
   if (!m) return null;
-  const where = g.score ? `${g.away.short} ${g.score.away}, ${g.home.short} ${g.score.home} (${g.score.display})` : `${g.away.short} at ${g.home.short}`;
+  const where = whereLine(g);
   return { text: questionFor(g, m.label), prior: m.p, rationale: `${where}: ${m.how}. ${g.derived.model}`, game: g.title, ref: { event: g.id, micro: m.id, league: g.league } };
 }
 
