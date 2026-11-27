@@ -77,7 +77,7 @@ This README is the main reference for anyone working on the repo. The original s
 
 | Piece | State |
 |---|---|
-| Website (lobby, games, four play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (205 tests) and `npm run build` pass. |
+| Website (lobby, games, four play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (206 tests) and `npm run build` pass. |
 | Kiosk firmware (ESP32-S3 touchscreen) | **Flashed and running on the real box.** Everything added since is delivered through the screen JSON, so it works on the flashed firmware without a reflash. The new logo on the boot and connecting screens shows after the next flash. |
 | Speaker ESP32 + I2S amp | **Running on the box**: plays the room sounds and the ElevenLabs announcer from `/api/kiosk/audio`. |
 | NFC | A passive NFC sticker holding `https://<site>/k/1`: tap to join, and after the final whistle tap to collect. |

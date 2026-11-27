@@ -7,7 +7,7 @@ import { api, usePoll } from "@/components/client";
 import { Icon, Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
 import type { Derived } from "@/lib/micro/derive";
-import { ladderBody, questionFor, whereLine } from "@/lib/micro/derive";
+import { ladderBody, periodTag, questionFor, whereLine } from "@/lib/micro/derive";
 import { Slip, SLIP_MAX, type SlipLeg } from "./Slip";
 
 interface Team { code: string; name: string; short: string; prob: number | null }
@@ -455,11 +455,3 @@ function MiniLine({ points, label }: { points: number[]; label: string }) {
   );
 }
 
-/** "Q1", "P2", "H1", "OT", "SO": the period's short tag for the by-period line. */
-function periodTag(league: string, i: number, n: number, display = ""): string {
-  const L = league.toUpperCase();
-  const reg = L === "NHL" ? 3 : /^(EPL|UCL|MLS|NCAAM)$/.test(L) ? 2 : 4;
-  // A regular-season shootout is the last entry and ESPN says so ("Final/SO"); playoff overtimes are 2OT, 3OT...
-  if (i >= reg) return L === "NHL" && i === n - 1 && i >= reg + 1 && /SO/.test(display) ? "SO" : i === reg ? "OT" : `${i - reg + 1}OT`;
-  return `${L === "NHL" ? "P" : reg === 2 ? "H" : "Q"}${i + 1}`;
-}

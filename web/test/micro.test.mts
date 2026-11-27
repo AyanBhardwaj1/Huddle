@@ -807,3 +807,11 @@ test("soccer in play: a leader's own scoring rate is not left free by the prices
   const early = D.deriveInPlay("EPL", { home: 0.45, away: 0.3, draw: 0.27 }, { home: "A", away: "B" }, { homeScore: 0, awayScore: 0, period: 1, clockSecs: 0, minute: 20 } as never)!;
   assert.ok(early.micros.find((m) => m.id === "more")!.p > 0.8);
 });
+
+test("period tags for the by-period score line", () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map((i) => D.periodTag("NFL", i, 5, "Final/OT")), ["Q1", "Q2", "Q3", "Q4", "OT"]);
+  assert.deepEqual([0, 1, 2].map((i) => D.periodTag("NCAAM", i, 3, "Final/OT")), ["H1", "H2", "OT"]);
+  assert.deepEqual([3, 4].map((i) => D.periodTag("NHL", i, 5, "Final/SO")), ["OT", "SO"], "regular-season shootout");
+  assert.deepEqual([3, 4].map((i) => D.periodTag("NHL", i, 5, "Final/2OT")), ["OT", "2OT"], "playoff double overtime");
+  assert.equal(D.periodTag("EPL", 1, 2, "FT"), "H2");
+});
