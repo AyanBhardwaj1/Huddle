@@ -1,0 +1,30 @@
+/* Solo (/solo): one phone against the market maker. Tokens: app/globals.css (--k-*). */
+.so { min-height: 100dvh; padding: 0 16px calc(env(safe-area-inset-bottom) + 32px); background: var(--k-canvas); color: var(--k-ink); }
+.so-top { display: flex; align-items: center; gap: 12px; max-width: 44rem; margin: 0 auto; padding: 14px 0; }
+.so-brand { display: inline-flex; color: inherit; text-decoration: none; border-radius: var(--k-r-chip); }
+.so-role { font-weight: 600; color: var(--k-ink-2); }
+.so-main { max-width: 44rem; margin: 0 auto; padding-top: 16px; }
+.so-h { margin: 0; font-size: clamp(2rem, 7vw, 3rem); line-height: 1.04; text-wrap: balance; }
+.so-lead { margin: 12px 0 0; color: var(--k-ink-2); line-height: 1.5; text-wrap: pretty; }
+.so-name { display: grid; gap: 6px; margin-top: 18px; max-width: 20rem; }
+.so-name .hd-field { min-height: 48px; }
+.so-status { min-height: 1.5em; margin: 12px 0 0; font-weight: 600; color: var(--k-green); }
+.so-err { display: inline-flex; align-items: center; gap: 6px; color: var(--k-hot-600); }
+.so-games { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.so-game {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: start; gap: 6px; width: 100%; height: 100%;
+  min-height: 128px; padding: 14px 14px 14px 18px; border: 0; border-radius: var(--k-r-tile); background: var(--k-card); color: inherit; font: inherit;
+  text-align: left; cursor: pointer; overflow: hidden; box-shadow: inset 0 0 0 1px var(--k-rule); transition: box-shadow var(--t-quick) var(--ease-out); touch-action: manipulation;
+}
+.so-game::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--team); }
+.so-game:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--k-rule-strong); }
+.so-game:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
+.so-game:disabled { cursor: progress; }
+.so-game.busy { box-shadow: inset 0 0 0 2px var(--k-green); }
+.so-game-meta { display: flex; gap: 10px; font-size: 0.75rem; font-weight: 700; color: var(--k-ink-muted); }
+.so-game-title { font-family: var(--k-font-head); font-size: 1.25rem; font-weight: 700; line-height: 1.15; }
+.so-game-sub { font-size: 0.875rem; color: var(--k-ink-2); }
+.so-play { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--k-green); font-weight: 700; }
+.so-foot { margin: 24px 0 0; line-height: 1.5; }
+.so-foot a { color: var(--k-green); font-weight: 700; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .so-game { transition: none; } }

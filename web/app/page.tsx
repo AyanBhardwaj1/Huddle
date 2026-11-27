@@ -131,6 +131,13 @@ export default function Home() {
                 </span>
                 <Icon name="arrowRight" size={18} />
               </a>
+              <a className="hm-link" href="/solo">
+                <span>
+                  <b>Play solo on this phone</b>
+                  <span className="hm-link-d">No box, no friends: a real game replays in seven minutes and you trade against the market.</span>
+                </span>
+                <Icon name="arrowRight" size={18} />
+              </a>
               <a className="hm-link" href="/live">
                 <span>
                   <b>Live odds board</b>
