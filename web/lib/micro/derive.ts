@@ -445,3 +445,35 @@ export function totalsMicros(
   );
   return out;
 }
+
+/**
+ * Soccer and hockey: the total-goals ladder ("More than 2.5 goals") fitted as a Poisson count. With `scored` goals so
+ * far, the remaining goals R ~ Poisson(lambda) and P(total > x) = P(R >= floor(x) - scored + 1). Golden-section search
+ * on lambda for the least-squares fit; null with fewer than two informative contracts.
+ */
+export function fitGoals(points: { line: number; p: number }[], scored = 0): { lambda: number; n: number } | null {
+  const pts = points.filter((x) => x.p > 0.03 && x.p < 0.97);
+  if (pts.length < 2) return null;
+  const err = (lam: number) => pts.reduce((a, x) => a + (poissonAtLeast(Math.floor(x.line) - scored + 1, lam) - x.p) ** 2, 0);
+  let lo = 0.01;
+  let hi = 12;
+  const g = (Math.sqrt(5) - 1) / 2;
+  for (let i = 0; i < 80; i++) {
+    const a = hi - g * (hi - lo);
+    const b = lo + g * (hi - lo);
+    if (err(a) < err(b)) hi = b;
+    else lo = a;
+  }
+  return { lambda: (lo + hi) / 2, n: pts.length };
+}
+
+/** Goals moments from the fitted remaining-goals rate (the market's own total, not the moneyline's). */
+export function goalsMicros(lambda: number, scored: number): Micro[] {
+  // The line closest to a coin flip: k more goals with P(R >= k) nearest 50%.
+  let k = 1;
+  for (let j = 1; j <= 8; j++) if (Math.abs(poissonAtLeast(j, lambda) - 0.5) < Math.abs(poissonAtLeast(k, lambda) - 0.5)) k = j;
+  return [
+    { id: "more", label: "Another goal before the end", p: clamp01(1 - Math.exp(-lambda)), how: `The market's total-goals ladder: ${lambda.toFixed(2)} more goals expected` },
+    { id: "tot_goals", label: `${scored + k}+ total goals`, p: clamp01(poissonAtLeast(k, lambda)), how: `P(at least ${k} more), Poisson(${lambda.toFixed(2)}) fitted to the market` },
+  ];
+}

@@ -3,12 +3,14 @@
 // micromarkets the scoring models derive from them (lib/micro/derive.ts).
 import { DISCOVERY_LEAGUES, discoverMarkets, fetchMoneyline, fetchTotals, type DiscoveredGame } from "./gemini";
 import { findGame, scoreboard, ESPN_PATH, type LiveState } from "./espn";
-import { deriveInPlay, deriveMicros, fitTotal, ladderBody, questionFor, totalsMicros, whereLine, type Derived } from "./micro/derive";
+import { deriveInPlay, deriveMicros, fitGoals, fitTotal, goalsMicros, ladderBody, questionFor, totalsMicros, whereLine, type Derived } from "./micro/derive";
 import { kvGet, kvSet } from "./store";
 export { questionFor };
 
 /** Leagues whose totals are points (football, basketball): their total ladder prices the points moments. */
 const POINTS_SPORT = new Set(["NFL", "NCAAF", "NBA", "NCAAM"]);
+/** Leagues whose totals are goals (soccer, hockey): their ladder is fitted as a Poisson count. */
+const GOALS_SPORT = new Set(["EPL", "MLS", "UCL", "NHL"]);
 
 /** How many games in progress get a fresh moneyline per board (busiest first). */
 const FRESH_IN_PLAY = 12;
@@ -54,7 +56,7 @@ export async function liveBoard(opts: { leagues?: string[]; limit?: number } = {
   const [mlList, totList] = await Promise.all([
     Promise.all(inPlay.map(async (g) => [g.base, await fetchMoneyline(g.base, { timeoutMs: 4000 }).catch(() => null)] as const)),
     // Football and basketball: the live total-points ladder prices the points moments.
-    Promise.all(inPlay.filter((g) => POINTS_SPORT.has(g.league)).map(async (g) => [g.base, await fetchTotals(g.base, { timeoutMs: 4000 }).catch(() => null)] as const)),
+    Promise.all(inPlay.filter((g) => POINTS_SPORT.has(g.league) || GOALS_SPORT.has(g.league)).map(async (g) => [g.base, await fetchTotals(g.base, { timeoutMs: 4000 }).catch(() => null)] as const)),
   ]);
   const fresh = new Map(mlList.filter((x): x is readonly [string, Record<string, number>] => !!x[1]));
   const totals = new Map(totList.filter((x): x is readonly [string, { line: number; p: number }[]] => !!x[1]));
@@ -77,10 +79,25 @@ function toLiveGame(g: DiscoveredGame, board: LiveState[], ladder: { line: numbe
   const names = { home: shortName(g.home!.name), away: shortName(g.away!.name) };
   const st = findGame(board, g.home!, g.away!);
   const q = { home: g.home!.prob, away: g.away!.prob, draw: g.draw };
-  const derived = st?.state === "post" ? null : st?.state === "in" ? deriveInPlay(g.league, q, names, st) : deriveMicros(g.league, q, names);
-  // The market's total-points ladder: points moments for the rest of the game.
-  const fit = ladder ? fitTotal(ladder) : null;
-  if (derived && fit) derived.micros.push(...totalsMicros(g.league, fit, st?.state === "in" ? st : null));
+  let derived = st?.state === "post" ? null : st?.state === "in" ? deriveInPlay(g.league, q, names, st) : deriveMicros(g.league, q, names);
+  // Hockey overtime and shootouts are sudden death: the regulation goal model says nothing useful there.
+  const hockeyOT = g.league === "NHL" && st?.state === "in" && st.period > 3;
+  if (derived && hockeyOT) derived = { ...derived, micros: [], ladder: null, model: "Overtime: sudden death. No moments priced until it is decided." };
+  // The market's total ladder: points moments (football, basketball) or goals moments (soccer, hockey).
+  if (derived && ladder && !hockeyOT) {
+    if (POINTS_SPORT.has(g.league)) {
+      const fit = fitTotal(ladder);
+      if (fit) derived.micros.push(...totalsMicros(g.league, fit, st?.state === "in" ? st : null));
+    } else {
+      const scored = st?.state === "in" ? st.homeScore + st.awayScore : 0;
+      const fit = fitGoals(ladder, scored);
+      if (fit) {
+        const goals = goalsMicros(fit.lambda, scored);
+        // The market's own total beats the moneyline's estimate of "another goal": replace it.
+        derived.micros = [...derived.micros.filter((m) => !goals.some((x) => x.id === m.id)), ...goals];
+      }
+    }
+  }
   return {
     id: g.base, league: g.league, title: g.title, startTime: g.startTime, live: st ? st.state === "in" : false, url: g.url ?? null, volume: g.volume,
     home: { ...g.home!, short: names.home }, away: { ...g.away!, short: names.away }, draw: g.draw,

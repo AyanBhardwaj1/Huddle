@@ -670,3 +670,16 @@ test("fetchTotals reads the total-points ladder from the event page", async () =
   assert.deepEqual(t.map((x) => x.line), [37.5, 40.5]);
   assert.ok(t[0]!.p > 0.59 && t[0]!.p < 0.63);
 });
+
+test("goals: fit the market's total-goals ladder as a Poisson count, in play too", () => {
+  // A ladder from 2.7 remaining goals with 1 already scored.
+  const lam = 2.7;
+  const scored = 1;
+  const ladder = [1.5, 2.5, 3.5, 4.5].map((line) => ({ line, p: H.pAtLeastIn(H.ratePrior(lam, 1e7), Math.floor(line) - scored + 1, 1) }));
+  const fit = D.fitGoals(ladder, scored)!;
+  close(fit.lambda, lam, 0.02);
+  const ms = D.goalsMicros(fit.lambda, scored);
+  close(ms[0]!.p, 1 - Math.exp(-lam), 0.01);
+  assert.match(ms[1]!.label, /^\d\+ total goals$/);
+  assert.equal(D.fitGoals([{ line: 2.5, p: 0.5 }]), null);
+});
