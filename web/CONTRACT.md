@@ -174,6 +174,13 @@ the Gemini-implied price is re-derived every 15 s and shown as `market.gemini` (
 box's odds page lists the games in progress (`source: "gemini"`); the call is greyed out when nothing is pickable.
 publicView `game.livePick` tells the TV to show "On right now".
 
+**Live score.** A question on a real game in progress (a one-game live ladder, a live-board question with `ref`)
+follows that game's score from the live board every 15 s while open or locked: publicView `market.score`
+(`"Broncos 5, Steelers 14 (2:00 - 2nd)"` or null), shown under the question on phones and in the TV's meta line.
+The box gets it in its usual `score` object (scorebug: `homeShort`/`awayShort` are the team codes, away team first
+for US leagues, `clock` "2:00", `period` "2nd", `status` live/final/pre). Game cards gain `livePick` and `about`
+(the game's one-liner, also for cards that say "Coming soon"); the firmware ignores both.
+
 | Route | Body | Returns |
 |---|---|---|
 | `POST /api/lobby/:code/ladder` (x-player-token) | `{target, cents}`; target `leg:<i>:yes\|no`, `parlay`, `if:<i>` | `{shares, price, priceAfter, label}`. `if:<i>` is refunded unless leg i-1 hits |
