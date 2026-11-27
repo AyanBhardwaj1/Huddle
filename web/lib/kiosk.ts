@@ -348,7 +348,7 @@ function gameCard(g: Game): KioskCard {
  */
 function scoreOf(l: Lobby): KioskScore | undefined {
   const run = l.replay;
-  if (!run) return undefined;
+  if (!run) return liveScoreOf(l);
   const st = run.state;
   const game = getGame(l.gameId);
   const left = { name: k(st.home.name), short: k(st.home.short), color: hex(st.home.color), score: st.score.home };
@@ -360,6 +360,27 @@ function scoreOf(l: Lobby): KioskScore | undefined {
     homeColor: a.color, awayColor: b.color,
     homeScore: a.score, awayScore: b.score, clock: k(st.clock.display),
     period: periodLabel(st.sport, st.clock.period), status: String(st.status ?? ""),
+    swapped,
+  };
+}
+
+/**
+ * Live sports night: the real game the current question is on (live board, lib/lobby.ts scoreRef), in the same
+ * scorebug fields. ESPN's "2:00 - 2nd" splits into clock "2:00" and period "2nd"; "Halftime" or "47'" is the clock.
+ */
+function liveScoreOf(l: Lobby): KioskScore | undefined {
+  const bug = l.market?.scoreRef?.bug;
+  if (!bug) return undefined;
+  const sport = /^(EPL|UCL|MLS)$/.test(bug.league) ? "soccer" : undefined;
+  const swapped = awayFirst(sport, bug.league);
+  const side = (t: { code: string; score: number }) => ({ name: k(t.code), short: k(t.code).slice(0, 5), score: t.score });
+  const [a, b] = swapped ? [side(bug.away), side(bug.home)] : [side(bug.home), side(bug.away)];
+  const m = /^(.+?) - (.+)$/.exec(bug.display.trim());
+  return {
+    home: a.name, away: b.name, homeShort: a.short, awayShort: b.short,
+    homeScore: a.score, awayScore: b.score,
+    clock: k(m ? m[1]! : bug.display).slice(0, 11), period: k(m ? m[2]! : "").slice(0, 11),
+    status: bug.state === "in" ? "live" : bug.state === "post" ? "final" : "pre",
     swapped,
   };
 }

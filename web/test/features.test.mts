@@ -794,3 +794,25 @@ test("live ladder on one game shows its score and keeps it fresh from the live b
   v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
   assert.equal(v.market!.score, "Broncos 5, Steelers 21 (1:02 - 2nd)");
 });
+
+test("live sports night on the box: the scorebug shows the real game the ladder is on", async () => {
+  const { kvSet } = await import("../lib/store.ts");
+  const g = {
+    id: "NFL-BUG-DEN-PIT", league: "NFL", title: "Denver vs Pittsburgh", startTime: null, live: true, url: null, volume: 1000,
+    home: { code: "PIT", name: "Pittsburgh Steelers", prob: 0.63, short: "Steelers" }, away: { code: "DEN", name: "Denver Broncos", prob: 0.37, short: "Broncos" }, draw: null,
+    score: { home: 14, away: 5, display: "2:00 - 2nd", state: "in" },
+    derived: { sport: "football", fair: { home: 0.63, away: 0.37, draw: 0, overround: 0 }, model: "m", micros: [], ladder: null },
+  };
+  await kvSet("live:board:last", JSON.stringify({ at: Date.now(), board: { asOf: new Date().toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [g] } }), { px: 60_000 });
+  const { code, kiosk } = await setup("live-night");
+  await lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, {
+    game: "Broncos at Steelers", event: g.id, where: "Broncos 5, Steelers 14 (2:00 - 2nd)", joint: 0.3,
+    legs: [{ text: "Steelers win the rest of the 2nd quarter", tag: "Win the Q", prior: 0.37 }, { text: "Steelers win", tag: "Win", prior: 0.63 }],
+  }, now));
+  const s = await kioskScreen(kiosk, "http://x");
+  assert.deepEqual(
+    { l: s.score?.homeShort, ls: s.score?.homeScore, r: s.score?.awayShort, rs: s.score?.awayScore, c: s.score?.clock, p: s.score?.period, st: s.score?.status },
+    { l: "DEN", ls: 5, r: "PIT", rs: 14, c: "2:00", p: "2nd", st: "live" },
+    "away team drawn first, as on the TV",
+  );
+});

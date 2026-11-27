@@ -995,7 +995,7 @@ const LIVE_REF_MS = 15_000;
  * An open live-board question: re-derive its moment from the live board (the Gemini price and the score may have
  * moved) and put that beside the room's price, like a Gemini quote. Never throws; null = nothing to change.
  */
-type LiveRefUpdate = { prob: number; asOf?: string; live?: boolean; line?: string };
+type LiveRefUpdate = { prob: number; asOf?: string; live?: boolean; line?: string; bug?: NonNullable<Market["scoreRef"]>["bug"] };
 
 async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | null> {
   const m = l.market;
@@ -1004,7 +1004,7 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | nul
   if (!m || (!ref && !sref)) return null;
   // The price follows the board while trading is open; the score also while the play runs (locked).
   const wantPrice = !!ref && l.phase === "open" && now - ref.at >= LIVE_REF_MS;
-  const wantScore = !!sref && (l.phase === "open" || l.phase === "locked") && (!sref.line || now - sref.at >= LIVE_REF_MS);
+  const wantScore = !!sref && (l.phase === "open" || l.phase === "locked") && (!sref.line || !sref.bug || now - sref.at >= LIVE_REF_MS);
   if (!wantPrice && !wantScore) return null;
   try {
     // Phones poll every second: never hold a read for long. The kept board if it is under 20 s old, else a new
@@ -1015,8 +1015,11 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | nul
     const g = b.games.find((x) => x.id === (ref?.event ?? sref!.event));
     const micro = ref && g?.derived?.micros.find((x) => x.id === ref.micro);
     const line = g?.score ? whereLine(g).slice(0, 60) : undefined;
+    const bug = g?.score
+      ? { league: g.league, home: { code: g.home.code, score: g.score.home }, away: { code: g.away.code, score: g.score.away }, display: g.score.display, state: g.score.state }
+      : undefined;
     // The board's own time and liveness, not "now": a kept board can be minutes old, Gemini's list a snapshot.
-    return { ...(micro ? { prob: micro.p, asOf: b.asOf, live: b.live } : { prob: NaN }), line };
+    return { ...(micro ? { prob: micro.p, asOf: b.asOf, live: b.live } : { prob: NaN }), line, bug };
   } catch {
     return null;
   }
@@ -1027,6 +1030,7 @@ function applyLiveRef(l: Lobby, upd: LiveRefUpdate, now: number): void {
   if (m?.scoreRef) {
     m.scoreRef.at = now;
     if (upd.line) m.scoreRef.line = kioskSafe(upd.line);
+    if (upd.bug) m.scoreRef.bug = upd.bug;
   }
   if (!m?.liveRef || l.phase !== "open") return;
   m.liveRef.at = now;

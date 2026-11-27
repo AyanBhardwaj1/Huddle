@@ -171,7 +171,11 @@ export interface Market {
   /** A live-board micromarket (/live, Live pick): the Gemini game and the derived moment it follows while open. */
   liveRef?: { event: string; micro: string; league: string; at: number };
   /** A question on a real game in progress: its score line ("Broncos 5, Steelers 14 (3:48 - 2nd)"), refreshed from the live board. */
-  scoreRef?: { event: string; line: string; at: number };
+  scoreRef?: {
+    event: string; line: string; at: number;
+    /** The same score, structured for the box's scorebug (lib/kiosk.ts scoreOf). */
+    bug?: { league: string; home: { code: string; score: number }; away: { code: string; score: number }; display: string; state: string };
+  };
   /** Ladder moment: linked legs on one combinatorial market maker (lib/ladderLobby.ts). The main card shows the active leg. */
   ladder?: LadderState;
   /** Where the question came from. */
