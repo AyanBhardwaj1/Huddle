@@ -12,6 +12,8 @@ import * as combo from "@/lib/micro/combo";
 import { and, lit, not, type Mask } from "@/lib/micro/space";
 import { meanRate, observe, pAnyIn, poissonAnyIn, rateInterval, ratePrior } from "@/lib/micro/hazard";
 import { kellyFixed, kellyLmsr } from "@/lib/micro/kelly";
+import * as LS from "@/lib/micro/lslmsr";
+import { deriveInPlay } from "@/lib/micro/derive";
 
 const pct = (p: number, dp = 0) => `${(p * 100).toFixed(dp)}%`;
 const usd = (d: number) => `${d < 0 ? "−" : ""}$${Math.abs(d).toFixed(2)}`;
@@ -39,6 +41,8 @@ export default function MathPage() {
         <LadderLab />
         <RateLab />
         <KellyLab />
+        <DepthLab />
+        <InPlayLab />
         <footer className="mx-foot ph-hint">
           Every formula is derived in <code>docs/micromarkets.md</code> and checked by the test suite, including thousands of random trades against the house’s loss bound.
         </footer>
@@ -279,6 +283,139 @@ function KellyLab() {
             <Stat label="Growth per bet" value={`${(full.growth * 100).toFixed(2)}%`} sub="expected log, full Kelly" />
           </div>
           <p className="mx-formula">maximise p·ln(W − m + x(m)) + (1 − p)·ln(W − m), x(m) = shares the market maker gives for m dollars</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- 4. depth that grows with the money
+
+function DepthLab() {
+  const [vig, setVig] = useState(0.04);
+  const [seedB, setSeedB] = useState(10);
+  const alpha = LS.alphaForVig(vig, 2);
+  return <DepthMarket key={`${vig}-${seedB}`} alpha={alpha} seedB={seedB} controls={{ vig, setVig, seedB, setSeedB }} />;
+}
+
+function DepthMarket({ alpha, seedB, controls }: { alpha: number; seedB: number; controls: { vig: number; setVig: (v: number) => void; seedB: number; setSeedB: (v: number) => void } }) {
+  const [m, setM] = useState(() => LS.createLs([0.5, 0.5], alpha, seedB / alpha));
+  const [lm, setLm] = useState<[number, number]>([0, 0]);
+  const [volume, setVolume] = useState(0);
+  const buy = (mm: LS.LsMarket, q: [number, number], i: 0 | 1, d: number): [LS.LsMarket, [number, number]] => {
+    const x = lmsrShares(i, d, q[0], q[1], seedB);
+    return [LS.spend(mm, i, d).market, i === 0 ? [q[0] + x, q[1]] : [q[0], q[1] + x]];
+  };
+  const act = (i: 0 | 1 | "both") => {
+    let mm = m;
+    let q = lm;
+    if (i === "both") {
+      for (let n = 0; n < 10; n++) {
+        [mm, q] = buy(mm, q, 0, 5);
+        [mm, q] = buy(mm, q, 1, 5);
+      }
+      setVolume((v) => v + 100);
+    } else {
+      [mm, q] = buy(mm, q, i, 5);
+      setVolume((v) => v + 5);
+    }
+    setM(mm);
+    setLm(q);
+  };
+  // What a $5 Yes bet would move each market by, right now (not placed).
+  const pNow = LS.probabilities(m)[0]!;
+  const lsMove = LS.probabilities(LS.spend(m, 0, 5).market)[0]! - pNow;
+  const fixedNow = priceYesL(lm[0], lm[1], seedB);
+  const x = lmsrShares(0, 5, lm[0], lm[1], seedB);
+  const fixedMove = priceYesL(lm[0] + x, lm[1], seedB) - fixedNow;
+  const pr = LS.prices(m);
+  const k = controls;
+  return (
+    <section className="mx-lab hd-card" aria-labelledby="lab4-h">
+      <p className="mx-kicker">Lab 4 · Depth that grows with the money</p>
+      <h2 id="lab4-h" className="mx-h2">Why live questions use a liquidity-sensitive market maker</h2>
+      <p className="mx-p">
+        A fixed depth is a guess about how much a moment will draw. The liquidity-sensitive version sets the depth to α times the shares outstanding: in a quiet room $5 moves the price a lot, in a busy room it barely does. The cost is a small spread, since the two prices add up to a little over 100%.
+      </p>
+      <div className="mx-grid">
+        <div className="mx-controls">
+          <Slider id="vig" label="Spread (prices sum to at most 1 + this)" value={k.vig} min={0.01} max={0.1} step={0.01} onChange={k.setVig} fmt={(v) => pct(v)} />
+          <Slider id="seedB" label="Opening depth" value={k.seedB} min={3} max={30} step={1} onChange={k.setSeedB} fmt={(v) => `${v}`} />
+          <p className="mx-note">Changing these resets the market. α = {alpha.toFixed(4)}.</p>
+        </div>
+        <div className="mx-board">
+          <div className="mx-stats">
+            <Stat label="Yes now" value={pct(pNow, 1)} sub={`after $${volume} of bets`} />
+            <Stat label="$5 on Yes moves it" value={`${(lsMove * 100).toFixed(1)} pts`} gold sub={`depth ${LS.bOf(m).toFixed(1)}, was ${seedB}`} />
+            <Stat label="Same $5, fixed depth" value={`${(fixedMove * 100).toFixed(1)} pts`} sub={`depth stays ${seedB}`} />
+            <Stat label="Prices sum to" value={pct(pr[0]! + pr[1]!, 2)} sub="the spread, widest at 50/50" />
+          </div>
+          <p className="mx-formula">b(q) = α·Σq · p_i = π_i + α·H(π) · worst case for the house: C(q0) − min q0 = ${LS.lossBound(m).toFixed(2)}</p>
+          <div className="mx-bets" role="group" aria-label="Place bets">
+            <button type="button" className="mx-bet hd-press" onClick={() => act(0)}>
+              $5 on Yes
+            </button>
+            <button type="button" className="mx-bet hd-press" onClick={() => act(1)}>
+              $5 on No
+            </button>
+            <button type="button" className="mx-bet gold hd-press" onClick={() => act("both")}>
+              Busy room: $50 each way
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function lmsrShares(i: 0 | 1, dollars: number, qy: number, qn: number, b: number): number {
+  const [mine, other] = i === 0 ? [qy, qn] : [qn, qy];
+  const em = Math.exp(dollars / b);
+  return b * Math.log(em + Math.exp((other - mine) / b) * (em - 1));
+}
+
+function priceYesL(qy: number, qn: number, b: number): number {
+  return 1 / (1 + Math.exp((qn - qy) / b));
+}
+
+// ---------------------------------------------------------------- 5. pricing the rest of a game in play
+
+function InPlayLab() {
+  const [p, setP] = useState(0.7);
+  const [lead, setLead] = useState(6);
+  const [left, setLeft] = useState(0.4);
+  const d = deriveInPlay("NBA", { home: p, away: 1 - p }, { home: "Home", away: "Away" }, {
+    period: left > 0.75 ? 1 : left > 0.5 ? 2 : left > 0.25 ? 3 : 4,
+    clockSecs: Math.round(((left * 4) % 1 || 1) * 720),
+    homeScore: 50 + lead,
+    awayScore: 50,
+  });
+  return (
+    <section className="mx-lab hd-card" aria-labelledby="lab5-h">
+      <p className="mx-kicker">Lab 5 · Pricing the rest of a game, live</p>
+      <h2 id="lab5-h" className="mx-h2">One live price, a dozen moments</h2>
+      <p className="mx-p">
+        The live board reads Gemini’s win price and ESPN’s score and clock. It treats the rest of the margin as a random walk, picks the drift so the walk agrees with the market’s own price, then reads every moment off it. “Takes the lead at some point” is a first-passage probability, not just a final one.
+      </p>
+      <div className="mx-grid">
+        <div className="mx-controls">
+          <Slider id="lp" label="Live price: home wins" value={p} min={0.05} max={0.95} step={0.01} onChange={setP} fmt={(v) => pct(v)} />
+          <Slider id="ll" label="Home lead (points)" value={lead} min={-20} max={20} step={1} onChange={setLead} fmt={(v) => (v > 0 ? `+${v}` : `${v}`)} />
+          <Slider id="lt" label="Game left" value={left} min={0.02} max={1} step={0.01} onChange={setLeft} fmt={(v) => pct(v)} />
+        </div>
+        <div className="mx-board">
+          <div className="mx-stats">
+            {(d?.micros ?? []).map((m) => (
+              <Stat key={m.id} label={m.label} value={pct(m.p)} sub={m.how} />
+            ))}
+          </div>
+          <p className="mx-formula">{d?.model}</p>
+          {d?.ladder && (
+            <p className="mx-bound">
+              Ladder: {d.ladder.legs[0]}, then {d.ladder.legs[1].toLowerCase()}. Both <b className="hd-num">{pct(d.ladder.joint)}</b>, against{" "}
+              <b className="hd-num">{pct(d.ladder.independent)}</b> if they were independent.
+            </p>
+          )}
         </div>
       </div>
     </section>
