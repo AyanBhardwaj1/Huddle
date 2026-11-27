@@ -898,3 +898,26 @@ test("Gemini unreachable: an empty fresh board never replaces the kept one with 
   const b = await boardFast(20_000, 2_500); // stale: rebuilds, and the rebuild finds nothing (Gemini is down here)
   assert.equal(b?.games[0]?.id, "NFL-KEPT");
 });
+
+test("Gemini-odds mode: a live question trades at the live price as it moves", async () => {
+  const { kvSet } = await import("../lib/store.ts");
+  const keep = (p: number) => kvSet("live:board:last", JSON.stringify({
+    at: Date.now(),
+    board: { asOf: new Date().toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [{
+      id: "NFL-MIR", league: "NFL", title: "A vs B", startTime: null, live: true, url: null, volume: 1,
+      home: { code: "B", name: "B", prob: 0.5, short: "B" }, away: { code: "A", name: "A", prob: 0.5, short: "A" }, draw: null,
+      score: { home: 7, away: 3, display: "5:00 - 2nd", state: "in", period: 2 },
+      derived: { sport: "football", fair: { home: 0.5, away: 0.5, draw: 0, overround: 0 }, model: "m", micros: [{ id: "close", label: "Close", p, how: "" }], ladder: null },
+    }] },
+  }), { px: 600_000 });
+  await keep(0.4);
+  const { code } = await setup("live-night");
+  await lobby.mutate(code, (x) => lobby.setMode(x, "mirror"));
+  await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "A one-score game?", prior: 0.4, lockSecs: 60, ref: { event: "NFL-MIR", micro: "close", league: "NFL" } }, now));
+  await keep(0.55);
+  advance(16_000);
+  const l = (await lobby.getLobby(code))!;
+  assert.equal(l.market!.gemini!.prob, 0.55);
+  assert.equal(lobby.publicView(l, null, "http://x").market!.yesCents, 55, "the trading price follows the live board");
+  assert.equal(lobby.publicView(l, null, "http://x").market!.score, "A 3, B 7 (5:00 - 2nd)");
+});
