@@ -349,5 +349,8 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
 
 /** "Cornhuskers at Hawkeyes: a one-score finish (8 or fewer)" (a party needs to know which game). */
 export function questionFor(g: { home: { short: string }; away: { short: string } }, label: string): string {
-  return `${g.away.short} at ${g.home.short}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+  // Lower-case a leading common word ("A goal...", "Goes to overtime"), never a team name.
+  const first = label.split(" ")[0] ?? "";
+  const common = ["A", "An", "Another", "Both", "Goes", "Decided", "Tied", "The"].includes(first);
+  return `${g.away.short} at ${g.home.short}: ${common ? first.toLowerCase() + label.slice(first.length) : label}`;
 }

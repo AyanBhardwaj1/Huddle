@@ -10,6 +10,7 @@ import { api, usePoll, useQueryParam, type KioskScreen } from "@/components/clie
 import { Qr } from "@/components/Qr";
 import { Icon, Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
+import { questionFor } from "@/lib/micro/derive";
 
 const BOX_KEY = "huddle:host-box";
 
@@ -125,7 +126,7 @@ export default function HostPage() {
 
       <div className={cx("hs-grid", showTv && "with-tv")}>
         <main id="host-main" className="hs-main" aria-busy={!s}>
-          {!s ? <HostSkeleton /> : <Console s={s} joinUrl={joinUrl} pending={pending} onTouch={touch} />}
+          {!s ? <HostSkeleton /> : <Console s={s} code={code} joinUrl={joinUrl} pending={pending} onTouch={touch} />}
           {!physical && s?.screen === "select" && (
             <p className="hs-foot ph-hint">
               No box on the table? This page is the box. Got one? Open <code translate="no">/host?box=1</code> to run it from your phone.
@@ -170,7 +171,7 @@ function HostSkeleton() {
   );
 }
 
-function Console({ s, joinUrl, pending, onTouch }: { s: KioskScreen; joinUrl: string | null; pending: string | null; onTouch: (id: string) => void }) {
+function Console({ s, code, joinUrl, pending, onTouch }: { s: KioskScreen; code: string | null; joinUrl: string | null; pending: string | null; onTouch: (id: string) => void }) {
   // Moment buttons can come as screen buttons (lobby, result) or as `calls`: show each once, in the Call it! card.
   const isCall = (id: string) => id.startsWith("moment:");
   const calls = [
@@ -213,7 +214,9 @@ function Console({ s, joinUrl, pending, onTouch }: { s: KioskScreen; joinUrl: st
         )}
       </section>
 
-      {(s.screen === "lobby" || s.screen === "result") && (
+      {(s.screen === "lobby" || s.screen === "result") && code && calls.some((c) => c.id === "moment:live_pick") && <LiveMoments code={code} />}
+
+      {(s.screen === "lobby" || s.screen === "result") && !calls.some((c) => c.id === "moment:live_pick") && (
         <a className="hs-card hd-card hd-rise hs-livelink" href="/live">
           <span>
             <b>Watching a live game?</b>
@@ -413,6 +416,83 @@ function ResultPanel({ s }: { s: KioskScreen }) {
         </ul>
       )}
     </div>
+  );
+}
+
+interface LiveGameRow {
+  id: string;
+  league: string;
+  live: boolean;
+  home: { short: string };
+  away: { short: string };
+  score: { home: number; away: number; display: string } | null;
+  derived: { model: string; micros: { id: string; label: string; p: number; how: string }[] } | null;
+}
+
+/**
+ * Live sports night: pick a real game on Gemini and open one of its moments in this party, without leaving the
+ * host screen. Games in progress first (ESPN), refreshed every 30 s.
+ */
+function LiveMoments({ code }: { code: string }) {
+  const { data } = usePoll(() => api<{ games: LiveGameRow[] }>("/api/live?limit=40"), 30_000);
+  const [pick, setPick] = useState<string>("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
+  const games = (data?.games ?? []).filter((g) => g.derived && g.derived.micros.length);
+  const g = games.find((x) => x.id === pick) ?? games[0];
+  const open = async (label: string, p: number, how: string) => {
+    if (!g?.derived) return;
+    setBusy(label);
+    try {
+      await api(`/api/lobby/${code}/custom`, { body: { text: questionFor(g, label), prior: p, rationale: `${how}. ${g.derived.model}`, lockSecs: 30, label: "Live" } });
+      setNote({ text: `Open on every phone at ${Math.round(p * 100)}%.`, ok: true });
+    } catch (e) {
+      setNote({ text: (e as Error).message, ok: false });
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="hs-card hd-card hd-rise hs-livem" aria-labelledby="hs-livem-h">
+      <h2 id="hs-livem-h" className="ph-h3">
+        <span className="hs-live-dot" aria-hidden="true" /> Live moments
+      </h2>
+      <p className="ph-hint">A real game on TV? Pick it, then open a moment priced from Gemini’s live odds{g?.score ? " and the score" : ""}.</p>
+      {!data ? (
+        <p className="ph-hint">Loading live games…</p>
+      ) : games.length === 0 ? (
+        <p className="ph-hint">No games on Gemini right now. Try the Call it! buttons.</p>
+      ) : (
+        <>
+          <label className="sr-only" htmlFor="hs-game-pick">Game</label>
+          <select id="hs-game-pick" className="hd-field hs-select" value={g?.id ?? ""} onChange={(e) => setPick(e.target.value)}>
+            {games.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.live ? "● " : ""}
+                {x.league}: {x.away.short} at {x.home.short}
+                {x.score ? ` (${x.score.away}-${x.score.home}, ${x.score.display})` : ""}
+              </option>
+            ))}
+          </select>
+          {g?.derived && (
+            <ul className="hs-livem-list">
+              {g.derived.micros.map((m) => (
+                <li key={m.id}>
+                  <span className="hs-livem-label">{m.label}</span>
+                  <b className="hd-num">{Math.round(m.p * 100)}%</b>
+                  <button type="button" className="hs-call hs-livem-open hd-press" disabled={!!busy} onClick={() => open(m.label, m.p, m.how)}>
+                    {busy === m.label ? "Opening…" : "Open"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="hs-livem-note" role="status" aria-live="polite" data-ok={note?.ok ? "1" : "0"}>
+            {note?.text}
+          </p>
+        </>
+      )}
+    </section>
   );
 }
 

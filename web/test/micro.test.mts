@@ -518,7 +518,7 @@ test("live pick: the most uncertain moment of the busiest game in progress", () 
     derived: { sport: "basketball", fair: { home: 0.6, away: 0.4, draw: 0, overround: 0 }, model: "m", micros: ps.map((p, i) => ({ id: `m${i}`, label: `Moment ${id}${i}`, p, how: "h" })), ladder: null },
   });
   const pick = pickFrom([mk("busy-pre", false, 9e5, [0.5]), mk("live", true, 100, [0.95, 0.31, 0.62, 0.05]), mk("live-small", true, 10, [0.5])])!;
-  assert.equal(pick.text, "Away at Home: moment live2", "in progress beats volume; 62% is closest to a coin flip");
+  assert.equal(pick.text, "Away at Home: Moment live2", "in progress beats volume; 62% is closest to a coin flip");
   assert.match(pick.rationale, /Away 48, Home 50 \(5:00 - 3rd\)/);
   assert.equal(pickFrom([]), null);
   assert.equal(shortName("St. John's Red Storm"), "Red Storm");
@@ -531,4 +531,10 @@ test("live pick on the box: offered first by games with livePick", async () => {
   assert.equal(lobby.momentsFor(l)[0]!.id, "moment:live_pick");
   const other = await lobby.createLobby("lp2", "football", "market");
   assert.ok(!lobby.momentsFor(other).some((m) => m.id === "moment:live_pick"));
+});
+
+test("live questions name the game and keep team names capitalised", () => {
+  const g = { home: { short: "Hawkeyes" }, away: { short: "Cornhuskers" } };
+  assert.equal(D.questionFor(g, "Goes to overtime"), "Cornhuskers at Hawkeyes: goes to overtime");
+  assert.equal(D.questionFor(g, "Hawkeyes outscore Cornhuskers the rest of the 4th quarter"), "Cornhuskers at Hawkeyes: Hawkeyes outscore Cornhuskers the rest of the 4th quarter");
 });
