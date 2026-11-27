@@ -11,10 +11,18 @@ Huddle's **Call it!** moments are micromarkets. Each one is a question that live
 | Bayesian hazard | `hazard.ts`, `live.ts` | Timed windows ("goal in 5 min?") priced from tonight's game, not only from the league average |
 | Forecast blending | `blend.ts` | Log pool and Hedge weights over the model, Gemini and the room, plus a calibration breakdown |
 | Kelly with impact | `kelly.ts` | Bet sizing that accounts for the market maker moving the price against you |
+| Live micromarkets | `derive.ts`, `../espn.ts` | Moments inside any live game (halftime lead, overtime, a comeback, the next goal), derived from Gemini's live price and, in play, ESPN's score and clock |
 
-Every module is pure, with no I/O, and its state is JSON, so it can sit in the lobby next to today's binary markets. `web/test/micro.test.mts` (28 tests) checks every identity below numerically, and fuzzes the loss bounds with thousands of random trades.
+Every module is pure, with no I/O, and its state is JSON, so it sits in the lobby next to the binary markets. `web/test/micro.test.mts` checks every identity below numerically, and fuzzes the loss bounds with thousands of random trades.
 
-**What is wired in today:** the *Next goal* (soccer) and *From deep* (NBA) moments, and the engine's start-of-quarter three question, are priced by the Bayesian hazard model (section 6). The other pieces are a tested engine with a stable API. The phones, TV and firmware still trade one binary question at a time, and the last section lists what wiring the rest would take.
+**What runs in the product:**
+
+| Where | What |
+|---|---|
+| *3rd down*, *Free throws*, *Corner* moments (market mode) | A **ladder**: linked legs on one combinatorial market maker. The phone shows the legs, the parlay, and "next leg if this one hits", plus what you collect in each scenario. The TV shows a ladder card, and the box lists the other legs and the parlay on its odds page. Section 11. |
+| *Next goal*, *From deep*, the engine's start-of-quarter three | Bayesian hazard prices that learn tonight's scoring rate. Section 6. |
+| `/live` and `GET /api/live` | Every Gemini sports market, de-vigged, with the micromarkets inside each game and a linked two-leg ladder. In-play games use ESPN's score and clock. "Open in my party" turns any of them into a question for your friends (`POST /api/lobby/CODE/custom`). Section 12. |
+| `/host` | Run a party from a phone or a laptop with no box, or drive the real box with `?box=1`. |
 
 ---
 
@@ -179,14 +187,46 @@ So you stop buying **while the price is still below your belief**: impact and ri
 
 A combo market needs mass on every state, because the model is never certain: a deflected corner can go in without a shot on target. We floor each state at 0.5% by **mixing with the independent joint**, $(1-\varepsilon)P+\varepsilon Q$, using the smallest $\varepsilon$ that works. Both distributions have the same marginals, so the legs keep their model prices exactly and only the correlation shrinks. A link at a Fréchet edge is first pulled 0.5% inside its bounds, so that IPF converges instead of approaching a zero state only in the limit.
 
-## 10. Wiring the rest
+## 10. Still on the bench
 
-The engine's state is JSON and every trade is a closed form (LS-LMSR aside), so it fits the lobby's serverless model. What wiring it in would take:
+These are tested in the engine but not yet used by the lobby:
 
-1. **Ladder moments.** A `Market` gains `combo?: ComboMarket` and `legs`. *3rd down* on the kiosk would open the ladder instead of a single question. Phones show one card per leg, plus "Parlay" and "If they convert…" buttons. Resolving a leg calls `resolveQuestion` and the next leg stays open.
-2. **Re-anchored windows.** On each read, `reanchor` a window market to `windowFairValue`, so "goal in 5" decays as the minutes pass, with the drift booked against the house bound.
-3. **LS-LMSR** for moments whose volume we cannot guess (`b` currently comes from `games.json`).
-4. **Scorecard.** Add the Hedge mixture as a fourth forecaster, plus the Murphy breakdown on the TV's end card.
-5. **Kelly hint** on the phone's trade sheet: "Model says 62%, half-Kelly: \$4".
+1. **Re-anchored windows.** On each read, `reanchor` a window market to `windowFairValue`, so "goal in 5" decays as the minutes pass, with the drift booked against the house bound.
+2. **LS-LMSR** for moments whose volume we cannot guess (`b` currently comes from `games.json`).
+3. **Scorecard.** Add the Hedge mixture as a fourth forecaster, plus the Murphy breakdown on the TV's end card.
+4. **Kelly hint** on the phone's trade sheet: "Model says 62%, half-Kelly: \$4".
 
 The kiosk firmware needs no change for any of these: it only draws the screen JSON the site sends.
+
+## 11. Ladders in the lobby (`lib/ladderLobby.ts`)
+
+A ladder moment is an ordinary `Market` with a `ladder` field holding the `ComboMarket`, each player's **payoff vector** over the $2^k$ joint states, what they paid, and their mark-to-market value.
+
+- **The main card is the active leg.** The lobby keeps the market's display shares at $(b\ln p, b\ln(1-p))$ with $p$ = the active leg's combo price. Every existing view (kiosk, TV chart, sparkline, `yesPrice`) keeps working unchanged, and a Yes/No buy on the main card is a combo buy of `leg:<active>:yes|no`.
+- **Bets:** `leg:i:yes|no`, `parlay` (all open legs YES) and `if:i` (leg $i$ YES, refunded unless leg $i-1$ is YES, section 3). They go through `POST /api/lobby/CODE/ladder`.
+- **Settling a leg** (`stepLadder` in `lobby.ts`). The host's result calls `resolveQuestion`, and the scorecard records the leg (room at lock vs the model's conditional). If legs remain, the next one becomes the main question at its conditional price, and trading **reopens** for the moment's window. That is the ladder "moving on". The model's price for the next leg is the prior joint restricted to what happened.
+- **Payout** happens once, at the last leg: each player gets $\lfloor 100\cdot h_{s^*}\rfloor$ cents, where $h$ is their payoff vector and $s^*$ the state that happened. A void refunds what everyone paid. The fuzz test and the lobby test check that every cent is accounted for: balances + house P&L = deposits.
+- **Boards** rank by worth, using each player's ladder holdings marked at the combo prices (`openValue` in `standings.ts`).
+
+## 12. Micromarkets from a live price (`lib/micro/derive.ts`)
+
+A moneyline is one number. Under a scoring model it pins down a whole distribution, and every micromarket is an event in that distribution.
+
+**De-vig.** Book quotes rarely sum to 1. Two-way: $\hat p_h = p_h/(p_h+p_a)$. A missing side is the complement. Three-way is proportional.
+
+**Basketball and football: the margin is a random walk.** Write the final home margin as $M \sim N(\mu, \sigma^2)$, with $\sigma$ per league (13.5 NBA and NFL, 11.5 NCAAM, 17 NCAAF), and increments independent over time. Then $\mu = \sigma\,\Phi^{-1}(\hat p_h)$, and:
+
+- lead at half: $\Phi\big(\tfrac{\mu/2}{\sigma/\sqrt2}\big)$; win the first quarter: $1-\Phi\big(\tfrac{0.5-\mu/4}{\sigma/2}\big)$;
+- decided by $\le c$: $\Phi\big(\tfrac{c+0.5-\mu}{\sigma}\big)-\Phi\big(\tfrac{-c-0.5-\mu}{\sigma}\big)$; overtime: the density of a tie, $\varphi(\mu/\sigma)/\sigma$ (widened 2.2× in football, where field goals make ties likelier);
+- the **ladder** "lead at half → win": $P(X_1>0,\;X_1+X_2>0)$ with $X_1, X_2 \sim N(\mu/2, \sigma^2/2)$ independent, by Simpson's rule over $X_1$. For an even game this is exactly $3/8$, not the $1/4$ of independence (tested).
+
+**In play** (ESPN gives lead $L$ and the clock, so a fraction $f$ of the game is left). The live price is the anchor. Solve $\Phi\big(\tfrac{L+\mu_r}{\sigma\sqrt f}\big)=\hat p_h$ for the remaining drift $\mu_r$, so every in-play number agrees with the market's own price of the game. Then:
+
+- outscore them the rest of the period (length $q$): $1-\Phi\big(\tfrac{0.5-\nu q}{\sigma\sqrt q}\big)$, $\nu=\mu_r/f$;
+- **the trailing team takes the lead at some point**: the first-passage probability of a drifting Brownian motion to level $a=|L|+0.5$,
+  $$P(\tau_a\le f)=\Phi\Big(\tfrac{-a+\nu' f}{\sigma\sqrt f}\Big)+e^{2\nu' a/\sigma^2}\,\Phi\Big(\tfrac{-a-\nu' f}{\sigma\sqrt f}\Big),$$
+  with $\nu'$ the drift in the trailer's favour. The driftless case $2\Phi(-a/\sigma\sqrt f)$ is tested. Scoring in football comes in 3s and 7s, so the continuous walk overstates lead changes there: read it as an upper estimate.
+
+**Soccer and hockey: Poisson goals.** Pregame, soccer fits two rates to win/draw/loss (`solvePoissonRates`). Hockey splits a league total (6.1 goals) so that regulation wins plus half the regulation ties match the price. In play, both fit the *remaining* rates so that `poissonMatch(λh, λa, lead)` reproduces the live price, using a grid with two refinements. Micros: a goal in a window, both teams score, 3+ goals, who scores first or next (competing hazards). The ladder "score next → win" is exact: given the remaining counts $(i,j)$, the order of goals is a uniformly random interleaving, so $P(\text{next is home}\mid i,j)=i/(i+j)$, summed over the scores that end in a home win.
+
+**Hosting it.** `/live` shows "Open in my party" when the browser hosts a party (`/host` keeps its box id). The button opens the micromarket in that party at the model's fair value via `POST /api/lobby/CODE/custom`, and the host taps the result. The *Live sports night* game is a party for whatever is on TV.

@@ -17,6 +17,8 @@ Everything runs on **one website** (Next.js on Vercel, Upstash Redis). The kiosk
 | What | Link |
 |---|---|
 | Live site (home: join with a code) | https://huddle-live-eight.vercel.app |
+| Host from a phone or laptop (no box needed) | https://huddle-live-eight.vercel.app/host (`?box=1` drives the real box) |
+| Live odds board (Gemini prices + micromarkets inside each game) | https://huddle-live-eight.vercel.app/live |
 | Box screen in a browser (with the box speaker's audio) | https://huddle-live-eight.vercel.app/kiosk?id=1 |
 | Phone (join and play) | `https://huddle-live-eight.vercel.app/l/CODE` (CODE = the 4-letter party code on the box) |
 | TV page (live odds, leaderboard, announcer) | `https://huddle-live-eight.vercel.app/watch/CODE` |
@@ -54,6 +56,9 @@ On the box (or `/kiosk?id=1`), pick **England v Argentina** (World Cup semi-fina
 | **One sound everywhere** | The TV page and the browser box preview play the box speaker's exact queue (same files, same order, same skip rules), so the room hears one announcer | `components/tv/roomAudio.ts`, `components/kioskSpeaker.ts` |
 | **Built-in wallet** | In Solana games each player gets a per-player devnet wallet: **Pay instantly** is one tap, the house pays the fee | `lib/solana.ts`, `app/api/lobby/[code]/deposit/instant` |
 | **Solana money, invisible** | Demo money by default. `MONEY_MODE=solana`: buy in with **Solana Pay** (scan a QR with any Solana wallet, devnet USDC, or **pay on the box**), cash out to any Solana address; the treasury pays all fees. `SETTLEMENT=vault`: each party's money sits in its own **Anchor program vault** and the game settles on chain from box-signed balances verified by the Ed25519 program. A **QuickNode Stream** credits deposits the moment they land. See [Solana](#solana) | `lib/solana.ts`, `lib/vault.ts`, `lib/quicknode.ts` |
+| **Ladder moments** | *3rd down*, *Free throws* and *Corner* open linked legs (convert, then TD this drive) on one combinatorial market maker: trade any leg, the parlay, or "TD if they convert" (refunded if not); when a leg settles, trading reopens on the next at its conditional price; payouts come from the joint result. Phone ladder panel, TV ladder card, box odds rows | `lib/ladderLobby.ts`, `components/phone/LadderPanel.tsx` |
+| **Host without the box** | `/host` runs the whole party from a phone or a laptop (a private web box on the kiosk API); on a laptop the TV board sits beside the controls. `?box=1` drives the physical box from your phone | `app/host/` |
+| **Live odds board** | `/live`: every Gemini sports market, de-vigged, with the moments inside each game (halftime lead, overtime, a comeback, the next goal) priced by scoring models from the live price; in-play games use ESPN's score and clock. "Open in my party" sends any of them to your friends' phones; *Live sports night* is a party for whatever is on TV | `app/live/`, `lib/micro/derive.ts`, `lib/espn.ts` |
 | **Micromarket math engine** | Linked micromarkets on one moment (convert? then TD?) priced by one combinatorial LMSR with closed-form parlays, conditional bets, legs that resolve one at a time and a proven house loss bound; max-entropy joint priors; liquidity-sensitive LMSR; Gamma-Poisson window pricing that learns tonight's scoring rate (live in *Next goal* and *From deep*); Hedge/log-pool forecast blending; impact-aware Kelly. Derivations in [docs/micromarkets.md](docs/micromarkets.md) | `lib/micro/` |
 | **Kickoff design, green + ivory** | The original Huddle "Kickoff" look and motion (kinetic questions, rolling odds, LED-ring countdown, split bar, result flood, confetti, podium) recoloured green on ivory. One kit and one set of tokens for the phones, the TV page and the box preview; the box firmware draws the same design | `components/huddle/` (kit), `app/globals.css` (tokens), `components/phone/`, `components/tv/`, `firmware/kiosk_screen/ui.cpp` |
 
@@ -67,7 +72,7 @@ This README is the main reference for anyone working on the repo. The original s
 
 | Piece | State |
 |---|---|
-| Website (lobby, games, four play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (152 tests) and `npm run build` pass. |
+| Website (lobby, games, four play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (161 tests) and `npm run build` pass. |
 | Kiosk firmware (ESP32-S3 touchscreen) | **Flashed and running on the real box.** Everything added since is delivered through the screen JSON, so it works on the flashed firmware without a reflash. The new logo on the boot and connecting screens shows after the next flash. |
 | Speaker ESP32 + I2S amp | **Running on the box**: plays the room sounds and the ElevenLabs announcer from `/api/kiosk/audio`. |
 | NFC | A passive NFC sticker holding `https://<site>/k/1`: tap to join, and after the final whistle tap to collect. |
