@@ -798,3 +798,12 @@ test("de-vig: a wide late-game book is de-vigged by the power method, a normal o
   const sharp2 = D.devig({ home: 0.97, away: 0.12 })!;
   assert.ok(sharp2.home > 0.94 && sharp2.home < 0.97, `two-way ${sharp2.home}`);
 });
+
+test("soccer in play: a leader's own scoring rate is not left free by the prices (no goal a minute at 90'+5')", () => {
+  const late = D.deriveInPlay("EPL", { home: 0.98, away: 0.09, draw: 0.23 }, { home: "Forest", away: "Chelsea" }, { homeScore: 3, awayScore: 2, period: 2, clockSecs: 0, minute: 90 } as never)!;
+  const more = late.micros.find((m) => m.id === "more")!.p;
+  assert.ok(more < 0.2, `another goal in the last 3 minutes: ${more}`);
+  // Early on the prices still decide: 0-0 at 20', an even-ish game, plenty of goals left.
+  const early = D.deriveInPlay("EPL", { home: 0.45, away: 0.3, draw: 0.27 }, { home: "A", away: "B" }, { homeScore: 0, awayScore: 0, period: 1, clockSecs: 0, minute: 20 } as never)!;
+  assert.ok(early.micros.find((m) => m.id === "more")!.p > 0.8);
+});

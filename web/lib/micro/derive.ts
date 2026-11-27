@@ -443,8 +443,10 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     const target = fair;
     const err = (lh: number, la: number) => {
       const m = poissonMatch(lh, la, lead);
+      // Soccer: a weak prior on the total toward 2.7 goals a match for the time left. With a lead, the leader's own rate
+      // barely moves win/draw/loss, so the prices alone leave it free (it drifted to a goal a minute at 90'+5').
       return sport === "soccer"
-        ? (m.home - target.home) ** 2 + (m.draw - target.draw) ** 2 + (m.away - target.away) ** 2
+        ? (m.home - target.home) ** 2 + (m.draw - target.draw) ** 2 + (m.away - target.away) ** 2 + 0.02 * (lh + la - (2.7 * remain) / 93) ** 2
         : (m.home + m.draw / 2 - target.home) ** 2 + ((lh + la) / remain - (SCALE[L]?.goals ?? 6) / 60) ** 2 * 50;
     };
     let best = { lh: 0.5, la: 0.5, e: Infinity };
