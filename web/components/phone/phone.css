@@ -203,6 +203,8 @@ html:has(.ph-screen) {
 .ph-caption-dot.on { background: var(--k-prime); }
 .ph-caption-dot.on::after { content: ""; position: absolute; inset: 0; border-radius: 999px; background: var(--k-green); animation: hd-ping 1.6s var(--ease-out) infinite; z-index: -1; }
 .ph-caption-text { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Phones: one line, so the pill never reaches the Yes/No tiles (the full line is read out by the speaker and the TV). */
+@media (max-width: 480px) { .ph-caption-text { -webkit-line-clamp: 1; } .ph-caption { min-height: 40px; padding-block: 6px; } }
 .ph-tabs {
   position: relative; display: grid; grid-template-columns: repeat(3, 1fr); max-width: 36rem; margin: 0 auto;
   padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px); border-radius: var(--k-r-blob) var(--k-r-blob) 0 0;
