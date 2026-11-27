@@ -5,6 +5,7 @@ import type { ScoreEntry } from "./scorecard";
 import type { MatchedPair } from "./modes";
 import type { ReplayRun } from "./replay/run";
 import type { GeminiHint } from "./replay/types";
+import type { LadderState } from "./ladderLobby";
 export type { Side, Persona, GeminiRef, ScoreEntry, MatchedPair };
 
 /**
@@ -157,6 +158,8 @@ export interface Market {
   stat?: string | null;
   /** The "last call" tick was sent (once per market, a few seconds before the lock). */
   lastCall?: boolean;
+  /** Ladder moment: linked legs on one combinatorial market maker (lib/ladderLobby.ts). The main card shows the active leg. */
+  ladder?: LadderState;
   /** Where the question came from. */
   source?:
     | { kind: "replay"; templateId: string; key: string; rationale: string; moment?: string }

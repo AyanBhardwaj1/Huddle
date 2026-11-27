@@ -20,6 +20,7 @@ import { advanceReplay, bestCandidate, calibrateRun, clampPrior, newRun, pregame
 import { findMoment, kioskSafe, MOMENT_KINDS, type MomentKind, type MomentSport } from "./moments";
 import { getTimeline, wallAt } from "./replay/timeline";
 import { chainView } from "./chain";
+import * as ladders from "./ladderLobby";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
 import { MARKET_MODES } from "./types";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
@@ -746,6 +747,9 @@ function settle(l: Lobby, m: Market, outcome: Side | null, now: number): Record<
     const pairs = m.pairs ?? [];
     moneyIn = pairs.reduce((a, p) => a + p.makerCents + p.takerCents, 0);
     Object.assign(pay, outcome ? settlePairs(pairs, outcome) : refundPairs(pairs));
+  } else if (m.ladder) {
+    moneyIn = m.volume;
+    Object.assign(pay, outcome ? ladders.payouts(m.ladder) : ladders.refunds(m.ladder));
   } else {
     moneyIn = m.volume;
     for (const [pid, pos] of Object.entries(m.positions)) {
@@ -795,6 +799,7 @@ export function resolveMarket(l: Lobby, outcome: Side, now: number): void {
   if (l.phase === "open") lockMarket(l, now);
   if (l.phase !== "locked" || !l.market) throw new ApiError(400, "Nothing to resolve");
   const m = l.market;
+  if (m.ladder && stepLadder(l, m, outcome, now)) return;
   if (l.replay?.current?.key === m.questionId) l.replay.current = null;
   if (l.replay?.pregame) {
     // The host settled the pregame question by hand: the clock starts now.
@@ -816,6 +821,71 @@ export function resolveMarket(l: Lobby, outcome: Side, now: number): void {
   if (l.replay && l.replay.startedAt === null && !l.replay.parked && m.source?.kind === "replay") {
     startRun(l.replay, now);
   }
+}
+
+/**
+ * A ladder leg was settled. If legs remain, the ladder moves on: the next leg becomes the main question at its
+ * conditional price and trading reopens for a short window (returns true). The last leg falls through to the
+ * normal result, which pays out from the joint state.
+ */
+function stepLadder(l: Lobby, m: Market, outcome: Side, now: number): boolean {
+  const lad = m.ladder!;
+  const leg = lad.legs[lad.active]!;
+  const atLock = m.priceAtLock ?? yesPrice(m);
+  const legModel = leg.modelWhenActive ?? leg.prior;
+  const done = leg.text;
+  const { next, model } = ladders.settleLeg(lad, outcome, atLock);
+  if (next === null) {
+    // Last leg: the normal result path scores it (room at lock vs this leg's model) and pays the joint state.
+    m.text = lad.legs.map((g) => `${g.short.replace(/\?$/, "")} ${g.outcome === "yes" ? "YES" : "NO"}`).join(" · ");
+    m.model = legModel;
+    return false;
+  }
+  (l.scoreEntries ??= []).push({ room: atLock, model: legModel, gemini: null, outcome: outcome === "yes" ? 1 : 0 });
+  const nl = lad.legs[next]!;
+  m.text = nl.text;
+  m.short = nl.short;
+  m.model = model;
+  m.priceAtLock = null;
+  setDisplayPrice(m, ladders.activePrice(lad));
+  m.history = [yesPrice(m)];
+  m.trail = [];
+  m.lastMove = 0;
+  m.lastCall = false;
+  m.openedAt = now;
+  m.lockAt = now + lad.stepSecs * 1000;
+  l.phase = "open";
+  const pct = Math.round(yesPrice(m) * 100);
+  addEvent(l, "start", `${outcome === "yes" ? "YES" : "NO"} on "${done}" Next: ${nl.text} ${pct}%`, outcome === "yes" ? "win" : "lose");
+  caption(l, { type: "start", call: outcome === "yes" ? "It hit!" : "Missed!", text: nl.text, yesPct: pct, modelPct: model === null ? null : model * 100, lockIn: lad.stepSecs, mode: "market" }, now, `${m.questionId}-leg${next}`);
+  return true;
+}
+
+/** A ladder bet (another leg, the parlay, or "next leg if this one hits"). */
+export function buyLadder(l: Lobby, p: Player, target: string, cents: number, now: number) {
+  if (l.phase !== "open" || !l.market) throw new ApiError(400, "Trading is closed");
+  const m = l.market;
+  if (!m.ladder) throw new ApiError(400, "This question has no ladder");
+  checkStake(p, cents);
+  const before = yesPrice(m);
+  let r: ReturnType<typeof ladders.ladderBuy>;
+  try {
+    r = ladders.ladderBuy(m.ladder, p, target, cents, now);
+  } catch (e) {
+    throw new ApiError(400, (e as Error).message);
+  }
+  p.balance -= cents;
+  m.volume += cents;
+  const pos = (m.positions[p.id] ??= { yes: 0, no: 0, spent: 0 });
+  pos.spent += cents;
+  setDisplayPrice(m, ladders.activePrice(m.ladder));
+  pushHistory(m, before);
+  noteTrail(m, now);
+  const side: Side = /:no$/.test(target) ? "no" : "yes";
+  m.trades.push({ at: now, playerId: p.id, name: p.name, side, cents, shares: r.shares, priceAfter: yesPrice(m) });
+  if (m.trades.length > 60) m.trades.splice(0, m.trades.length - 60);
+  if (isBigTrade(cents, m.volume - cents)) addEvent(l, "play", `${p.name}: ${usd(cents)} on ${r.label} at ${Math.round(r.price * 100)}%`, "coin");
+  return r;
 }
 
 // ---------------------------------------------------------------- "Call it" moments
@@ -868,11 +938,20 @@ export function openMoment(l: Lobby, kind: string, now: number): void {
     }
   }
   const w = mk.write({ state: run?.state ?? null });
+  // Ladder moments (3rd down -> TD, free-throw pair, corner -> goal): linked legs on one market maker.
+  const build = lobbyMode(l) === "market" ? ladders.LADDER_MOMENTS[k] : undefined;
+  const ladder = build ? build({ state: run?.state ?? null, leg0: w }) : null;
+  const leg0 = ladder ? ladder.legs[0]! : w;
   l.market = newMarket(l, now, {
-    qIndex: l.qIndex, questionId: `moment-${k}-${now}`, text: w.text, short: w.short, b: game.b ?? 10, prior: w.prior,
+    qIndex: l.qIndex, questionId: `moment-${k}-${now}`, text: leg0.text, short: leg0.short, b: game.b ?? 10, prior: leg0.prior,
     startAt: 0, lockAt: now + mk.lockSecs * 1000, lockAtVideo: 0, resolveAt: null,
-    source: { kind: "moment", moment: k, label: mk.label, rationale: w.rationale },
+    source: { kind: "moment", moment: k, label: mk.label, rationale: ladder ? `${w.rationale} ${ladder.rationale}` : w.rationale },
   });
+  if (ladder) {
+    l.market.ladder = ladders.createLadderState(ladder, game.b ?? 10, mk.lockSecs);
+    setDisplayPrice(l.market, ladders.activePrice(l.market.ladder));
+    l.market.history = [yesPrice(l.market)];
+  }
   l.phase = "open";
   markOpen(l, now);
   announceOpen(l, l.market, now, mk);
@@ -951,6 +1030,12 @@ export function buy(l: Lobby, p: Player, side: Side, cents: number, now: number)
   if (side !== "yes" && side !== "no") throw new ApiError(400, "Pick YES or NO");
   const m = l.market;
   if (modeOf(m) === "h2h") throw new ApiError(400, "This question is head-to-head: make an offer or take one");
+  if (m.ladder) {
+    const r = buyLadder(l, p, `leg:${m.ladder.active}:${side}`, cents, now);
+    const pos = m.positions[p.id]!;
+    pos[side] += r.shares;
+    return { shares: r.shares, priceAfter: yesPrice(m) };
+  }
   checkStake(p, cents);
   const before = yesPrice(m);
   const volumeBefore = m.volume;
@@ -1184,6 +1269,7 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           /** "Cooked": backed it and got nothing back (cents = stake), biggest first; empty until it settles. */
           losers: losersOf(m).map((x) => ({ name: name(x.id), cents: x.cents })),
           trades: m.trades.slice(-10).reverse().map((t) => ({ name: t.name, side: t.side, cents: t.cents, at: t.at })),
+          ladder: m.ladder ? ladders.ladderView(m.ladder, me?.id ?? null) : null,
           ...marketExtras(l, m),
         }
       : null,

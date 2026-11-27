@@ -10,11 +10,13 @@
 import { priceYes } from "./lmsr";
 import type { Lobby, Market } from "./types";
 
-type OpenMarket = Pick<Market, "yes" | "no" | "b" | "positions" | "outcome" | "resolvedAt"> & Partial<Pick<Market, "mode" | "offers">>;
+type OpenMarket = Pick<Market, "yes" | "no" | "b" | "positions" | "outcome" | "resolvedAt"> & Partial<Pick<Market, "mode" | "offers" | "ladder">>;
 
 /** Cents a player's stake in `m` is worth while it has not settled (0 once it settled or was voided). */
 export function openValue(m: OpenMarket | null | undefined, playerId: string): number {
   if (!m || m.outcome || m.resolvedAt != null) return 0;
+  // Ladder: holdings across the joint states, marked at the market maker's prices.
+  if (m.ladder) return m.ladder.marks[playerId] ?? 0;
   const mode = m.mode ?? "market";
   const pos = m.positions[playerId];
   let v = 0;

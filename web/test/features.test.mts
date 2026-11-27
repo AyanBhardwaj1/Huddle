@@ -456,3 +456,71 @@ test("end caption names the same winner as the boards (balance + withdrawn)", as
 test.after(() => {
   Date.now = realNow;
 });
+
+// ---------------------------------------------------------------- ladder moments (lib/ladderLobby.ts)
+
+test("ladder: 3rd down opens convert -> TD on one market maker; legs settle in turn and pay from the joint state", async () => {
+  const { code, tokens } = await setup("football");
+  let l = await lobby.mutate(code, (x, now) => lobby.openMoment(x, "moment:third_down", now));
+  let v = lobby.publicView(l, tokens[0], "http://x");
+  const lad = v.market!.ladder!;
+  assert.ok(lad, "third down opens a ladder");
+  assert.equal(lad.legs.length, 2);
+  assert.match(lad.legs[1]!.text, /Touchdown/);
+  assert.equal(v.market!.yesCents, Math.round(lad.legs[0]!.price * 100));
+  assert.ok(lad.parlay! > lad.independentParlay, "the legs are positively linked");
+  assert.deepEqual(lad.options.map((o) => o.id), ["leg:1:yes", "leg:1:no", "parlay", "if:1"]);
+
+  const tdBefore = lad.legs[1]!.price;
+  // Sam backs the conversion on the main card; that lifts "TD this drive" too (one market maker).
+  await lobby.mutate(code, (x, now) => lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 500, now));
+  v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
+  assert.ok(v.market!.ladder!.legs[1]!.price > tdBefore);
+  // Alex: the parlay and "TD if they convert"; Sam: TD No.
+  await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[1]), "parlay", 200, now));
+  await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[1]), "if:1", 300, now));
+  await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[0]), "leg:1:no", 100, now));
+  await assert.rejects(lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[0]), "leg:7:yes", 100, now)), /No such leg/);
+  l = (await lobby.getLobby(code))!;
+  assert.equal(totalMoney(l) + l.market!.volume, deposited(l), "money in the ladder is out of the balances");
+  v = lobby.publicView(l, tokens[1], "http://x");
+  assert.ok(v.players.find((p) => p.name === "Alex")!.open > 0, "open ladder bets count on the board");
+  assert.ok(v.market!.ladder!.mine!.scenarios!.length === 4);
+
+  // Leg 0: they convert. Trading reopens on the TD leg at its conditional price.
+  advance(21_000);
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  assert.equal(l.phase, "open");
+  assert.match(l.market!.text, /Touchdown/);
+  v = lobby.publicView(l, tokens[1], "http://x");
+  assert.equal(v.market!.ladder!.active, 1);
+  assert.equal(v.market!.ladder!.legs[0]!.outcome, "yes");
+  assert.ok(v.market!.model! > lad.legs[1]!.prior, "the model's TD price is now conditional on the conversion");
+  assert.deepEqual(v.market!.ladder!.options.map((o) => o.id), [], "only the TD leg is left: it trades on the main card");
+  await lobby.mutate(code, (x, now) => lobby.buy(x, lobby.requirePlayer(x, tokens[1]), "yes", 100, now));
+
+  // Leg 1: touchdown. Result: Alex's parlay, conditional and TD shares pay; Sam's TD-No loses.
+  advance(21_000);
+  l = (await lobby.getLobby(code))!;
+  assert.equal(l.phase, "locked");
+  const alexBefore = Object.values(l.players).find((p) => p.name === "Alex")!.balance;
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  assert.equal(l.phase, "result");
+  const alex = Object.values(l.players).find((p) => p.name === "Alex")!;
+  assert.ok(alex.balance - alexBefore > 600, `Alex collects (${alex.balance - alexBefore})`);
+  assert.equal(totalMoney(l), deposited(l), "every cent is accounted for");
+  assert.equal(l.scoreEntries!.length, 2, "each leg is scored");
+  assert.match(l.results.at(-1)!.text, /Convert 3rd down YES · TD this drive YES/);
+});
+
+test("ladder: a void refunds every ladder bet; pool lobbies keep plain moments", async () => {
+  const { code, tokens } = await setup("football");
+  await lobby.mutate(code, (x, now) => lobby.openMoment(x, "third_down", now));
+  await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[0]), "parlay", 400, now));
+  let l = await lobby.mutate(code, (x, now) => lobby.voidMarket(x, "test", now));
+  assert.equal(totalMoney(l), deposited(l));
+  assert.equal(Object.values(l.players).find((p) => p.name === "Sam")!.balance, 5000);
+  const pool = await setup("football", "pool");
+  l = await lobby.mutate(pool.code, (x, now) => lobby.openMoment(x, "third_down", now));
+  assert.equal(l.market!.ladder, undefined);
+});
