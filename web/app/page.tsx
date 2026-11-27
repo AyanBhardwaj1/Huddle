@@ -54,16 +54,20 @@ export default function Home() {
             <div className="hm-demo hd-card hd-rise" style={d(640)} aria-hidden="true">
               <div className="hm-demo-top">
                 <span className="ph-moment-badge">
-                  <Icon name="bolt" size={13} /> Penalty!
+                  <Icon name="bolt" size={13} /> 3rd down
                 </span>
                 <span className="hm-demo-clock hd-num">0:14</span>
               </div>
-              <p className="hd-q hm-demo-q">Will Ronaldo score this penalty?</p>
-              <SplitBar parts={[{ id: "y", label: "Yes", p: 0.72 }, { id: "n", label: "No", p: 0.28 }]} className="ph-split" />
+              <p className="hd-q hm-demo-q">Do the Cowboys convert on 3rd &amp; 4?</p>
+              <SplitBar parts={[{ id: "y", label: "Yes", p: 0.44 }, { id: "n", label: "No", p: 0.56 }]} className="ph-split" />
               <div className="hm-demo-tiles">
-                <span className="ph-tile yes small"><span className="ph-tile-label">Yes</span><span className="hd-num hm-demo-pct">72%</span></span>
-                <span className="ph-tile no small"><span className="ph-tile-label">No</span><span className="hd-num hm-demo-pct">28%</span></span>
+                <span className="ph-tile yes small"><span className="ph-tile-label">Yes</span><span className="hd-num hm-demo-pct">44%</span></span>
+                <span className="ph-tile no small"><span className="ph-tile-label">No</span><span className="hd-num hm-demo-pct">56%</span></span>
               </div>
+              <ul className="hm-demo-ladder">
+                <li><span>Then: touchdown this drive?</span><b className="hd-num">19%</b></li>
+                <li className="gold"><span>All of it</span><b className="hd-num">17%</b><span className="hm-demo-vs">not 8%: the legs are linked</span></li>
+              </ul>
             </div>
           </div>
 
