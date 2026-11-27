@@ -73,10 +73,16 @@ export interface Micro {
 export type LegRule =
   | { kind: "segment"; team: "home" | "away"; period: number; base: { home: number; away: number } }
   | { kind: "win"; team: "home" | "away" }
-  | { kind: "next"; team: "home" | "away"; base: { home: number; away: number } };
+  | { kind: "next"; team: "home" | "away"; base: { home: number; away: number }; regulation?: number };
 
 /** What the board knows about a game in progress (ESPN via lib/liveBoard.ts). */
-export interface LiveScore { home: number; away: number; period?: number; display: string; state: string }
+export interface LiveScore {
+  home: number; away: number; period?: number; display: string; state: string;
+  /** Points per period, when ESPN gives them: a period read late (or into overtime) still settles exactly. */
+  lines?: { home: number[]; away: number[] };
+}
+
+const through = (xs: number[] | undefined, n: number) => (xs ?? []).slice(0, n).reduce((a, b) => a + b, 0);
 
 /** Yes, No, or null while it is still open (or cannot be told apart: both teams scored between two reads). */
 export function settleLiveLeg(rule: LegRule, s: LiveScore): "yes" | "no" | null {
@@ -84,8 +90,14 @@ export function settleLiveLeg(rule: LegRule, s: LiveScore): "yes" | "no" | null 
   const final = s.state === "post";
   if (rule.kind === "win") return final ? (s[rule.team] > s[other] ? "yes" : "no") : null;
   if (rule.kind === "next") {
-    const mine = s[rule.team] - rule.base[rule.team];
-    const theirs = s[other] - rule.base[other];
+    // Hockey: the model prices regulation goals only ("no more goals" is No), so overtime and the shootout don't count.
+    const reg = rule.regulation;
+    const past = !!reg && ((s.period ?? 0) > reg || (final && (s.lines?.home.length ?? 0) > reg));
+    if (past && !s.lines) return null; // cannot tell regulation goals from overtime ones: the host decides
+    const at = (t: "home" | "away") => (past ? through(s.lines![t], reg!) : s[t]);
+    const mine = at(rule.team) - rule.base[rule.team];
+    const theirs = at(other) - rule.base[other];
+    if (past && mine <= 0 && theirs <= 0) return "no";
     if (mine > 0 && theirs > 0) return null;
     if (mine > 0) return "yes";
     if (theirs > 0 || final) return "no";
@@ -95,7 +107,11 @@ export function settleLiveLeg(rule: LegRule, s: LiveScore): "yes" | "no" | null 
   const p = s.period ?? 0;
   const over = final || p > rule.period || (p === rule.period && /^(halftime|end of|end)\b/i.test(s.display.trim()));
   if (!over) return null;
-  return s[rule.team] - rule.base[rule.team] > s[other] - rule.base[other] ? "yes" : "no";
+  // The score at the end of the period: from the linescores when there are enough of them (a late read can include
+  // the next period's points, or overtime's), else the running score.
+  const exact = s.lines && s.lines.home.length >= rule.period && s.lines.away.length >= rule.period;
+  const at = (t: "home" | "away") => (exact ? through(s.lines![t], rule.period) : s[t]);
+  return at(rule.team) - rule.base[rule.team] > at(other) - rule.base[other] ? "yes" : "no";
 }
 
 export interface DerivedLadder {
@@ -317,7 +333,8 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     const muR = sd * Math.sqrt(f) * normalInv(p) - lead;
     const nu = muR / f; // drift per unit of game
     // At a break (under 30 s left in a period that is not the last), price the next period instead of a few seconds.
-    const between = !inOT && s.clockSecs < 30 && s.period < shape.periods;
+    // Only a stopped clock at 0:00 (or ESPN's "Halftime"/"End of") is a break: 25 s left with play on is still the period.
+    const between = !inOT && s.clockSecs < 1 && s.period < shape.periods;
     const q = between ? Math.min(f, shape.secs / T) : Math.min(f, Math.max(1 / T, s.clockSecs / T)); // the segment
     const pname = shape.name;
     const ord = (n: number) => ORD[n] ?? `${n}th`;
@@ -401,7 +418,7 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
       ladder = {
         legs: [`${names.home} score next`, `${names.home} win`], tags: ["Score next", "Win"], p1, p2, joint: both, independent: p1 * p2, given: both / p1,
         // Hockey: ESPN's final score counts the overtime or shootout winner, so "win" reads it straight.
-        rules: [{ kind: "next", team: "home", base: { home: s.homeScore, away: s.awayScore } }, { kind: "win", team: "home" }],
+        rules: [{ kind: "next", team: "home", base: { home: s.homeScore, away: s.awayScore }, ...(sport === "hockey" ? { regulation: 3 } : {}) }, { kind: "win", team: "home" }],
       };
     }
     return { sport, fair, model, micros, ladder };

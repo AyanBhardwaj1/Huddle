@@ -740,3 +740,19 @@ test("every derived ladder: the joint never beats either leg (all sports, pregam
   }
   assert.deepEqual(bad, []);
 });
+
+test("live legs read late or into overtime settle from the linescores", () => {
+  // Win the rest of the 2nd from 14-5; read in the 3rd after 10 more Broncos points (Q2 itself ended 17-5).
+  const seg = { kind: "segment", team: "home", period: 2, base: { home: 14, away: 5 } } as const;
+  const late = { home: 17, away: 15, period: 3, display: "9:10 - 3rd", state: "in", lines: { home: [14, 3, 0], away: [0, 5, 10] } };
+  assert.equal(D.settleLiveLeg(seg, late), "yes", "3-0 in the rest of the 2nd, whatever came after");
+  assert.equal(D.settleLiveLeg(seg, { ...late, lines: undefined }), "no", "without linescores the running score is all there is");
+  // Hockey "score next" from 1-1 with no regulation goal: overtime and shootout goals do not count.
+  const next = { kind: "next", team: "home", base: { home: 1, away: 1 }, regulation: 3 } as const;
+  assert.equal(D.settleLiveLeg(next, { home: 2, away: 1, period: 5, display: "Final/SO", state: "post", lines: { home: [1, 0, 0, 0, 1], away: [1, 0, 0, 0, 0] } }), "no");
+  assert.equal(D.settleLiveLeg(next, { home: 2, away: 1, period: 4, display: "2:10 - OT", state: "in", lines: { home: [1, 0, 1, 0], away: [1, 0, 0, 0] } }), "yes", "a regulation goal still counts when read in OT");
+  assert.equal(D.settleLiveLeg(next, { home: 2, away: 1, period: 4, display: "OT", state: "in" }), null, "in OT with no linescores: the host decides");
+  // 25 s left in the 2nd with play on is still the 2nd quarter, not a break.
+  const d = D.deriveInPlay("NFL", { home: 0.6, away: 0.4 }, { home: "A", away: "B" }, { homeScore: 7, awayScore: 3, period: 2, clockSecs: 25, minute: null } as never);
+  assert.equal((d?.ladder?.rules?.[0] as { period: number } | undefined)?.period ?? 2, 2);
+});

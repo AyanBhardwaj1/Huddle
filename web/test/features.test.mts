@@ -780,7 +780,7 @@ test("live ladder on one game shows its score and keeps it fresh from the live b
     score: { ...score, state: "in" },
     derived: { sport: "football", fair: { home: 0.63, away: 0.37, draw: 0, overround: 0 }, model: "m", micros: [], ladder: null },
   });
-  const keep = (g: unknown) => kvSet("live:board:last", JSON.stringify({ at: Date.now(), board: { asOf: new Date().toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [g] } }), { px: 60_000 });
+  const keep = (g: unknown) => kvSet("live:board:last", JSON.stringify({ at: Date.now(), board: { asOf: new Date(Date.now()).toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [g] } }), { px: 60_000 });
   const { code, tokens } = await setup("live-night");
   const body = {
     game: "Broncos at Steelers", event: "NFL-SC-DEN-PIT", where: "Broncos 5, Steelers 14 (3:48 - 2nd)", joint: 0.3,
@@ -803,7 +803,7 @@ test("live sports night on the box: the scorebug shows the real game the ladder 
     score: { home: 14, away: 5, display: "2:00 - 2nd", state: "in" },
     derived: { sport: "football", fair: { home: 0.63, away: 0.37, draw: 0, overround: 0 }, model: "m", micros: [], ladder: null },
   };
-  await kvSet("live:board:last", JSON.stringify({ at: Date.now(), board: { asOf: new Date().toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [g] } }), { px: 60_000 });
+  await kvSet("live:board:last", JSON.stringify({ at: Date.now(), board: { asOf: new Date(Date.now()).toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [g] } }), { px: 60_000 });
   const { code, kiosk } = await setup("live-night");
   await lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, {
     game: "Broncos at Steelers", event: g.id, where: "Broncos 5, Steelers 14 (2:00 - 2nd)", joint: 0.3,
@@ -821,7 +821,7 @@ test("live ladder settles itself from the score: the quarter, then the game, wit
   const { kvSet } = await import("../lib/store.ts");
   const keep = (score: { home: number; away: number; display: string; state: string; period?: number }) => kvSet("live:board:last", JSON.stringify({
     at: Date.now(),
-    board: { asOf: new Date().toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [{
+    board: { asOf: new Date(Date.now()).toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [{
       id: "NFL-AUTO-DEN-PIT", league: "NFL", title: "Denver vs Pittsburgh", startTime: null, live: true, url: null, volume: 1000,
       home: { code: "PIT", name: "Pittsburgh Steelers", prob: 0.63, short: "Steelers" }, away: { code: "DEN", name: "Denver Broncos", prob: 0.37, short: "Broncos" }, draw: null,
       score, derived: { sport: "football", fair: { home: 0.63, away: 0.37, draw: 0, overround: 0 }, model: "m", micros: [], ladder: null },
@@ -845,7 +845,7 @@ test("live ladder settles itself from the score: the quarter, then the game, wit
   assert.match(box.subtitle ?? "", /live score settles it/);
   // ...and stops saying so when the score has not been read for over two minutes.
   await lobby.mutate(code, (x) => {
-    x.market!.scoreRef!.at -= 200_000;
+    x.market!.scoreRef!.bugAt! -= 200_000;
   });
   assert.ok(lobby.selfSettling((await lobby.getLobby(code, { gemini: false }))!, Date.now()) === false);
   await keep({ home: 17, away: 5, display: "Halftime", state: "in", period: 2 });
@@ -903,7 +903,7 @@ test("Gemini-odds mode: a live question trades at the live price as it moves", a
   const { kvSet } = await import("../lib/store.ts");
   const keep = (p: number) => kvSet("live:board:last", JSON.stringify({
     at: Date.now(),
-    board: { asOf: new Date().toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [{
+    board: { asOf: new Date(Date.now()).toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [{
       id: "NFL-MIR", league: "NFL", title: "A vs B", startTime: null, live: true, url: null, volume: 1,
       home: { code: "B", name: "B", prob: 0.5, short: "B" }, away: { code: "A", name: "A", prob: 0.5, short: "A" }, draw: null,
       score: { home: 7, away: 3, display: "5:00 - 2nd", state: "in", period: 2 },
@@ -920,4 +920,34 @@ test("Gemini-odds mode: a live question trades at the live price as it moves", a
   assert.equal(l.market!.gemini!.prob, 0.55);
   assert.equal(lobby.publicView(l, null, "http://x").market!.yesCents, 55, "the trading price follows the live board");
   assert.equal(lobby.publicView(l, null, "http://x").market!.score, "A 3, B 7 (5:00 - 2nd)");
+});
+
+test("live ladder: a result the score already shows never trades; the rules anchor to the score at the open", async () => {
+  const { kvSet } = await import("../lib/store.ts");
+  const keep = (score: Record<string, unknown>) => kvSet("live:board:last", JSON.stringify({
+    at: Date.now(),
+    board: { asOf: new Date(Date.now()).toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [{
+      id: "NFL-FIN", league: "NFL", title: "A vs B", startTime: null, live: true, url: null, volume: 1,
+      home: { code: "B", name: "B", prob: 0.6, short: "B" }, away: { code: "A", name: "A", prob: 0.4, short: "A" }, draw: null,
+      score, derived: { sport: "football", fair: { home: 0.6, away: 0.4, draw: 0, overround: 0 }, model: "m", micros: [], ladder: null },
+    }] },
+  }), { px: 600_000 });
+  const body = (base: { home: number; away: number }) => ({
+    game: "A at B", event: "NFL-FIN", joint: 0.3,
+    legs: [{ text: "B win the rest of the 4th quarter", tag: "Win the Q", prior: 0.4 }, { text: "B win", tag: "Win", prior: 0.6 }],
+    rules: [{ kind: "segment", team: "home", period: 4, base }, { kind: "win", team: "home" }],
+  });
+  // The board moved on before the open (a B field goal): the leg is the rest of the quarter from 10-7, not 7-7.
+  await keep({ home: 10, away: 7, display: "1:00 - 4th", state: "in", period: 4 });
+  const a = await setup("live-night");
+  await lobby.mutate(a.code, (x, now) => lobby.openLiveLadder(x, body({ home: 7, away: 7 }), now));
+  let l = (await lobby.getLobby(a.code))!;
+  assert.deepEqual((l.market!.scoreRef!.rules![0] as { base: unknown }).base, { home: 10, away: 7 });
+  // The final whistle while leg 1 is still trading: both legs settle at once, nothing reopens.
+  await keep({ home: 10, away: 7, display: "Final", state: "post", period: 4 });
+  advance(16_000);
+  l = (await lobby.getLobby(a.code))!;
+  assert.equal(l.phase, "result");
+  assert.deepEqual(l.market!.ladder!.legs.map((g) => g.outcome), ["no", "yes"], "no more points from 10-7: the quarter leg is No; B won");
+  assert.equal(totalMoney(l), deposited(l));
 });

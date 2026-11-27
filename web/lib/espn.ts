@@ -13,8 +13,8 @@ export interface LiveState {
   display: string;
   homeScore: number;
   awayScore: number;
-  home: { abbr: string; name: string; color?: string };
-  away: { abbr: string; name: string; color?: string };
+  home: { abbr: string; name: string; color?: string; lines?: number[] };
+  away: { abbr: string; name: string; color?: string; lines?: number[] };
 }
 
 /** A team colour that shows on a black screen: the primary, or the alternate when the primary is too dark. */
@@ -46,12 +46,18 @@ type Raw = {
   events?: {
     competitions?: {
       status?: { period?: number; displayClock?: string; clock?: number; type?: { state?: string; shortDetail?: string } };
-      competitors?: { homeAway?: string; score?: string; team?: { abbreviation?: string; name?: string; shortDisplayName?: string; displayName?: string; color?: string; alternateColor?: string } }[];
+      competitors?: { homeAway?: string; score?: string; team?: { abbreviation?: string; name?: string; shortDisplayName?: string; displayName?: string; color?: string; alternateColor?: string }; linescores?: { value?: number }[] }[];
     }[];
   }[];
 };
 
 /** Parse one scoreboard payload (pure; exported for tests). */
+/** Points per period (ESPN linescores; a hockey shootout is its own entry): settles a period exactly, read late or not. */
+function linesOf(c: { linescores?: { value?: number }[] }): { lines?: number[] } {
+  const v = (c.linescores ?? []).map((x) => Number(x?.value));
+  return v.length && v.every((x) => Number.isFinite(x) && x >= 0) ? { lines: v.slice(0, 12) } : {};
+}
+
 export function parseScoreboard(raw: Raw): LiveState[] {
   const out: LiveState[] = [];
   for (const e of raw.events ?? []) {
@@ -74,8 +80,8 @@ export function parseScoreboard(raw: Raw): LiveState[] {
       display: st.type?.shortDetail ?? clock,
       homeScore: Number(h.score) || 0,
       awayScore: Number(a.score) || 0,
-      home: { abbr: (h.team.abbreviation ?? "").toUpperCase(), name: h.team.name ?? h.team.shortDisplayName ?? "", color: readableColor(h.team.color, h.team.alternateColor) },
-      away: { abbr: (a.team.abbreviation ?? "").toUpperCase(), name: a.team.name ?? a.team.shortDisplayName ?? "", color: readableColor(a.team.color, a.team.alternateColor) },
+      home: { abbr: (h.team.abbreviation ?? "").toUpperCase(), name: h.team.name ?? h.team.shortDisplayName ?? "", color: readableColor(h.team.color, h.team.alternateColor), ...linesOf(h) },
+      away: { abbr: (a.team.abbreviation ?? "").toUpperCase(), name: a.team.name ?? a.team.shortDisplayName ?? "", color: readableColor(a.team.color, a.team.alternateColor), ...linesOf(a) },
     });
   }
   return out;

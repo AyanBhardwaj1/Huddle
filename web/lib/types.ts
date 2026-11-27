@@ -175,7 +175,9 @@ export interface Market {
   scoreRef?: {
     event: string; line: string; at: number;
     /** The same score, structured for the box's scorebug (lib/kiosk.ts scoreOf). */
-    bug?: { league: string; home: { code: string; score: number; color?: string }; away: { code: string; score: number; color?: string }; display: string; state: string; period?: number };
+    bug?: { league: string; home: { code: string; score: number; color?: string }; away: { code: string; score: number; color?: string }; display: string; state: string; period?: number; lines?: { home: number[]; away: number[] } };
+    /** When that score was read (the board's own time, not when the lobby fetched it): freshness for the box. */
+    bugAt?: number;
     /** One settlement rule per ladder leg (lib/micro/derive.ts settleLiveLeg): the legs settle themselves from the score. */
     rules?: LegRule[];
   };

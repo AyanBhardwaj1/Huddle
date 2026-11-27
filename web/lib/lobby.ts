@@ -457,16 +457,22 @@ function tick(l: Lobby, now: number, dryRun = false): boolean {
       return true;
     }
   }
-  // A live ladder on a real game: once trading on a leg is locked, the score settles it (lib/micro/derive.ts).
-  const rule = m.ladder && m.scoreRef?.rules?.[m.ladder.active];
-  if (rule && m.scoreRef?.bug && l.phase === "locked") {
-    const b = m.scoreRef.bug;
-    const verdict = settleLiveLeg(rule, { home: b.home.score, away: b.away.score, period: b.period, display: b.display, state: b.state });
-    if (verdict) {
+  // A live ladder on a real game: the score settles its legs (lib/micro/derive.ts). A leg whose result is already
+  // known is never left trading: it locks and settles at once, and so does the next one if the score decides it
+  // too (the final whistle settles "win the quarter" and "win" together).
+  if (m.ladder && m.scoreRef?.rules && m.scoreRef.bug && (l.phase === "open" || l.phase === "locked")) {
+    let settled = false;
+    for (let guard = 0; guard < 4 && l.market === m && m.ladder && (l.phase === "open" || l.phase === "locked"); guard++) {
+      const rule = m.scoreRef.rules[m.ladder.active];
+      const b = m.scoreRef.bug;
+      const verdict = rule ? settleLiveLeg(rule, { home: b.home.score, away: b.away.score, period: b.period, display: b.display, state: b.state, lines: b.lines }) : null;
+      if (!verdict) break;
       if (dryRun) return true;
+      if (l.phase === "open") lockMarket(l, now);
       resolveMarket(l, verdict, now);
-      return true;
+      settled = true;
     }
+    if (settled) return true;
   }
   if (l.phase === "open" && now >= m.lockAt) {
     if (dryRun) return true;
@@ -948,7 +954,7 @@ export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationa
     l.market.liveRef = { event, micro, league: String(ref.league ?? "").slice(0, 8), at: now };
     l.market.gemini = { prob: prior, label: "it", asOf: new Date(now).toISOString(), live: true, eventTicker: event, contract: micro, source: "live" };
     // An empty line is filled from the live board on the next read (liveRefUpdate).
-    l.market.scoreRef = { event, line: kioskSafe(String(q.where ?? "")).slice(0, 60), at: now };
+    l.market.scoreRef = { event, line: kioskSafe(String(q.where ?? "")).slice(0, 60), at: 0 };
   }
   l.phase = "open";
   markOpen(l, now);
@@ -990,7 +996,8 @@ export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; jo
   // One game (a joint was given): its score follows the live board while the ladder runs.
   if (joint !== null && typeof q.event === "string" && q.event) {
     const rules = legRules(q.rules, legs.length);
-    l.market.scoreRef = { event: q.event.slice(0, 64), line: kioskSafe(String(q.where ?? "")).slice(0, 60), at: now, ...(rules ? { rules } : {}) };
+    // at: 0, so the first read happens on the next poll (then every 15 s).
+    l.market.scoreRef = { event: q.event.slice(0, 64), line: kioskSafe(String(q.where ?? "")).slice(0, 60), at: 0, ...(rules ? { rules } : {}) };
   }
   setDisplayPrice(l.market, ladders.activePrice(l.market.ladder));
   l.market.history = [yesPrice(l.market)];
@@ -1007,7 +1014,7 @@ export function selfSettling(l: Lobby, now: number): boolean {
   const m = l.market;
   const ref = m?.scoreRef;
   const rule = m?.ladder && ref?.rules?.[m.ladder.active];
-  if (!m || !ref?.bug || !rule || now - ref.at > 120_000) return false;
+  if (!m || !ref?.bug || !rule || now - (ref.bugAt ?? 0) > 120_000) return false;
   if (rule.kind === "next") {
     const b = ref.bug;
     if (b.home.score > rule.base.home && b.away.score > rule.base.away) return false;
@@ -1052,7 +1059,7 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | nul
   if (!m || (!ref && !sref)) return null;
   // The price follows the board while trading is open; the score also while the play runs (locked).
   const wantPrice = !!ref && l.phase === "open" && now - ref.at >= LIVE_REF_MS;
-  const wantScore = !!sref && (l.phase === "open" || l.phase === "locked") && (!sref.line || !sref.bug || now - sref.at >= LIVE_REF_MS);
+  const wantScore = !!sref && (l.phase === "open" || l.phase === "locked") && now - sref.at >= (sref.bug ? LIVE_REF_MS : 5_000);
   if (!wantPrice && !wantScore) return null;
   try {
     // Phones poll every second: never hold a read for long. The kept board if it is under 20 s old, else a new
@@ -1064,10 +1071,10 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | nul
     const micro = ref && g?.derived?.micros.find((x) => x.id === ref.micro);
     const line = g?.score ? whereLine(g).slice(0, 60) : undefined;
     const bug = g?.score
-      ? { league: g.league, home: { code: g.home.code, score: g.score.home, color: g.score.homeColor }, away: { code: g.away.code, score: g.score.away, color: g.score.awayColor }, display: g.score.display, state: g.score.state, ...(g.score.period ? { period: g.score.period } : {}) }
+      ? { league: g.league, home: { code: g.home.code, score: g.score.home, color: g.score.homeColor }, away: { code: g.away.code, score: g.score.away, color: g.score.awayColor }, display: g.score.display, state: g.score.state, ...(g.score.period ? { period: g.score.period } : {}), ...(g.score.lines ? { lines: g.score.lines } : {}) }
       : undefined;
     // The board's own time and liveness, not "now": a kept board can be minutes old, Gemini's list a snapshot.
-    return { ...(micro ? { prob: micro.p, asOf: b.asOf, live: b.live } : { prob: NaN }), line, bug };
+    return { prob: micro ? micro.p : NaN, asOf: b.asOf, live: b.live, line, bug };
   } catch {
     return null;
   }
@@ -1075,10 +1082,23 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | nul
 
 function applyLiveRef(l: Lobby, upd: LiveRefUpdate, now: number): void {
   const m = l.market;
-  if (m?.scoreRef) {
-    m.scoreRef.at = now;
-    if (upd.line) m.scoreRef.line = kioskSafe(upd.line);
-    if (upd.bug) m.scoreRef.bug = upd.bug;
+  const sref = m?.scoreRef;
+  if (sref) {
+    sref.at = now; // the last attempt (throttle); bugAt below is when the score itself was read
+    const readAt = upd.asOf ? Date.parse(upd.asOf) : NaN;
+    const at = Number.isFinite(readAt) ? Math.min(now, readAt) : now;
+    // Reads are made outside the lobby lock: never let an older board overwrite a newer score.
+    if (upd.bug && at >= (sref.bugAt ?? 0)) {
+      // First read: the rules were written from the board the ladder was priced on, which can be older than the
+      // score now. Anchor them to the score as trading opens, so a goal before the open does not settle a leg.
+      if (!sref.bug && sref.rules && m!.ladder && m!.ladder.active === 0) {
+        const now0 = { home: upd.bug.home.score, away: upd.bug.away.score };
+        sref.rules = sref.rules.map((r) => (r.kind === "win" ? r : { ...r, base: now0 }));
+      }
+      sref.bug = upd.bug;
+      sref.bugAt = at;
+      if (upd.line) sref.line = kioskSafe(upd.line);
+    }
   }
   if (!m?.liveRef || l.phase !== "open") return;
   m.liveRef.at = now;
