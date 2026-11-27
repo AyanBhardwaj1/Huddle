@@ -84,6 +84,7 @@ This README is the main reference for anyone working on the repo. The original s
 | QuickNode | **Live**: a QuickNode webhook watches the treasury's USDC account on devnet and delivers each deposit to `/api/quicknode/webhook`. The Streams filter is in the repo too. |
 | ElevenLabs | **Live**: Flash TTS announcer with per-sport and per-game voices, cached and pre-warmed. |
 | Gemini Prediction Markets | **Live**: public read API (no key), real prices in the replays and the demo game, Gemini odds mode. |
+| Micromarkets (Nov 27): ladders, `/live`, `/host`, `/solo`, `/math`, Live pick | **Built and tested on the `claude/intelligent-darwin-a3l7eu` branch, not deployed yet.** `npm test` and `npm run build` pass. `/live` needs outbound access to `api.gemini.com` and `site.api.espn.com` (both public, no key). Nothing new on the box needs a reflash. |
 | Coinbase Onramp (`MONEY_MODE=coinbase`) | Written against Coinbase's docs, not run (needs CDP keys). Solana is the money path we demo. |
 
 ---
