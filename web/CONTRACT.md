@@ -176,7 +176,8 @@ publicView `game.livePick` tells the TV to show "On right now".
 
 **Live score.** A question on a real game in progress (a one-game live ladder, a live-board question with `ref`)
 follows that game's score from the live board every 15 s while open or locked: publicView `market.score`
-(`"Broncos 5, Steelers 14 (2:00 - 2nd)"` or null), shown under the question on phones and in the TV's meta line.
+(`"Broncos 5, Steelers 14 (2:00 - 2nd)"` or null), shown under the question on phones and in the TV's meta line,
+and `market.scoreLines` (by period, away first: `"Q1 0-14  ·  Q2 5-10"`, or null) under the TV's question.
 The box gets it in its usual `score` object (scorebug: `homeShort`/`awayShort` are the team codes, away team first
 for US leagues, `clock` "2:00", `period` "2nd", `status` live/final/pre). Game cards gain `livePick` and `about`
 (the game's one-liner, also for cards that say "Coming soon"); the firmware ignores both.
