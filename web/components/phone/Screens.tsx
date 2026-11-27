@@ -611,6 +611,17 @@ export function ScorecardBlock({ l }: { l: Lobby }) {
         ))}
       </ul>
       {s.verdict && <Kinetic as="p" text={s.verdict} className="hd-q ph-verdict" stagger={40} />}
+      {s.blend != null && s.weights && s.n >= 2 && (
+        <p className="ph-hint ph-sc-blend">
+          Blend of all three, weighted by how each has called it: <b className="hd-num">{s.blend.toFixed(3)}</b>
+          {s.murphy ? (
+            <>
+              . The room’s calibration error is <b className="hd-num">{s.murphy.reliability.toFixed(3)}</b>
+            </>
+          ) : null}
+          .
+        </p>
+      )}
     </section>
   );
 }

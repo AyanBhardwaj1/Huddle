@@ -666,3 +666,5 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-hostbar svg { flex: none; color: var(--k-green); }
 .ph-hostbar:hover { color: var(--k-ink); }
 .ph-hostbar:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
+.ph-sc-blend { margin: 10px 0 0; }
+.ph-sc-blend b { color: var(--k-ink); }
