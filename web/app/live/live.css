@@ -63,6 +63,8 @@
 .lv-ladder-nums { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; font-size: 0.8125rem; color: var(--k-ink-2); }
 .lv-ladder-nums b { color: var(--k-ink); font-size: 0.9375rem; }
 .lv-ladder-auto { margin: 6px 0 0; font-size: 0.8125rem; color: var(--k-ink-muted); }
+.lv-lines { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 8px 0 0; font-size: 0.8125rem; color: var(--k-ink-2); }
+.lv-lines-p { color: var(--k-ink-muted); font-weight: 700; margin-right: 2px; }
 
 .lv-card-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: auto; }
 .lv-model { margin: 0; font-size: 0.8125rem; color: var(--k-ink-muted); line-height: 1.4; }

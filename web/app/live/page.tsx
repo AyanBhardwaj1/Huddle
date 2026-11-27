@@ -14,7 +14,7 @@ interface Team { code: string; name: string; short: string; prob: number | null 
 interface Game {
   id: string; league: string; title: string; startTime: string | null; live: boolean; url: string | null; volume: number | null;
   home: Team; away: Team; draw: number | null; derived: Derived | null;
-  score: { home: number; away: number; display: string; state: string } | null;
+  score: { home: number; away: number; display: string; state: string; lines?: { home: number[]; away: number[] } } | null;
   total?: { kind: "points"; mu: number; sigma: number } | { kind: "goals"; lambda: number; scored: number } | null;
 }
 interface LiveData { asOf: string; live: boolean; source: string; note: string; leagues: string[]; count: number; games: Game[] }
@@ -328,6 +328,15 @@ function GameCard({
         </div>
       )}
 
+      {g.score?.lines && g.score.lines.home.length > 0 && (
+        <p className="lv-lines hd-num">
+          {g.score.lines.home.map((h, i) => (
+            <span key={i}>
+              <span className="lv-lines-p">{periodTag(g.league, i, g.score!.lines!.home.length)}</span> {g.score!.lines!.away[i] ?? 0}-{h}
+            </span>
+          ))}
+        </p>
+      )}
       {trail.length >= 2 && <MiniLine points={trail} label={`${g.home.short} win price since you opened this page`} />}
       {g.total && (
         <p className="lv-total">
@@ -443,4 +452,12 @@ function MiniLine({ points, label }: { points: number[]; label: string }) {
       </span>
     </p>
   );
+}
+
+/** "Q1", "P2", "H1", "OT", "SO": the period's short tag for the by-period line. */
+function periodTag(league: string, i: number, n: number): string {
+  const L = league.toUpperCase();
+  const reg = L === "NHL" ? 3 : /^(EPL|UCL|MLS|NCAAM)$/.test(L) ? 2 : 4;
+  if (i >= reg) return L === "NHL" && i === n - 1 && i >= reg + 1 ? "SO" : i === reg ? "OT" : `${i - reg + 1}OT`;
+  return `${L === "NHL" ? "P" : reg === 2 ? "H" : "Q"}${i + 1}`;
 }
