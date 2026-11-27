@@ -98,6 +98,7 @@ export function MarketCard({ l, m, serverNow, actions }: { l: Lobby; m: Mkt; ser
               <span className="tnum">{m.score}</span>
             </p>
           )}
+          {m.score && m.scoreLines && <p className="ph-livelines">{m.scoreLines}</p>}
         </div>
         {ring && cd && (
           <LockRing compact fraction={cd.fraction} label={cd.label} state={cd.urgent ? "urgent" : "open"} size="3.5rem" className="ph-ring" />
