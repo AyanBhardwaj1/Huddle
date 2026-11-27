@@ -507,3 +507,28 @@ test("scorecard: the Hedge blend learns who to trust over the night", () => {
   assert.ok(c.blend! < c.room!, "the blend beats the coin-flip room");
   assert.equal(buildScorecard([]).blend, null);
 });
+
+import { pickFrom, shortName, type LiveGame } from "../lib/liveBoard.ts";
+
+test("live pick: the most uncertain moment of the busiest game in progress", () => {
+  const mk = (id: string, live: boolean, volume: number, ps: number[]): LiveGame => ({
+    id, league: "NBA", title: id, startTime: null, live, url: null, volume,
+    home: { code: "H", name: "Home", prob: 0.6, short: "Home" }, away: { code: "A", name: "Away", prob: 0.4, short: "Away" }, draw: null,
+    score: live ? { home: 50, away: 48, display: "5:00 - 3rd", state: "in" } : null,
+    derived: { sport: "basketball", fair: { home: 0.6, away: 0.4, draw: 0, overround: 0 }, model: "m", micros: ps.map((p, i) => ({ id: `m${i}`, label: `Moment ${id}${i}`, p, how: "h" })), ladder: null },
+  });
+  const pick = pickFrom([mk("busy-pre", false, 9e5, [0.5]), mk("live", true, 100, [0.95, 0.31, 0.62, 0.05]), mk("live-small", true, 10, [0.5])])!;
+  assert.equal(pick.text, "Away at Home: moment live2", "in progress beats volume; 62% is closest to a coin flip");
+  assert.match(pick.rationale, /Away 48, Home 50 \(5:00 - 3rd\)/);
+  assert.equal(pickFrom([]), null);
+  assert.equal(shortName("St. John's Red Storm"), "Red Storm");
+  assert.equal(shortName("Boston Bruins"), "Bruins");
+});
+
+test("live pick on the box: offered first by games with livePick", async () => {
+  const lobby = await import("../lib/lobby.ts");
+  const l = await lobby.createLobby("lp1", "live-night", "market");
+  assert.equal(lobby.momentsFor(l)[0]!.id, "moment:live_pick");
+  const other = await lobby.createLobby("lp2", "football", "market");
+  assert.ok(!lobby.momentsFor(other).some((m) => m.id === "moment:live_pick"));
+});

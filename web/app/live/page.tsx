@@ -7,6 +7,7 @@ import { api, usePoll } from "@/components/client";
 import { Icon, Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
 import type { Derived } from "@/lib/micro/derive";
+import { questionFor } from "@/lib/micro/derive";
 
 interface Team { code: string; name: string; short: string; prob: number | null }
 interface Game {
@@ -218,7 +219,7 @@ function GameCard({ g, time, open }: { g: Game; time: Intl.DateTimeFormat; open:
               </span>
               <b className="hd-num">{pct(m.p)}</b>
               {open && (
-                <button type="button" className="lv-open" onClick={() => open(m.label, m.p, `${m.how}. ${d.model}`)} aria-label={`Open in my party: ${m.label}, ${pct(m.p)}`}>
+                <button type="button" className="lv-open" onClick={() => open(questionFor(g, m.label), m.p, `${m.how}. ${d.model}`)} aria-label={`Open in my party: ${m.label}, ${pct(m.p)}`}>
                   <Icon name="plus" size={14} /> Open in my party
                 </button>
               )}

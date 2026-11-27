@@ -1,0 +1,89 @@
+// The live board's data, shared by GET /api/live, the /live page and the box's "Live pick" call:
+// Gemini's live sports moneylines (lib/gemini.ts), ESPN's live score and clock (lib/espn.ts), and the
+// micromarkets the scoring models derive from them (lib/micro/derive.ts).
+import { DISCOVERY_LEAGUES, discoverMarkets, type DiscoveredGame } from "./gemini";
+import { findGame, scoreboard, ESPN_PATH, type LiveState } from "./espn";
+import { deriveInPlay, deriveMicros, questionFor, type Derived } from "./micro/derive";
+export { questionFor };
+
+export const LIVE_DEFAULT_LEAGUES = DISCOVERY_LEAGUES.filter((l) => l !== "MLB");
+
+export interface LiveGame {
+  id: string;
+  league: string;
+  title: string;
+  startTime: string | null;
+  /** In progress right now (ESPN), not just trading today. */
+  live: boolean;
+  url: string | null;
+  volume: number | null;
+  home: { code: string; name: string; prob: number | null; short: string };
+  away: { code: string; name: string; prob: number | null; short: string };
+  draw: number | null;
+  score: { home: number; away: number; display: string; state: string } | null;
+  derived: Derived | null;
+}
+
+export interface LiveBoard {
+  asOf: string;
+  live: boolean;
+  source: string;
+  note: string;
+  leagues: string[];
+  games: LiveGame[];
+}
+
+export async function liveBoard(opts: { leagues?: string[]; limit?: number } = {}): Promise<LiveBoard> {
+  const d = await discoverMarkets({ leagues: opts.leagues?.length ? opts.leagues : [...LIVE_DEFAULT_LEAGUES] });
+  const present = [...new Set(d.games.map((g) => g.league))].filter((l) => ESPN_PATH[l]);
+  const boards: Record<string, LiveState[]> = Object.fromEntries(await Promise.all(present.map(async (l) => [l, await scoreboard(l)] as const)));
+  const games = d.games
+    .filter((g) => g.home && g.away && (g.home.prob !== null || g.away.prob !== null))
+    .map((g) => toLiveGame(g, boards[g.league] ?? []))
+    // In progress first, then the busiest markets, then the soonest.
+    .sort((a, b) => Number(b.live) - Number(a.live) || (b.volume ?? 0) - (a.volume ?? 0) || (a.startTime ?? "").localeCompare(b.startTime ?? ""))
+    .slice(0, opts.limit ?? 48);
+  return { asOf: d.asOf, live: d.live, source: d.source, note: d.note, leagues: [...new Set(d.games.map((g) => g.league))], games };
+}
+
+function toLiveGame(g: DiscoveredGame, board: LiveState[]): LiveGame {
+  const names = { home: shortName(g.home!.name), away: shortName(g.away!.name) };
+  const st = findGame(board, g.home!, g.away!);
+  const q = { home: g.home!.prob, away: g.away!.prob, draw: g.draw };
+  const derived = st?.state === "post" ? null : st?.state === "in" ? deriveInPlay(g.league, q, names, st) : deriveMicros(g.league, q, names);
+  return {
+    id: g.base, league: g.league, title: g.title, startTime: g.startTime, live: st ? st.state === "in" : false, url: g.url ?? null, volume: g.volume,
+    home: { ...g.home!, short: names.home }, away: { ...g.away!, short: names.away }, draw: g.draw,
+    score: st && st.state !== "pre" ? { home: st.homeScore, away: st.awayScore, display: st.display, state: st.state } : null,
+    derived,
+  };
+}
+
+/**
+ * The box's "Live pick": the most uncertain micromarket (closest to 50%) in the busiest game in progress, or in
+ * the busiest upcoming game when nothing is live. Null when Gemini has nothing to price.
+ */
+export function pickFrom(games: LiveGame[]): { text: string; prior: number; rationale: string; game: string } | null {
+  const ranked = [...games].filter((g) => g.derived && g.derived.micros.length).sort((a, b) => Number(b.live) - Number(a.live) || (b.volume ?? 0) - (a.volume ?? 0));
+  const g = ranked[0];
+  if (!g?.derived) return null;
+  const m = [...g.derived.micros].filter((x) => x.p > 0.08 && x.p < 0.92).sort((a, b) => Math.abs(a.p - 0.5) - Math.abs(b.p - 0.5))[0];
+  if (!m) return null;
+  const where = g.score ? `${g.away.short} ${g.score.away}, ${g.home.short} ${g.score.home} (${g.score.display})` : `${g.away.short} at ${g.home.short}`;
+  return { text: questionFor(g, m.label), prior: m.p, rationale: `${where}: ${m.how}. ${g.derived.model}`, game: g.title };
+}
+
+
+export async function pickLiveMoment(): Promise<ReturnType<typeof pickFrom>> {
+  return pickFrom((await liveBoard({ limit: 120 })).games);
+}
+
+/** "Boston Bruins" -> "Bruins", "St. John's Red Storm" -> "Red Storm" (the nickname reads best in a label). */
+export function shortName(name: string): string {
+  const w = name.trim().split(/\s+/);
+  if (w.length <= 1) return name;
+  const two = ["Red Storm", "Blue Devils", "Tar Heels", "Red Wings", "Maple Leafs", "Blue Jackets", "Golden Knights", "Trail Blazers", "Black Bears", "Demon Deacons", "River Hawks", "Golden Bears", "Crimson Tide", "Sun Devils", "Green Wave", "Golden Gophers", "Nittany Lions", "Fighting Irish", "Horned Frogs", "Mean Green", "Red Raiders", "Yellow Jackets", "Scarlet Knights", "Blue Raiders", "Golden Flashes", "Golden Eagles", "Red Wolves", "Ragin' Cajuns", "Thundering Herd", "Wolf Pack", "Rainbow Warriors", "Mountain Hawks", "Big Red", "Blue Hose", "Golden Griffins", "Purple Eagles"];
+  const last2 = w.slice(-2).join(" ");
+  if (two.includes(last2)) return last2;
+  return w[w.length - 1]!;
+}

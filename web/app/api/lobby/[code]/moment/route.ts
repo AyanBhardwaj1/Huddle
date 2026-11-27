@@ -2,7 +2,9 @@
 // "Call it": opens a market for a moment right now (between questions only). Same as the kiosk's moment:<kind>
 // buttons; needs x-kiosk-key when KIOSK_KEY is set. GET lists the moments the lobby's game offers.
 import { checkKioskKey, handle, json, readBody } from "@/lib/http";
-import { ApiError, getLobby, momentsFor, mutate, openMoment } from "@/lib/lobby";
+import { ApiError, getLobby, LIVE_PICK, momentsFor, mutate, openCustom, openMoment } from "@/lib/lobby";
+import { getGame } from "@/lib/games";
+import { pickLiveMoment } from "@/lib/liveBoard";
 import * as lmsr from "@/lib/lmsr";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +23,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
     checkKioskKey(req);
     const { code } = await params;
     const body = await readBody(req);
-    const l = await mutate(code, (lobby, now) => openMoment(lobby, String(body.kind ?? body.id ?? ""), now));
+    const kind = String(body.kind ?? body.id ?? "").replace(/^moment:/, "");
+    // "Live pick": a micromarket from a real game in progress (network first, then the lobby lock).
+    const pick = kind === LIVE_PICK ? await pickLiveMoment() : null;
+    if (kind === LIVE_PICK && !pick) throw new ApiError(400, "No live game to pick from right now");
+    const l = await mutate(code, (lobby, now) => {
+      if (pick) {
+        if (!getGame(lobby.gameId)?.livePick) throw new ApiError(400, "This game does not offer live picks");
+        openCustom(lobby, { text: pick.text, prior: pick.prior, rationale: pick.rationale, lockSecs: 30, label: "Live pick" }, now);
+      } else openMoment(lobby, kind, now);
+    });
     const m = l.market!;
     return json({
       ok: true,

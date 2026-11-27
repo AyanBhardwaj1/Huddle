@@ -346,3 +346,8 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
   }
   return deriveMicros(league, q, names);
 }
+
+/** "Cornhuskers at Hawkeyes: a one-score finish (8 or fewer)" (a party needs to know which game). */
+export function questionFor(g: { home: { short: string }; away: { short: string } }, label: string): string {
+  return `${g.away.short} at ${g.home.short}: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+}

@@ -68,6 +68,8 @@ export interface Game {
   sport?: "nfl" | "soccer" | "nba";
   /** "Call it" moment kinds the kiosk offers for this game (see MOMENT_KINDS in lib/moments.ts). */
   moments?: string[];
+  /** Offer the "Live pick" call: a micromarket from a real game in progress, priced from Gemini's live odds (lib/liveBoard.ts). */
+  livePick?: boolean;
   /** Real replayed games: league label, local date of the game, and where the play-by-play came from (from the replay file). */
   league?: string;
   date?: string;

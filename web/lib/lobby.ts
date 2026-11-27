@@ -930,11 +930,15 @@ export function sportOf(game: Game | undefined): MomentSport {
 export function momentsFor(l: Lobby): { id: string; label: string }[] {
   const game = getGame(l.gameId);
   const sport = sportOf(game);
-  return (game?.moments ?? [])
+  const list = (game?.moments ?? [])
     .map((k) => findMoment(sport, k))
     .filter((m): m is NonNullable<typeof m> => !!m)
     .map((m) => ({ id: `moment:${m.kind}`, label: kioskSafe(m.label).slice(0, 11) }));
+  return game?.livePick ? [{ id: `moment:${LIVE_PICK}`, label: "Live pick" }, ...list] : list;
 }
+
+/** The "Live pick" call (games with livePick): the box asks lib/liveBoard.ts for a live micromarket. */
+export const LIVE_PICK = "live_pick";
 
 /**
  * The host called a moment on the kiosk: open a market for it right now (no question may be running).
