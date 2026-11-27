@@ -189,3 +189,5 @@
 @media (prefers-reduced-motion: no-preference) { .hs-tag-live::before { animation: hs-pulse 1.6s ease-in-out infinite; } }
 @keyframes hs-pulse { 50% { opacity: 0.35; } }
 @media (max-width: 560px) { .hs-game { min-height: 0; } }
+/* A live moment that settles itself from the score: the host does not have to tap the result. */
+.hs-auto { display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 6px; background: var(--k-well); color: var(--k-ink-muted); font-size: 0.6875rem; font-weight: 700; vertical-align: 1px; }

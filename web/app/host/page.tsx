@@ -559,7 +559,10 @@ function LiveMoments({ code }: { code: string }) {
             <ul className="hs-livem-list">
               {g.derived.micros.map((m) => (
                 <li key={m.id}>
-                  <span className="hs-livem-label">{m.label}</span>
+                  <span className="hs-livem-label">
+                    {m.label}
+                    {"rule" in m && m.rule ? <span className="hs-auto" title="Settles itself from the live score">Auto-settles</span> : null}
+                  </span>
                   <b className="hd-num">{Math.round(m.p * 100)}%</b>
                   <button type="button" className="hs-call hs-livem-open hd-press" disabled={!!busy} onClick={() => open(m.id, m.label, m.p, m.how)}>
                     {busy === m.label ? "Opening…" : "Open"}
