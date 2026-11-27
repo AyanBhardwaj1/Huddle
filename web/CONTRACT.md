@@ -189,10 +189,10 @@ screen says "The live score settles it, or tap it now" and keeps its `resolve:*`
 the final whistle; the host can call it sooner). The subtitle falls back to "Watch the play, then tap what
 happened" if the score has not been read for two minutes, or if both teams scored between two reads of a
 next-goal leg. The tip pill of a linked ladder is `{label: "All legs", text: "30% vs 27% apart"}`. A single
-live-board question (`/custom` with `ref`) adopts its moment's rule from the board on the first read (micros in
-`/api/live` carry `rule`: also `{kind: "margin", max}`, `{kind: "ot", regulation}`, `{kind: "more", base}`,
-`{kind: "total", n}`, `{kind: "segTotal", period, base, n}`), so `market.scoreSettles` can turn true a moment
-after the open.
+live-board question (`/custom` with `ref`) settles itself when it is sent with its moment's `rule` (micros in
+`/api/live` carry it: also `{kind: "margin", max}`, `{kind: "ot", regulation}`, `{kind: "more", base, regulation?}`,
+`{kind: "total", n, regulation?}`, `{kind: "segTotal", period, base, n}`; `next` may carry `regulation`). Rules are
+anchored to the score at the first read, except pregame ones (`pre: true`, written from 0-0 before kickoff).
 
 | Route | Body | Returns |
 |---|---|---|

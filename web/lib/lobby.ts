@@ -922,7 +922,7 @@ function stepLadder(l: Lobby, m: Market, outcome: Side, now: number): boolean {
  * A micromarket from the live board (/live): the host opens a question on a real game in progress, priced at the
  * model's fair value derived from Gemini's live price. Between questions only; the host taps the result.
  */
-export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationale?: unknown; lockSecs?: unknown; label?: unknown; ref?: unknown; where?: unknown }, now: number): void {
+export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationale?: unknown; lockSecs?: unknown; label?: unknown; ref?: unknown; where?: unknown; rule?: unknown }, now: number): void {
   if (l.phase !== "lobby" && l.phase !== "result") throw new ApiError(400, l.phase === "ended" ? "This session has ended" : "Finish the current question first");
   const game = getGame(l.gameId);
   if (!game) throw new ApiError(400, "Unknown game");
@@ -955,8 +955,10 @@ export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationa
     const micro = ref.micro.slice(0, 24);
     l.market.liveRef = { event, micro, league: String(ref.league ?? "").slice(0, 8), at: now };
     l.market.gemini = { prob: prior, label: "it", asOf: new Date(now).toISOString(), live: true, eventTicker: event, contract: micro, source: "live" };
-    // An empty line is filled from the live board on the next read (liveRefUpdate).
-    l.market.scoreRef = { event, line: kioskSafe(String(q.where ?? "")).slice(0, 60), at: 0 };
+    // An empty line is filled from the live board on the next read (liveRefUpdate). The moment's settlement rule
+    // comes with the question (the same derivation that priced it), and is anchored to the score at the first read.
+    const rules = legRules(q.rule === undefined ? undefined : [q.rule], 1);
+    l.market.scoreRef = { event, line: kioskSafe(String(q.where ?? "")).slice(0, 60), at: 0, ...(rules ? { rules } : {}) };
   }
   l.phase = "open";
   markOpen(l, now);
@@ -1030,13 +1032,21 @@ function legRules(raw: unknown, n: number): LegRule[] | undefined {
   const int = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 && (x as number) < 1000 ? (x as number) : null);
   const out: LegRule[] = [];
   for (const r of raw as Record<string, unknown>[]) {
-    const team = r?.team === "home" || r?.team === "away" ? r.team : null;
-    const b = r?.base as Record<string, unknown> | undefined;
-    const base = b && int(b.home) !== null && int(b.away) !== null ? { home: b.home as number, away: b.away as number } : null;
-    if (!team) return undefined;
-    if (r.kind === "win") out.push({ kind: "win", team });
-    else if (r.kind === "next" && base) out.push({ kind: "next", team, base });
-    else if (r.kind === "segment" && base && int(r.period) !== null && (r.period as number) > 0) out.push({ kind: "segment", team, period: r.period as number, base });
+    if (!r || typeof r !== "object") return undefined;
+    const team = r.team === "home" || r.team === "away" ? r.team : null;
+    const b = r.base as Record<string, unknown> | undefined;
+    const base = b && typeof b === "object" && int(b.home) !== null && int(b.away) !== null ? { home: b.home as number, away: b.away as number } : null;
+    const reg = int(r.regulation) !== null && (r.regulation as number) >= 1 && (r.regulation as number) <= 10 ? { regulation: r.regulation as number } : {};
+    const pre = r.pre === true ? { pre: true } : {};
+    const period = int(r.period) !== null && (r.period as number) > 0 ? (r.period as number) : null;
+    if (r.kind === "win" && team) out.push({ kind: "win", team });
+    else if (r.kind === "next" && team && base) out.push({ kind: "next", team, base, ...reg, ...pre });
+    else if (r.kind === "segment" && team && base && period) out.push({ kind: "segment", team, period, base, ...pre });
+    else if (r.kind === "margin" && int(r.max) !== null) out.push({ kind: "margin", max: r.max as number });
+    else if (r.kind === "ot" && reg.regulation) out.push({ kind: "ot", regulation: reg.regulation });
+    else if (r.kind === "more" && int(r.base) !== null) out.push({ kind: "more", base: r.base as number, ...reg });
+    else if (r.kind === "total" && int(r.n) !== null) out.push({ kind: "total", n: r.n as number, ...reg });
+    else if (r.kind === "segTotal" && period && int(r.base) !== null && int(r.n) !== null) out.push({ kind: "segTotal", period, base: r.base as number, n: r.n as number });
     else return undefined;
   }
   return out;
@@ -1052,10 +1062,12 @@ const LIVE_REF_MS = 15_000;
  * An open live-board question: re-derive its moment from the live board (the Gemini price and the score may have
  * moved) and put that beside the room's price, like a Gemini quote. Never throws; null = nothing to change.
  */
-type LiveRefUpdate = { prob: number; asOf?: string; live?: boolean; line?: string; bug?: NonNullable<Market["scoreRef"]>["bug"]; rule?: LegRule };
+type LiveRefUpdate = { prob: number; asOf?: string; scoresAt?: string; live?: boolean; line?: string; bug?: NonNullable<Market["scoreRef"]>["bug"] };
 
 /** A rule re-based on the score as trading opens (its base was the score on the board it was derived from). */
 function anchorRule(r: LegRule, bug: NonNullable<NonNullable<Market["scoreRef"]>["bug"]>): LegRule {
+  // A pregame rule ("lead at half" from 0-0) means the whole game: never re-based on an in-play score.
+  if ("pre" in r && r.pre) return r;
   const now0 = { home: bug.home.score, away: bug.away.score };
   if (r.kind === "segment" || r.kind === "next") return { ...r, base: now0 };
   if (r.kind === "more" || r.kind === "segTotal") return { ...r, base: now0.home + now0.away };
@@ -1084,7 +1096,8 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | nul
       ? { league: g.league, home: { code: g.home.code, score: g.score.home, color: g.score.homeColor }, away: { code: g.away.code, score: g.score.away, color: g.score.awayColor }, display: g.score.display, state: g.score.state, ...(g.score.period ? { period: g.score.period } : {}), ...(g.score.lines ? { lines: g.score.lines } : {}) }
       : undefined;
     // The board's own time and liveness, not "now": a kept board can be minutes old, Gemini's list a snapshot.
-    return { prob: micro ? micro.p : NaN, asOf: b.asOf, live: b.live, line, bug, ...(micro && micro.rule ? { rule: micro.rule } : {}) };
+    // The score's own read time (the board's ESPN read), not Gemini's discovery time.
+    return { prob: micro ? micro.p : NaN, asOf: b.asOf, scoresAt: b.scoresAt ?? b.asOf, live: b.live, line, bug };
   } catch {
     return null;
   }
@@ -1095,15 +1108,13 @@ function applyLiveRef(l: Lobby, upd: LiveRefUpdate, now: number): void {
   const sref = m?.scoreRef;
   if (sref) {
     sref.at = now; // the last attempt (throttle); bugAt below is when the score itself was read
-    const readAt = upd.asOf ? Date.parse(upd.asOf) : NaN;
+    const readAt = upd.scoresAt ? Date.parse(upd.scoresAt) : NaN;
     const at = Number.isFinite(readAt) ? Math.min(now, readAt) : now;
     // Reads are made outside the lobby lock: never let an older board overwrite a newer score.
     if (upd.bug && at >= (sref.bugAt ?? 0)) {
       // First read: the rules were written from the board the ladder was priced on, which can be older than the
       // score now. Anchor them to the score as trading opens, so a goal before the open does not settle a leg.
       if (!sref.bug && sref.rules && (!m!.ladder || m!.ladder.active === 0)) sref.rules = sref.rules.map((r) => anchorRule(r, upd.bug!));
-      // A single live question takes its moment's rule from the board (the same derivation that priced it).
-      if (!sref.rules && !m!.ladder && upd.rule) sref.rules = [anchorRule(upd.rule, upd.bug)];
       sref.bug = upd.bug;
       sref.bugAt = at;
       if (upd.line) sref.line = kioskSafe(upd.line);

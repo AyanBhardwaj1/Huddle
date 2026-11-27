@@ -19,7 +19,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
     const l = await mutate(code, (lobby, now) =>
       lad
         ? openLiveLadder(lobby, { game: lad.game, legs: lad.legs, joint: lad.joint, rationale: lad.rationale, event: lad.event, where: lad.where, rules: lad.rules }, now)
-        : openCustom(lobby, { text: body.text, prior: body.prior, rationale: body.rationale, lockSecs: body.lockSecs, label: body.label, ref: body.ref, where: body.where }, now),
+        : openCustom(lobby, { text: body.text, prior: body.prior, rationale: body.rationale, lockSecs: body.lockSecs, label: body.label, ref: body.ref, where: body.where, rule: body.rule }, now),
     );
     const m = l.market!;
     return json({ ok: true, market: { text: m.text, yesCents: lmsr.toCents(lmsr.priceYes(m.yes, m.no, m.b)), lockIn: Math.max(0, Math.ceil((m.lockAt - Date.now()) / 1000)) } });

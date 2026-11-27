@@ -44,7 +44,7 @@ function useMyParty(): Party | null {
   return { code, ready: data.screen === "lobby" || data.screen === "result" };
 }
 
-type Opener = (text: string, prior: number, rationale: string, ref: { event: string; micro: string; league: string }) => Promise<void>;
+type Opener = (text: string, prior: number, rationale: string, ref: { event: string; micro: string; league: string }, rule?: unknown) => Promise<void>;
 type LadderOpener = (body: ReturnType<typeof ladderBody>) => Promise<void>;
 
 export default function LivePage() {
@@ -149,10 +149,10 @@ export default function LivePage() {
       setNote({ text: (e as Error).message, ok: false });
     }
   };
-  const open: Opener = async (text, prior, rationale, ref) => {
+  const open: Opener = async (text, prior, rationale, ref, rule) => {
     if (!party) return;
     try {
-      await api(`/api/lobby/${party.code}/custom`, { body: { text, prior, rationale, lockSecs: 30, label: "Live", ref } });
+      await api(`/api/lobby/${party.code}/custom`, { body: { text, prior, rationale, lockSecs: 30, label: "Live", ref, ...(rule ? { rule } : {}) } });
       setNote({ text: `Open in party ${party.code}: “${text}?” at ${pct(prior)}. Settle it from your host screen.`, ok: true });
     } catch (e) {
       setNote({ text: (e as Error).message, ok: false });
@@ -332,7 +332,7 @@ function GameCard({
         <p className="lv-lines hd-num">
           {g.score.lines.home.map((h, i) => (
             <span key={i}>
-              <span className="lv-lines-p">{periodTag(g.league, i, g.score!.lines!.home.length)}</span> {g.score!.lines!.away[i] ?? 0}-{h}
+              <span className="lv-lines-p">{periodTag(g.league, i, g.score!.lines!.home.length, g.score!.display)}</span> {g.score!.lines!.away[i] ?? 0}-{h}
             </span>
           ))}
         </p>
@@ -366,7 +366,7 @@ function GameCard({
               <b className="hd-num">{pct(m.p)}</b>
               <span className="lv-m-actions">
                 {open && (
-                  <button type="button" className="lv-open" onClick={() => open(questionFor(g, m.label), m.p, `${whereLine(g)}: ${m.how}. ${d.model}`, { event: g.id, micro: m.id, league: g.league })} aria-label={`Open in my party: ${m.label}, ${pct(m.p)}`}>
+                  <button type="button" className="lv-open" onClick={() => open(questionFor(g, m.label), m.p, `${whereLine(g)}: ${m.how}. ${d.model}`, { event: g.id, micro: m.id, league: g.league }, (m as { rule?: unknown }).rule)} aria-label={`Open in my party: ${m.label}, ${pct(m.p)}`}>
                     <Icon name="plus" size={14} /> Open in my party
                   </button>
                 )}
@@ -455,9 +455,10 @@ function MiniLine({ points, label }: { points: number[]; label: string }) {
 }
 
 /** "Q1", "P2", "H1", "OT", "SO": the period's short tag for the by-period line. */
-function periodTag(league: string, i: number, n: number): string {
+function periodTag(league: string, i: number, n: number, display = ""): string {
   const L = league.toUpperCase();
   const reg = L === "NHL" ? 3 : /^(EPL|UCL|MLS|NCAAM)$/.test(L) ? 2 : 4;
-  if (i >= reg) return L === "NHL" && i === n - 1 && i >= reg + 1 ? "SO" : i === reg ? "OT" : `${i - reg + 1}OT`;
+  // A regular-season shootout is the last entry and ESPN says so ("Final/SO"); playoff overtimes are 2OT, 3OT...
+  if (i >= reg) return L === "NHL" && i === n - 1 && i >= reg + 1 && /SO/.test(display) ? "SO" : i === reg ? "OT" : `${i - reg + 1}OT`;
   return `${L === "NHL" ? "P" : reg === 2 ? "H" : "Q"}${i + 1}`;
 }

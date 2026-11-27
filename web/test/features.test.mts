@@ -953,7 +953,7 @@ test("live ladder: a result the score already shows never trades; the rules anch
   assert.equal(totalMoney(l), deposited(l));
 });
 
-test("a single live question settles itself from the score (its moment's rule, anchored at the open)", async () => {
+test("a single live question settles itself from the score (the rule it was opened with, anchored at the open)", async () => {
   const { kvSet } = await import("../lib/store.ts");
   const keep = (score: Record<string, unknown>) => kvSet("live:board:last", JSON.stringify({
     at: Date.now(),
@@ -966,7 +966,7 @@ test("a single live question settles itself from the score (its moment's rule, a
   }), { px: 600_000 });
   await keep({ home: 1, away: 1, display: "70'", state: "in", period: 2 }); // a goal since the board priced it (base 1)
   const { code } = await setup("live-night");
-  await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Another goal before the end?", prior: 0.6, lockSecs: 30, ref: { event: "EPL-ONE", micro: "more", league: "EPL" } }, now));
+  await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Another goal before the end?", prior: 0.6, lockSecs: 30, ref: { event: "EPL-ONE", micro: "more", league: "EPL" }, rule: { kind: "more", base: 1 } }, now));
   let l = (await lobby.getLobby(code))!;
   assert.equal(l.phase, "open", "anchored at 1-1: the 70th-minute goal does not settle it");
   assert.deepEqual(l.market!.scoreRef!.rules, [{ kind: "more", base: 2 }]);
@@ -998,4 +998,34 @@ test("box scorebug on a live soccer question: home team first, the minute as the
     { l: s.score?.homeShort, ls: s.score?.homeScore, r: s.score?.awayShort, rs: s.score?.awayScore, c: s.score?.clock, p: s.score?.period, col: s.score?.homeColor },
     { l: "CHE", ls: 1, r: "NFO", rs: 2, c: "68'", p: "", col: "#034694" },
   );
+});
+
+test("live ladder rules from a request keep hockey's regulation-only next goal, and pregame rules are not re-anchored", async () => {
+  const { kvSet } = await import("../lib/store.ts");
+  const keep = (id: string, league: string, score: Record<string, unknown>) => kvSet("live:board:last", JSON.stringify({
+    at: Date.now(),
+    board: { asOf: new Date(Date.now()).toISOString(), live: true, source: "live", note: "", leagues: [league], games: [{
+      id, league, title: "A vs B", startTime: null, live: true, url: null, volume: 1,
+      home: { code: "B", name: "B", prob: 0.5, short: "B" }, away: { code: "A", name: "A", prob: 0.5, short: "A" }, draw: null,
+      score, derived: { sport: "x", fair: { home: 0.5, away: 0.5, draw: 0, overround: 0 }, model: "m", micros: [], ladder: null },
+    }] },
+  }), { px: 600_000 });
+  const legs = [{ text: "B score next", tag: "Next", prior: 0.45 }, { text: "B win", tag: "Win", prior: 0.5 }];
+  // Hockey, 2-2 into overtime: B's OT winner is not "the next goal" the model priced.
+  await keep("NHL-OT", "NHL", { home: 2, away: 2, display: "End of 3rd", state: "in", period: 3, lines: { home: [1, 1, 0], away: [1, 0, 1] } });
+  const h = await setup("live-night");
+  await lobby.mutate(h.code, (x, now) => lobby.openLiveLadder(x, { game: "A at B", event: "NHL-OT", joint: 0.3, legs, rules: [{ kind: "next", team: "home", base: { home: 2, away: 2 }, regulation: 3 }, { kind: "win", team: "home" }] }, now));
+  let l = (await lobby.getLobby(h.code))!;
+  assert.equal((l.market!.scoreRef!.rules![0] as { regulation?: number }).regulation, 3);
+  advance(31_000);
+  await keep("NHL-OT", "NHL", { home: 3, away: 2, display: "Final/OT", state: "post", period: 4, lines: { home: [1, 1, 0, 1], away: [1, 0, 1, 0] } });
+  advance(16_000);
+  l = (await lobby.getLobby(h.code))!;
+  assert.deepEqual(l.market!.ladder!.legs.map((g) => g.outcome), ["no", "yes"]);
+  // Pregame "lead at half" opened before kickoff, first read at 7-0: still the whole first half from 0-0.
+  await keep("NFL-PRE", "NFL", { home: 7, away: 0, display: "9:00 - 1st", state: "in", period: 1 });
+  const p = await setup("live-night");
+  await lobby.mutate(p.code, (x, now) => lobby.openLiveLadder(x, { game: "A at B", event: "NFL-PRE", joint: 0.3, legs, rules: [{ kind: "segment", team: "home", period: 2, base: { home: 0, away: 0 }, pre: true }, { kind: "win", team: "home" }] }, now));
+  l = (await lobby.getLobby(p.code))!;
+  assert.deepEqual((l.market!.scoreRef!.rules![0] as { base: unknown }).base, { home: 0, away: 0 });
 });

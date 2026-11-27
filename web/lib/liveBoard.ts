@@ -3,7 +3,7 @@
 // micromarkets the scoring models derive from them (lib/micro/derive.ts).
 import { DISCOVERY_LEAGUES, discoverMarkets, fetchMoneyline, fetchTotals, type DiscoveredGame } from "./gemini";
 import { findGame, scoreboard, ESPN_PATH, type LiveState } from "./espn";
-import { deriveInPlay, deriveMicros, fitGoals, fitTotal, goalsMicros, ladderBody, questionFor, totalsMicros, whereLine, type Derived } from "./micro/derive";
+import { deriveInPlay, deriveMicros, type LegRule, fitGoals, fitTotal, goalsMicros, ladderBody, questionFor, totalsMicros, whereLine, type Derived } from "./micro/derive";
 import { kvGet, kvSet } from "./store";
 export { questionFor };
 
@@ -37,6 +37,8 @@ export interface LiveGame {
 
 export interface LiveBoard {
   asOf: string;
+  /** When the scores were read (ESPN, at the board's build); asOf is Gemini's discovery time, which is cached. */
+  scoresAt?: string;
   live: boolean;
   source: string;
   note: string;
@@ -74,7 +76,7 @@ export async function liveBoard(opts: { leagues?: string[]; limit?: number } = {
     // In progress first, then the busiest markets, then the soonest.
     .sort((a, b) => Number(b.live) - Number(a.live) || (b.volume ?? 0) - (a.volume ?? 0) || (a.startTime ?? "").localeCompare(b.startTime ?? ""))
     .slice(0, opts.limit ?? 48);
-  return { asOf: d.asOf, live: d.live, source: d.source, note: d.note, leagues: [...new Set(d.games.map((g) => g.league))], games };
+  return { asOf: d.asOf, scoresAt: new Date().toISOString(), live: d.live, source: d.source, note: d.note, leagues: [...new Set(d.games.map((g) => g.league))], games };
 }
 
 function toLiveGame(g: DiscoveredGame, board: LiveState[], ladder: { line: number; p: number }[] | null = null): LiveGame {
@@ -118,14 +120,14 @@ function toLiveGame(g: DiscoveredGame, board: LiveState[], ladder: { line: numbe
  * The box's "Live pick": the most uncertain micromarket (closest to 50%) in the busiest game in progress, or in
  * the busiest upcoming game when nothing is live. Null when Gemini has nothing to price.
  */
-export function pickFrom(games: LiveGame[]): { text: string; prior: number; rationale: string; game: string; ref: { event: string; micro: string; league: string }; where: string } | null {
+export function pickFrom(games: LiveGame[]): { text: string; prior: number; rationale: string; game: string; ref: { event: string; micro: string; league: string }; where: string; rule?: LegRule } | null {
   const ranked = [...games].filter((g) => g.derived && g.derived.micros.length).sort((a, b) => Number(b.live) - Number(a.live) || (b.volume ?? 0) - (a.volume ?? 0));
   const g = ranked[0];
   if (!g?.derived) return null;
   const m = [...g.derived.micros].filter((x) => x.p > 0.08 && x.p < 0.92).sort((a, b) => Math.abs(a.p - 0.5) - Math.abs(b.p - 0.5))[0];
   if (!m) return null;
   const where = whereLine(g);
-  return { text: questionFor(g, m.label), prior: m.p, rationale: `${where}: ${m.how}. ${g.derived.model}`, game: g.title, ref: { event: g.id, micro: m.id, league: g.league }, where: g.score ? where : "" };
+  return { text: questionFor(g, m.label), prior: m.p, rationale: `${where}: ${m.how}. ${g.derived.model}`, game: g.title, ref: { event: g.id, micro: m.id, league: g.league }, where: g.score ? where : "", ...(m.rule ? { rule: m.rule } : {}) };
 }
 
 

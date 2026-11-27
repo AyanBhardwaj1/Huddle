@@ -705,9 +705,9 @@ test("live legs settle from the scoreboard: segment, win, next goal", () => {
   const d = D.deriveInPlay("NFL", { home: 0.7, away: 0.3 } as never, { home: "Steelers", away: "Broncos" }, { homeScore: 14, awayScore: 5, period: 2, clockSecs: 230, minute: null } as never);
   assert.deepEqual(d?.ladder?.rules?.[0], { kind: "segment", team: "home", period: 2, base: { home: 14, away: 5 } });
   // Pregame: lead at half is the first half from 0-0 (period 1 in two-half college basketball), score first from 0-0.
-  assert.deepEqual(D.deriveMicros("NFL", { home: 0.6, away: 0.4 }, { home: "Steelers", away: "Broncos" })?.ladder?.rules?.[0], { kind: "segment", team: "home", period: 2, base: { home: 0, away: 0 } });
+  assert.deepEqual(D.deriveMicros("NFL", { home: 0.6, away: 0.4 }, { home: "Steelers", away: "Broncos" })?.ladder?.rules?.[0], { kind: "segment", team: "home", period: 2, base: { home: 0, away: 0 }, pre: true });
   assert.equal((D.deriveMicros("NCAAM", { home: 0.6, away: 0.4 }, { home: "Duke", away: "UNC" })?.ladder?.rules?.[0] as { period: number }).period, 1);
-  assert.deepEqual(D.deriveMicros("EPL", { home: 0.45, away: 0.3, draw: 0.25 }, { home: "Chelsea", away: "Forest" })?.ladder?.rules?.[0], { kind: "next", team: "home", base: { home: 0, away: 0 } });
+  assert.deepEqual(D.deriveMicros("EPL", { home: 0.45, away: 0.3, draw: 0.25 }, { home: "Chelsea", away: "Forest" })?.ladder?.rules?.[0], { kind: "next", team: "home", base: { home: 0, away: 0 }, regulation: 2, pre: true });
 });
 
 test("in-play ladder: the joint never beats either leg, at a break or mid-period", () => {
@@ -776,4 +776,12 @@ test("single live moments settle from the score: margin, overtime, another goal,
   const d = D.deriveInPlay("NFL", { home: 0.8, away: 0.2 }, { home: "Steelers", away: "Broncos" }, { homeScore: 24, awayScore: 5, period: 3, clockSecs: 800, minute: null } as never);
   assert.deepEqual(d?.micros.find((m) => m.id === "close")?.rule, { kind: "margin", max: 8 });
   assert.deepEqual(d?.micros.find((m) => m.id === "ot")?.rule, { kind: "ot", regulation: 4 });
+});
+
+test("soccer extra time is not priced: goals after 90 minutes do not count", () => {
+  const et = { home: 2, away: 1, period: 3, display: "95' ET", state: "in", lines: { home: [1, 0, 1], away: [1, 0, 0] } };
+  assert.equal(D.settleLiveLeg({ kind: "more", base: 2, regulation: 2 }, et), "no", "1-1 after 90: no more regulation goals");
+  assert.equal(D.settleLiveLeg({ kind: "total", n: 3, regulation: 2 }, et), "no");
+  assert.equal(D.settleLiveLeg({ kind: "next", team: "home", base: { home: 1, away: 1 }, regulation: 2 }, et), "no");
+  assert.equal(D.settleLiveLeg({ kind: "more", base: 2, regulation: 2 }, { ...et, lines: undefined }), null, "no linescores in extra time: the host decides");
 });

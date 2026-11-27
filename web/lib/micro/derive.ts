@@ -73,17 +73,17 @@ export interface Micro {
  * next: the team scores the next goal (none before the end is No).
  */
 export type LegRule =
-  | { kind: "segment"; team: "home" | "away"; period: number; base: { home: number; away: number } }
+  | { kind: "segment"; team: "home" | "away"; period: number; base: { home: number; away: number }; pre?: boolean }
   | { kind: "win"; team: "home" | "away" }
-  | { kind: "next"; team: "home" | "away"; base: { home: number; away: number }; regulation?: number }
+  | { kind: "next"; team: "home" | "away"; base: { home: number; away: number }; regulation?: number; pre?: boolean }
   /** Final margin within `max` either way. */
   | { kind: "margin"; max: number }
   /** Goes past regulation (`regulation` periods). */
   | { kind: "ot"; regulation: number }
   /** Another goal after `base` total goals, before the end of regulation. */
-  | { kind: "more"; base: number }
+  | { kind: "more"; base: number; regulation?: number }
   /** At least `n` total points or goals. */
-  | { kind: "total"; n: number }
+  | { kind: "total"; n: number; regulation?: number }
   /** At least `n` points from `base` total to the end of `period`. */
   | { kind: "segTotal"; period: number; base: number; n: number };
 
@@ -102,8 +102,15 @@ export function settleLiveLeg(rule: LegRule, s: LiveScore): "yes" | "no" | null 
   const total = s.home + s.away;
   if (rule.kind === "margin") return final ? (Math.abs(s.home - s.away) <= rule.max ? "yes" : "no") : null;
   if (rule.kind === "ot") return (s.period ?? 0) > rule.regulation || (s.lines?.home.length ?? 0) > rule.regulation ? "yes" : final ? "no" : null;
-  if (rule.kind === "more") return total > rule.base ? "yes" : final ? "no" : null;
-  if (rule.kind === "total") return total >= rule.n ? "yes" : final ? "no" : null;
+  if (rule.kind === "more" || rule.kind === "total") {
+    // Soccer: extra time is not priced (90 minutes and stoppage). Past regulation, count regulation goals only.
+    const reg = rule.regulation;
+    const past = !!reg && ((s.period ?? 0) > reg || (s.lines?.home.length ?? 0) > reg);
+    if (past && !s.lines) return null;
+    const t = past ? through(s.lines!.home, reg!) + through(s.lines!.away, reg!) : total;
+    const hit = rule.kind === "more" ? t > rule.base : t >= rule.n;
+    return hit ? "yes" : final || past ? "no" : null;
+  }
   if (rule.kind === "segTotal") {
     const p = s.period ?? 0;
     const over = final || p > rule.period || (p === rule.period && /^(halftime|end of|end)\b/i.test(s.display.trim()));
@@ -223,7 +230,8 @@ export function deriveMicros(league: string, q: Quote, names: { home: string; aw
     const win = poissonMatch(lh, la).home;
     ladder = {
       legs: [`${names.home} score first`, `${names.home} win`], tags: ["Score first", "Win"], p1, p2: win, joint: both, independent: p1 * win, given: both / p1,
-      rules: [{ kind: "next", team: "home", base: { home: 0, away: 0 } }, { kind: "win", team: "home" }],
+      // pre: written before kickoff from 0-0, so never re-anchored to the score at the first read.
+      rules: [{ kind: "next", team: "home", base: { home: 0, away: 0 }, regulation: 2, pre: true }, { kind: "win", team: "home" }],
     };
   } else if (sport === "basketball" || sport === "football") {
     const sd = SCALE[L]?.sd ?? (sport === "basketball" ? 12 : 14);
@@ -247,7 +255,7 @@ export function deriveMicros(league: string, q: Quote, names: { home: string; aw
     const half = Math.max(1, Math.round((SHAPE[L]?.periods ?? 4) / 2));
     ladder = {
       legs: [`${names.home} lead at half`, `${names.home} win`], tags: ["Lead at half", "Win"], p1: w.leadAtHalf, p2: w.win, joint: w.both, independent: w.leadAtHalf * w.win, given: w.both / w.leadAtHalf,
-      rules: [{ kind: "segment", team: "home", period: half, base: { home: 0, away: 0 } }, { kind: "win", team: "home" }],
+      rules: [{ kind: "segment", team: "home", period: half, base: { home: 0, away: 0 }, pre: true }, { kind: "win", team: "home" }],
     };
   } else if (sport === "hockey") {
     const goals = SCALE[L]?.goals ?? 6;
@@ -427,10 +435,10 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
       { id: "goalw", label: `A goal in the next ${w} minutes`, p: clamp01(1 - Math.exp((-tot * Math.min(w, remain)) / remain)), how: "Remaining rate spread evenly over the time left" },
       {
         id: "next", label: `${names.home} score next`, p: clamp01((lh / Math.max(1e-9, tot)) * (1 - Math.exp(-tot))), how: "Competing hazards; no more goals is a No",
-        rule: { kind: "next", team: "home", base: { home: s.homeScore, away: s.awayScore }, ...(sport === "hockey" ? { regulation: 3 } : {}) },
+        rule: { kind: "next", team: "home", base: { home: s.homeScore, away: s.awayScore }, regulation: sport === "hockey" ? 3 : 2 },
       },
       // Soccer only: in hockey an overtime goal (or the shootout's +1 on ESPN's final) would count.
-      { id: "more", label: "Another goal before the end", p: clamp01(1 - Math.exp(-tot)), how: `Poisson at ${tot.toFixed(2)} more goals`, ...(sport === "soccer" ? { rule: { kind: "more", base: s.homeScore + s.awayScore } as LegRule } : {}) },
+      { id: "more", label: "Another goal before the end", p: clamp01(1 - Math.exp(-tot)), how: `Poisson at ${tot.toFixed(2)} more goals`, ...(sport === "soccer" ? { rule: { kind: "more", base: s.homeScore + s.awayScore, regulation: 2 } as LegRule } : {}) },
     );
     // Ladder: home scores next -> home wins, by enumeration of the remaining goals (random interleaving).
     let both = 0;
@@ -449,7 +457,7 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
       ladder = {
         legs: [`${names.home} score next`, `${names.home} win`], tags: ["Score next", "Win"], p1, p2, joint: both, independent: p1 * p2, given: both / p1,
         // Hockey: ESPN's final score counts the overtime or shootout winner, so "win" reads it straight.
-        rules: [{ kind: "next", team: "home", base: { home: s.homeScore, away: s.awayScore }, ...(sport === "hockey" ? { regulation: 3 } : {}) }, { kind: "win", team: "home" }],
+        rules: [{ kind: "next", team: "home", base: { home: s.homeScore, away: s.awayScore }, regulation: sport === "hockey" ? 3 : 2 }, { kind: "win", team: "home" }],
       };
     }
     return { sport, fair, model, micros, ladder };
@@ -592,7 +600,7 @@ export function goalsMicros(lambda: number, scored: number, sport?: string): Mic
   let k = 1;
   for (let j = 1; j <= 8; j++) if (Math.abs(poissonAtLeast(j, lambda) - 0.5) < Math.abs(poissonAtLeast(k, lambda) - 0.5)) k = j;
   return [
-    { id: "more", label: "Another goal before the end", p: clamp01(1 - Math.exp(-lambda)), how: `The market's total-goals ladder: ${lambda.toFixed(2)} more goals expected`, ...(sport === "soccer" ? { rule: { kind: "more", base: scored } as LegRule } : {}) },
-    { id: "tot_goals", label: `${scored + k}+ total goals`, p: clamp01(poissonAtLeast(k, lambda)), how: `P(at least ${k} more), Poisson(${lambda.toFixed(2)}) fitted to the market`, ...(sport === "soccer" ? { rule: { kind: "total", n: scored + k } as LegRule } : {}) },
+    { id: "more", label: "Another goal before the end", p: clamp01(1 - Math.exp(-lambda)), how: `The market's total-goals ladder: ${lambda.toFixed(2)} more goals expected`, ...(sport === "soccer" ? { rule: { kind: "more", base: scored, regulation: 2 } as LegRule } : {}) },
+    { id: "tot_goals", label: `${scored + k}+ total goals`, p: clamp01(poissonAtLeast(k, lambda)), how: `P(at least ${k} more), Poisson(${lambda.toFixed(2)}) fitted to the market`, ...(sport === "soccer" ? { rule: { kind: "total", n: scored + k, regulation: 2 } as LegRule } : {}) },
   ];
 }
