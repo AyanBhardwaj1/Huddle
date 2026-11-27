@@ -661,3 +661,8 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-kelly b { color: var(--k-ink); }
 .ph-ladder-more { margin-top: 8px; padding: 8px 2px; border: 0; background: none; color: var(--k-green); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; touch-action: manipulation; }
 .ph-ladder-more:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; border-radius: 4px; }
+.ph-hostbar { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 12px; white-space: nowrap; border-radius: var(--k-r-chip); background: var(--k-green-50); color: var(--k-ink-2); font-size: 0.8125rem; font-weight: 600; text-decoration: none; box-shadow: inset 0 0 0 1px var(--k-green-100); }
+.ph-hostbar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ph-hostbar svg { flex: none; color: var(--k-green); }
+.ph-hostbar:hover { color: var(--k-ink); }
+.ph-hostbar:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }

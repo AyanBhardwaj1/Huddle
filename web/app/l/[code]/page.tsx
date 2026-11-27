@@ -438,6 +438,7 @@ export default function PhonePage() {
         Skip to content
       </a>
       <Header l={l} onMoney={() => setMoneyOpen(true)} />
+      <HostBar kioskId={l.kioskId} phase={l.phase} />
       {error && (
         <div className="ph-offline-wrap">
           <div className="ph-offline hd-pop" role="status">
@@ -511,6 +512,31 @@ export default function PhonePage() {
       />
       {balanceCoins[0]}
       <ToastView toast={toast} />
+    </div>
+  );
+}
+
+/**
+ * Solo or hosting from this phone: when this browser runs the party's web box (/host and /solo keep its id), a
+ * slim bar links to the controls (Call it!, lock, results).
+ */
+function HostBar({ kioskId, phase }: { kioskId: string; phase: string }) {
+  const [mine, setMine] = useState(false);
+  useEffect(() => {
+    try {
+      setMine(localStorage.getItem("huddle:host-box") === kioskId);
+    } catch {
+      setMine(false);
+    }
+  }, [kioskId]);
+  if (!mine || phase === "ended") return null;
+  return (
+    <div className="ph-col">
+      <a className="ph-hostbar" href="/host">
+        <Icon name="bolt" size={15} />
+        <span>You’re hosting · open the controls</span>
+        <Icon name="arrowRight" size={16} />
+      </a>
     </div>
   );
 }
