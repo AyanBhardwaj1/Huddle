@@ -789,10 +789,11 @@ test("live ladder on one game shows its score and keeps it fresh from the live b
   await lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, body, now));
   let v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
   assert.equal(v.market!.score, "Broncos 5, Steelers 14 (3:48 - 2nd)");
-  await keep(game({ home: 21, away: 5, display: "1:02 - 2nd" }));
+  await keep({ ...game({ home: 21, away: 5, display: "1:02 - 2nd" }), score: { home: 21, away: 5, display: "1:02 - 2nd", state: "in", period: 2, lines: { home: [14, 7], away: [0, 5] } } });
   advance(16_000);
   v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
   assert.equal(v.market!.score, "Broncos 5, Steelers 21 (1:02 - 2nd)");
+  assert.equal(v.market!.scoreLines, "Q1 0-14  ·  Q2 5-7", "by period, away first");
 });
 
 test("live sports night on the box: the scorebug shows the real game the ladder is on", async () => {
