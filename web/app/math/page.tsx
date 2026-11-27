@@ -13,7 +13,7 @@ import { and, lit, not, type Mask } from "@/lib/micro/space";
 import { meanRate, observe, pAnyIn, poissonAnyIn, rateInterval, ratePrior } from "@/lib/micro/hazard";
 import { kellyFixed, kellyLmsr } from "@/lib/micro/kelly";
 import * as LS from "@/lib/micro/lslmsr";
-import { deriveInPlay } from "@/lib/micro/derive";
+import { deriveInPlay, fitTotal, totalsMicros } from "@/lib/micro/derive";
 
 const pct = (p: number, dp = 0) => `${(p * 100).toFixed(dp)}%`;
 const usd = (d: number) => `${d < 0 ? "−" : ""}$${Math.abs(d).toFixed(2)}`;
@@ -43,6 +43,7 @@ export default function MathPage() {
         <KellyLab />
         <DepthLab />
         <InPlayLab />
+        <TotalsLab />
         <footer className="mx-foot ph-hint">
           Every formula is derived in <code>docs/micromarkets.md</code> and checked by the test suite, including thousands of random trades against the house’s loss bound.
         </footer>
@@ -420,6 +421,113 @@ function InPlayLab() {
       </div>
     </section>
   );
+}
+
+// ---------------------------------------------------------------- 6. the market's whole distribution of points
+
+/** A real snapshot of Gemini's total-points ladder (Broncos at Steelers, Nov 27, early 1st quarter): mid prices. */
+const SNAPSHOT = [
+  { line: 28.5, p: 0.9 },
+  { line: 31.5, p: 0.815 },
+  { line: 34.5, p: 0.735 },
+  { line: 37.5, p: 0.61 },
+  { line: 40.5, p: 0.52 },
+  { line: 43.5, p: 0.405 },
+];
+
+function TotalsLab() {
+  const [pts, setPts] = useState(SNAPSHOT);
+  const [scored, setScored] = useState(14);
+  const [period, setPeriod] = useState(2);
+  const [clock, setClock] = useState(5);
+  const fit = fitTotal(pts);
+  const micros = fit ? totalsMicros("NFL", fit, { period, clockSecs: clock * 60, homeScore: scored, awayScore: 0 }) : [];
+  // Probit plot: z = Phi^-1(1 - p) on x, the line on y; the fit is a straight line through them.
+  const W = 320;
+  const Hh = 180;
+  const zs = pts.map((x) => normalInvL(1 - x.p));
+  const zmin = Math.min(-2, ...zs);
+  const zmax = Math.max(2, ...zs);
+  const ymin = Math.min(...pts.map((x) => x.line)) - 4;
+  const ymax = Math.max(...pts.map((x) => x.line)) + 4;
+  const X = (z: number) => ((z - zmin) / (zmax - zmin)) * (W - 30) + 20;
+  const Y = (y: number) => Hh - 20 - ((y - ymin) / (ymax - ymin)) * (Hh - 30);
+  return (
+    <section className="mx-lab hd-card" aria-labelledby="lab6-h">
+      <p className="mx-kicker">Lab 6 · The market’s whole distribution of points</p>
+      <h2 id="lab6-h" className="mx-h2">Six prices, one bell curve</h2>
+      <p className="mx-p">
+        Gemini sells “more than 40.5 points”, “more than 43.5”, and so on: each price is one point on the market’s distribution of the final total. In probit space they fall on a straight line whose intercept is the expected total and whose slope is its spread. Drag a price and watch the fit, and the moments priced from it, move.
+      </p>
+      <div className="mx-grid">
+        <div className="mx-controls">
+          {pts.map((x, i) => (
+            <Slider
+              key={x.line}
+              id={`t${i}`}
+              label={`More than ${x.line} points`}
+              value={x.p}
+              min={0.05}
+              max={0.95}
+              step={0.005}
+              onChange={(v) => setPts((a) => a.map((y, j) => (j === i ? { ...y, p: v } : y)))}
+              fmt={(v) => pct(v, 1)}
+            />
+          ))}
+          <button type="button" className="mx-bet" onClick={() => setPts(SNAPSHOT)}>
+            Back to the snapshot
+          </button>
+        </div>
+        <div className="mx-board">
+          <svg className="mx-probit" viewBox={`0 0 ${W} ${Hh}`} role="img" aria-label={fit ? `Fit: expected total ${fit.mu.toFixed(1)}, spread ${fit.sigma.toFixed(1)}` : "Not enough prices to fit"}>
+            <line x1={X(0)} x2={X(0)} y1={10} y2={Hh - 20} className="mx-axis" />
+            {fit && <line x1={X(zmin)} y1={Y(fit.mu + fit.sigma * zmin)} x2={X(zmax)} y2={Y(fit.mu + fit.sigma * zmax)} className="mx-fit" />}
+            {pts.map((x, i) => (
+              <circle key={x.line} cx={X(zs[i]!)} cy={Y(x.line)} r={4.5} className="mx-pt" />
+            ))}
+            <text x={W - 8} y={Hh - 6} textAnchor="end" className="mx-ax-label">
+              z = Φ⁻¹(1 − p)
+            </text>
+            <text x={6} y={14} className="mx-ax-label">
+              line
+            </text>
+          </svg>
+          <div className="mx-stats">
+            <Stat label="Expected total" value={fit ? fit.mu.toFixed(1) : "–"} gold />
+            <Stat label="Give or take" value={fit ? fit.sigma.toFixed(1) : "–"} sub="sd of the final total" />
+            {micros.map((m) => (
+              <Stat key={m.id} label={m.label} value={pct(m.p)} sub={m.how} />
+            ))}
+          </div>
+          <div className="mx-controls mx-controls-row">
+            <Slider id="sc" label="Points scored so far" value={scored} min={0} max={40} step={1} onChange={setScored} fmt={(v) => `${v}`} />
+            <Slider id="pe" label="Quarter" value={period} min={1} max={4} step={1} onChange={setPeriod} fmt={(v) => `Q${v}`} />
+            <Slider id="cl" label="Minutes left in it" value={clock} min={1} max={15} step={1} onChange={setClock} fmt={(v) => `${v}:00`} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Inverse normal CDF for the plot (Acklam), kept local so the page needs no extra import. */
+function normalInvL(p: number): number {
+  const q = Math.min(1 - 1e-9, Math.max(1e-9, p));
+  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+  const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+  const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+  const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+  if (q < 0.02425) {
+    const r = Math.sqrt(-2 * Math.log(q));
+    return (((((c[0]! * r + c[1]!) * r + c[2]!) * r + c[3]!) * r + c[4]!) * r + c[5]!) / ((((d[0]! * r + d[1]!) * r + d[2]!) * r + d[3]!) * r + 1);
+  }
+  if (q > 1 - 0.02425) {
+    const r = Math.sqrt(-2 * Math.log(1 - q));
+    return -(((((c[0]! * r + c[1]!) * r + c[2]!) * r + c[3]!) * r + c[4]!) * r + c[5]!) / ((((d[0]! * r + d[1]!) * r + d[2]!) * r + d[3]!) * r + 1);
+  }
+  const r = q - 0.5;
+  const t = r * r;
+  return ((((((a[0]! * t + a[1]!) * t + a[2]!) * t + a[3]!) * t + a[4]!) * t + a[5]!) * r) / (((((b[0]! * t + b[1]!) * t + b[2]!) * t + b[3]!) * t + b[4]!) * t + 1);
 }
 
 // ---------------------------------------------------------------- bits

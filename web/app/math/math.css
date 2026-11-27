@@ -67,3 +67,9 @@
 .mx-foot { margin: 8px 0 0; line-height: 1.5; }
 .mx-foot code { padding: 1px 6px; border-radius: 6px; background: var(--k-card); color: var(--k-ink); }
 @media (prefers-reduced-motion: reduce) { .mx-bar span, .mx-bet { transition: none; } }
+.mx-probit { display: block; width: 100%; max-width: 520px; height: auto; margin-bottom: 12px; border-radius: var(--k-r-tile); background: var(--k-canvas-deep); }
+.mx-axis { stroke: var(--k-rule-strong); stroke-width: 1; }
+.mx-fit { stroke: var(--k-gold); stroke-width: 2; }
+.mx-pt { fill: var(--k-green); }
+.mx-ax-label { fill: var(--k-ink-muted); font-size: 10px; }
+.mx-controls-row { margin-top: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
