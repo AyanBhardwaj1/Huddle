@@ -245,3 +245,18 @@ A moneyline is one number. Under a scoring model it pins down a whole distributi
 **Parlay slip.** On `/live` you can collect up to four moments from any games and open them as one ladder (`openLiveLadder` with 2 to 4 legs and no joint). Moments from different games are priced as independent legs (the joint prior is the product, the max-entropy choice when nothing links them), on one combinatorial market maker. The parlay, every leg and "next leg if this one hits" all trade, and the host settles the legs in order. Two legs of one game come with their joint from the derivation instead (the game's ladder).
 
 **Hosting it.** `/live` shows "Open in my party" when the browser hosts a party (`/host` keeps its box id). The button opens the micromarket in that party at the model's fair value via `POST /api/lobby/CODE/custom`, and the host taps the result. The *Live sports night* game is a party for whatever is on TV.
+
+**Settling itself from the score.** A one-game ladder from the board carries a rule per leg (`LegRule`), written by
+the same derivation that priced it, with the score $(h_0, a_0)$ at that moment:
+
+- *segment* ("outscore them the rest of the 2nd quarter"): once period $P$ is over (the next period has started,
+  ESPN shows "Halftime" or "End of …", or the game is final), Yes iff $h-h_0 > a-a_0$;
+- *win*: at the final, Yes iff $h > a$ (a soccer draw is No; ESPN's hockey final already counts the overtime or
+  shootout winner);
+- *next* ("score next"): the first read where exactly one side has scored since $(h_0, a_0)$; a final with no goal
+  is No. If both teams scored between two reads, the order is unknown and the host decides.
+
+The lobby re-reads the score every 15 s while a leg is open or locked (`market.scoreRef`). A leg is settled only
+after its trading has locked, so nobody can buy a leg the score has already decided. The joint price is
+unchanged: the rule only reads what the moment's text already says. The TV and phones show the score next to the
+question, and the box's scorebug draws the real game.
