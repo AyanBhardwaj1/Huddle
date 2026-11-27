@@ -683,3 +683,25 @@ test("goals: fit the market's total-goals ladder as a Poisson count, in play too
   assert.match(ms[1]!.label, /^\d\+ total goals$/);
   assert.equal(D.fitGoals([{ line: 2.5, p: 0.5 }]), null);
 });
+
+test("live legs settle from the scoreboard: segment, win, next goal", () => {
+  const base = { home: 14, away: 5 };
+  const seg = { kind: "segment", team: "home", period: 2, base } as const;
+  assert.equal(D.settleLiveLeg(seg, { home: 17, away: 5, period: 2, display: "1:51 - 2nd", state: "in" }), null, "the quarter is still on");
+  assert.equal(D.settleLiveLeg(seg, { home: 17, away: 5, period: 2, display: "Halftime", state: "in" }), "yes");
+  assert.equal(D.settleLiveLeg(seg, { home: 17, away: 8, period: 3, display: "15:00 - 3rd", state: "in" }), "no", "3-3 in the segment is not outscoring");
+  assert.equal(D.settleLiveLeg(seg, { home: 14, away: 5, period: 2, display: "End of 2nd Quarter", state: "in" }), "no");
+  const next = { kind: "next", team: "home", base: { home: 0, away: 1 } } as const;
+  assert.equal(D.settleLiveLeg(next, { home: 0, away: 1, display: "47'", state: "in" }), null);
+  assert.equal(D.settleLiveLeg(next, { home: 1, away: 1, display: "60'", state: "in" }), "yes");
+  assert.equal(D.settleLiveLeg(next, { home: 0, away: 2, display: "60'", state: "in" }), "no");
+  assert.equal(D.settleLiveLeg(next, { home: 1, away: 2, display: "70'", state: "in" }), null, "both scored between reads: the host decides");
+  assert.equal(D.settleLiveLeg(next, { home: 0, away: 1, display: "FT", state: "post" }), "no", "no more goals");
+  const win = { kind: "win", team: "home" } as const;
+  assert.equal(D.settleLiveLeg(win, { home: 20, away: 5, period: 4, display: "0:12 - 4th", state: "in" }), null);
+  assert.equal(D.settleLiveLeg(win, { home: 20, away: 5, period: 4, display: "Final", state: "post" }), "yes");
+  assert.equal(D.settleLiveLeg(win, { home: 1, away: 1, display: "FT", state: "post" }), "no", "a draw is not a win");
+  // The board's live ladders carry these rules.
+  const d = D.deriveInPlay("NFL", { home: 0.7, away: 0.3 } as never, { home: "Steelers", away: "Broncos" }, { homeScore: 14, awayScore: 5, period: 2, clockSecs: 230, minute: null } as never);
+  assert.deepEqual(d?.ladder?.rules?.[0], { kind: "segment", team: "home", period: 2, base: { home: 14, away: 5 } });
+});

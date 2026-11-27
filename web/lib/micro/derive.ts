@@ -65,7 +65,42 @@ export interface Micro {
   how: string;
 }
 
+/**
+ * How a live leg settles from the scoreboard (settleLiveLeg). `base` is the score when the ladder was priced.
+ * segment: the team outscores the other from base to the end of `period`; win: the team wins (a tie is No);
+ * next: the team scores the next goal (none before the end is No).
+ */
+export type LegRule =
+  | { kind: "segment"; team: "home" | "away"; period: number; base: { home: number; away: number } }
+  | { kind: "win"; team: "home" | "away" }
+  | { kind: "next"; team: "home" | "away"; base: { home: number; away: number } };
+
+/** What the board knows about a game in progress (ESPN via lib/liveBoard.ts). */
+export interface LiveScore { home: number; away: number; period?: number; display: string; state: string }
+
+/** Yes, No, or null while it is still open (or cannot be told apart: both teams scored between two reads). */
+export function settleLiveLeg(rule: LegRule, s: LiveScore): "yes" | "no" | null {
+  const other = rule.team === "home" ? "away" : "home";
+  const final = s.state === "post";
+  if (rule.kind === "win") return final ? (s[rule.team] > s[other] ? "yes" : "no") : null;
+  if (rule.kind === "next") {
+    const mine = s[rule.team] - rule.base[rule.team];
+    const theirs = s[other] - rule.base[other];
+    if (mine > 0 && theirs > 0) return null;
+    if (mine > 0) return "yes";
+    if (theirs > 0 || final) return "no";
+    return null;
+  }
+  // segment: over once the next period starts, at a break ("Halftime", "End of 2nd"), or at the final.
+  const p = s.period ?? 0;
+  const over = final || p > rule.period || (p === rule.period && /^(halftime|end of|end)\b/i.test(s.display.trim()));
+  if (!over) return null;
+  return s[rule.team] - rule.base[rule.team] > s[other] - rule.base[other] ? "yes" : "no";
+}
+
 export interface DerivedLadder {
+  /** Machine-readable settlement for live ladders (settleLiveLeg), one rule per leg. */
+  rules?: [LegRule, LegRule];
   legs: [string, string];
   /** Short names for the legs ("Score first", "Win"). */
   tags: [string, string];
@@ -294,7 +329,10 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     micros.push({ id: "ot", label: "Goes to overtime", p: clamp01((sport === "basketball" ? 1 : 2.2) * Math.exp(-0.5 * (mFinal / sdF) ** 2) / (sdF * Math.sqrt(2 * Math.PI))), how: "Density of a tie at the end of regulation" });
     if (!inOT && q < f) {
       const joint = twoStep(lead, nu * q, v * q, nu * (f - q), v * (f - q));
-      ladder = { legs: [`${names.home} win ${rest}`, `${names.home} win`], tags: [inOT ? "Win OT" : `Win the ${pname}`, "Win"], p1: segHome, p2: p, joint, independent: segHome * p, given: joint / Math.max(1e-9, segHome) };
+      ladder = {
+        legs: [`${names.home} win ${rest}`, `${names.home} win`], tags: [inOT ? "Win OT" : `Win the ${pname}`, "Win"], p1: segHome, p2: p, joint, independent: segHome * p, given: joint / Math.max(1e-9, segHome),
+        rules: [{ kind: "segment", team: "home", period: between ? s.period + 1 : s.period, base: { home: s.homeScore, away: s.awayScore } }, { kind: "win", team: "home" }],
+      };
     }
     return { sport, fair, model, micros, ladder };
   }
@@ -346,7 +384,13 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     }
     const p1 = (lh / Math.max(1e-9, tot)) * (1 - Math.exp(-tot));
     const p2 = sport === "soccer" ? target.home : target.home;
-    if (p1 > 0.001) ladder = { legs: [`${names.home} score next`, `${names.home} win`], tags: ["Score next", "Win"], p1, p2, joint: both, independent: p1 * p2, given: both / p1 };
+    if (p1 > 0.001) {
+      ladder = {
+        legs: [`${names.home} score next`, `${names.home} win`], tags: ["Score next", "Win"], p1, p2, joint: both, independent: p1 * p2, given: both / p1,
+        // Hockey: ESPN's final score counts the overtime or shootout winner, so "win" reads it straight.
+        rules: [{ kind: "next", team: "home", base: { home: s.homeScore, away: s.awayScore } }, { kind: "win", team: "home" }],
+      };
+    }
     return { sport, fair, model, micros, ladder };
   }
   return deriveMicros(league, q, names);
@@ -372,6 +416,7 @@ export function ladderBody(
     // The board's game id and score line, so the room sees the score while the ladder runs.
     ...(g.id ? { event: g.id } : {}),
     ...(g.score ? { where: whereLine(g) } : {}),
+    ...(l.rules ? { rules: l.rules } : {}),
     // A board kept from before tags existed (lib/liveBoard.ts keeps one for 15 min) has none: fall back to the text.
     legs: [
       { text: l.legs[0], tag: l.tags?.[0] ?? l.legs[0], prior: l.p1 },

@@ -117,7 +117,7 @@ export function MarketCard({ l, m, serverNow, actions }: { l: Lobby; m: Mkt; ser
       </div>
 
       {m.ladder && actions.ladder && (
-        <LadderPanel ladder={m.ladder} live={live} balance={actions.balance} busy={actions.busy} onBet={actions.ladder} />
+        <LadderPanel ladder={m.ladder} live={live} settles={!!m.scoreSettles} balance={actions.balance} busy={actions.busy} onBet={actions.ladder} />
       )}
       <Position l={l} m={m} />
       <ResultRow l={l} m={m} />

@@ -1,3 +1,4 @@
+import type { LegRule } from "./micro/derive";
 import type { Side } from "./lmsr";
 import type { Persona } from "./announcer";
 import type { GeminiGameConfig, GeminiRef, GeminiSnapshot } from "./gemini";
@@ -174,7 +175,9 @@ export interface Market {
   scoreRef?: {
     event: string; line: string; at: number;
     /** The same score, structured for the box's scorebug (lib/kiosk.ts scoreOf). */
-    bug?: { league: string; home: { code: string; score: number }; away: { code: string; score: number }; display: string; state: string };
+    bug?: { league: string; home: { code: string; score: number }; away: { code: string; score: number }; display: string; state: string; period?: number };
+    /** One settlement rule per ladder leg (lib/micro/derive.ts settleLiveLeg): the legs settle themselves from the score. */
+    rules?: LegRule[];
   };
   /** Ladder moment: linked legs on one combinatorial market maker (lib/ladderLobby.ts). The main card shows the active leg. */
   ladder?: LadderState;

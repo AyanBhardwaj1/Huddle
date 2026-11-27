@@ -18,7 +18,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
     const lad = body.ladder as Record<string, unknown> | undefined;
     const l = await mutate(code, (lobby, now) =>
       lad
-        ? openLiveLadder(lobby, { game: lad.game, legs: lad.legs, joint: lad.joint, rationale: lad.rationale, event: lad.event, where: lad.where }, now)
+        ? openLiveLadder(lobby, { game: lad.game, legs: lad.legs, joint: lad.joint, rationale: lad.rationale, event: lad.event, where: lad.where, rules: lad.rules }, now)
         : openCustom(lobby, { text: body.text, prior: body.prior, rationale: body.rationale, lockSecs: body.lockSecs, label: body.label, ref: body.ref, where: body.where }, now),
     );
     const m = l.market!;

@@ -672,3 +672,4 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 /* A question on a real game in progress: the score under it, refreshed from the live board. */
 .ph-livescore { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.875rem; font-weight: 600; color: var(--k-ink-muted); }
 .ph-dot-live { flex: none; width: 7px; height: 7px; border-radius: 999px; background: var(--k-hot); }
+.ph-ladder-auto { margin-top: 8px; }

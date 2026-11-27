@@ -15,12 +15,15 @@ const AMOUNTS = [100, 200, 500];
 export function LadderPanel({
   ladder,
   live,
+  settles = false,
   balance,
   busy,
   onBet,
 }: {
   ladder: Ladder;
   live: boolean;
+  /** The legs settle themselves from the live score (live ladders on a real game). */
+  settles?: boolean;
   balance: number;
   busy: boolean;
   onBet: (target: string, cents: number) => Promise<boolean>;
@@ -77,6 +80,7 @@ export function LadderPanel({
           );
         })}
       </ol>
+      {settles && <p className="ph-hint ph-ladder-auto">Each step settles from the live score.</p>}
 
       {ladder.options.length > 0 && (
         <ul className="ph-ladder-opts" aria-label="More bets on this play">

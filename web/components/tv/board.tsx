@@ -882,7 +882,7 @@ export function EndStage({ l, standings }: { l: L; standings: Ranked[] }) {
  * Ladder card (side column): the legs of a ladder moment with the market maker's live price for each, the parlay
  * against what it would be if the legs were independent, and the latest ladder bets.
  */
-export function LadderCard({ ladder }: { ladder: NonNullable<M["ladder"]> }) {
+export function LadderCard({ ladder, settles = false }: { ladder: NonNullable<M["ladder"]>; settles?: boolean }) {
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   const parlay = ladder.parlay;
   // Legs on one game all start "Broncos at Steelers: ": say it once, above the legs.
@@ -907,6 +907,7 @@ export function LadderCard({ ladder }: { ladder: NonNullable<M["ladder"]> }) {
           {Math.abs(parlay - ladder.independentParlay) >= 0.005 && <span className="tv-ladder-vs">vs {pct(ladder.independentParlay)} if the legs were independent</span>}
         </p>
       )}
+      {settles && <p className="tv-ladder-auto"><span className="live-dot" aria-hidden="true" /> Each step settles from the live score</p>}
       {ladder.bets.length > 0 && (
         <ul className="tv-ladder-bets" aria-label="Latest ladder bets">
           {ladder.bets.slice(0, 3).map((b) => (

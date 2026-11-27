@@ -23,7 +23,7 @@ import { chainView } from "./chain";
 import * as ladders from "./ladderLobby";
 import { ladderFromLive } from "./micro/ladder";
 import * as LS from "./micro/lslmsr";
-import { whereLine } from "./micro/derive";
+import { settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
 import { MARKET_MODES } from "./types";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
@@ -451,6 +451,17 @@ function tick(l: Lobby, now: number, dryRun = false): boolean {
         verdict = pts[auto.team] > pts[auto.team === "home" ? "away" : "home"] ? "yes" : "no";
       } else if (st.status === "final") verdict = "no";
     }
+    if (verdict) {
+      if (dryRun) return true;
+      resolveMarket(l, verdict, now);
+      return true;
+    }
+  }
+  // A live ladder on a real game: once trading on a leg is locked, the score settles it (lib/micro/derive.ts).
+  const rule = m.ladder && m.scoreRef?.rules?.[m.ladder.active];
+  if (rule && m.scoreRef?.bug && l.phase === "locked") {
+    const b = m.scoreRef.bug;
+    const verdict = settleLiveLeg(rule, { home: b.home.score, away: b.away.score, period: b.period, display: b.display, state: b.state });
     if (verdict) {
       if (dryRun) return true;
       resolveMarket(l, verdict, now);
@@ -948,7 +959,7 @@ export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationa
  * A ladder from the live board: two linked legs on a real game (leads at half, then wins), priced from the live
  * derivation's joint. The host settles each leg; trading reopens on the second at its conditional price.
  */
-export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; joint?: unknown; rationale?: unknown; event?: unknown; where?: unknown }, now: number): void {
+export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; joint?: unknown; rationale?: unknown; event?: unknown; where?: unknown; rules?: unknown }, now: number): void {
   if (l.phase !== "lobby" && l.phase !== "result") throw new ApiError(400, l.phase === "ended" ? "This session has ended" : "Finish the current question first");
   if (lobbyMode(l) !== "market") throw new ApiError(400, "Ladders need Market mode");
   const game = getGame(l.gameId);
@@ -977,12 +988,33 @@ export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; jo
   });
   l.market.ladder = ladders.createLadderState(lad, game.b ?? 10, lockSecs);
   // One game (a joint was given): its score follows the live board while the ladder runs.
-  if (joint !== null && typeof q.event === "string" && q.event) l.market.scoreRef = { event: q.event.slice(0, 64), line: kioskSafe(String(q.where ?? "")).slice(0, 60), at: now };
+  if (joint !== null && typeof q.event === "string" && q.event) {
+    const rules = legRules(q.rules, legs.length);
+    l.market.scoreRef = { event: q.event.slice(0, 64), line: kioskSafe(String(q.where ?? "")).slice(0, 60), at: now, ...(rules ? { rules } : {}) };
+  }
   setDisplayPrice(l.market, ladders.activePrice(l.market.ladder));
   l.market.history = [yesPrice(l.market)];
   l.phase = "open";
   markOpen(l, now);
   announceOpen(l, l.market, now);
+}
+
+/** Settlement rules from a request: one valid rule per leg, or none at all. */
+function legRules(raw: unknown, n: number): LegRule[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== n) return undefined;
+  const int = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 && (x as number) < 1000 ? (x as number) : null);
+  const out: LegRule[] = [];
+  for (const r of raw as Record<string, unknown>[]) {
+    const team = r?.team === "home" || r?.team === "away" ? r.team : null;
+    const b = r?.base as Record<string, unknown> | undefined;
+    const base = b && int(b.home) !== null && int(b.away) !== null ? { home: b.home as number, away: b.away as number } : null;
+    if (!team) return undefined;
+    if (r.kind === "win") out.push({ kind: "win", team });
+    else if (r.kind === "next" && base) out.push({ kind: "next", team, base });
+    else if (r.kind === "segment" && base && int(r.period) !== null && (r.period as number) > 0) out.push({ kind: "segment", team, period: r.period as number, base });
+    else return undefined;
+  }
+  return out;
 }
 
 /** Spread of the liquidity-sensitive market maker on live-board questions: prices sum to at most 1.04. */
@@ -1016,7 +1048,7 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | nul
     const micro = ref && g?.derived?.micros.find((x) => x.id === ref.micro);
     const line = g?.score ? whereLine(g).slice(0, 60) : undefined;
     const bug = g?.score
-      ? { league: g.league, home: { code: g.home.code, score: g.score.home }, away: { code: g.away.code, score: g.score.away }, display: g.score.display, state: g.score.state }
+      ? { league: g.league, home: { code: g.home.code, score: g.score.home }, away: { code: g.away.code, score: g.score.away }, display: g.score.display, state: g.score.state, ...(g.score.period ? { period: g.score.period } : {}) }
       : undefined;
     // The board's own time and liveness, not "now": a kept board can be minutes old, Gemini's list a snapshot.
     return { ...(micro ? { prob: micro.p, asOf: b.asOf, live: b.live } : { prob: NaN }), line, bug };
@@ -1489,6 +1521,8 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           ls: m.ls ? { alpha: m.ls.alpha, q: m.ls.q, q0: m.ls.q0 } : null,
           /** The real game's score while a live-board question runs ("Broncos 5, Steelers 14 (3:48 - 2nd)"). */
           score: m.scoreRef?.line || null,
+          /** The legs settle themselves from that score (live ladders with rules); otherwise the host taps. */
+          scoreSettles: !!m.scoreRef?.rules?.length,
           ...marketExtras(l, m),
         }
       : null,

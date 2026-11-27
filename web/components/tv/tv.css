@@ -636,3 +636,4 @@ body:has(.tvk) { background: #000; overflow: hidden; }
 /* A question on a real game in progress: its score, live. */
 .tv-score { display: inline-flex; align-items: center; gap: 8px; color: var(--k-ink); font-weight: 600; }
 .tv-ladder-game { margin-left: auto; font-size: 0.875rem; font-weight: 500; color: var(--muted); }
+.tv-ladder-auto { display: flex; align-items: center; gap: 8px; margin-top: 0.625rem; font-size: 0.875rem; color: var(--muted); }

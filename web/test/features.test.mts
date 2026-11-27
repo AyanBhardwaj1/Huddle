@@ -816,3 +816,38 @@ test("live sports night on the box: the scorebug shows the real game the ladder 
     "away team drawn first, as on the TV",
   );
 });
+
+test("live ladder settles itself from the score: the quarter, then the game, with nobody tapping", async () => {
+  const { kvSet } = await import("../lib/store.ts");
+  const keep = (score: { home: number; away: number; display: string; state: string; period?: number }) => kvSet("live:board:last", JSON.stringify({
+    at: Date.now(),
+    board: { asOf: new Date().toISOString(), live: true, source: "live", note: "", leagues: ["NFL"], games: [{
+      id: "NFL-AUTO-DEN-PIT", league: "NFL", title: "Denver vs Pittsburgh", startTime: null, live: true, url: null, volume: 1000,
+      home: { code: "PIT", name: "Pittsburgh Steelers", prob: 0.63, short: "Steelers" }, away: { code: "DEN", name: "Denver Broncos", prob: 0.37, short: "Broncos" }, draw: null,
+      score, derived: { sport: "football", fair: { home: 0.63, away: 0.37, draw: 0, overround: 0 }, model: "m", micros: [], ladder: null },
+    }] },
+  }), { px: 600_000 });
+  await keep({ home: 14, away: 5, display: "3:48 - 2nd", state: "in", period: 2 });
+  const { code, tokens } = await setup("live-night");
+  await lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, {
+    game: "Broncos at Steelers", event: "NFL-AUTO-DEN-PIT", where: "Broncos 5, Steelers 14 (3:48 - 2nd)", joint: 0.3,
+    legs: [{ text: "Steelers win the rest of the 2nd quarter", tag: "Win the Q", prior: 0.37 }, { text: "Steelers win", tag: "Win", prior: 0.63 }],
+    rules: [{ kind: "segment", team: "home", period: 2, base: { home: 14, away: 5 } }, { kind: "win", team: "home" }],
+  }, now));
+  await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[0]), "parlay", 200, now));
+  advance(31_000); // locked
+  let l = (await lobby.getLobby(code))!;
+  assert.equal(l.phase, "locked");
+  await keep({ home: 17, away: 5, display: "Halftime", state: "in", period: 2 });
+  advance(16_000);
+  l = (await lobby.getLobby(code))!;
+  assert.equal(l.market!.ladder!.legs[0]!.outcome, "yes", "Steelers outscored Broncos 3-0 in the rest of the quarter");
+  assert.equal(l.phase, "open", "trading reopens on the next leg");
+  advance(31_000);
+  await keep({ home: 27, away: 12, display: "Final", state: "post", period: 4 });
+  advance(16_000);
+  l = (await lobby.getLobby(code))!;
+  assert.equal(l.phase, "result");
+  assert.equal(l.market!.outcome, "yes");
+  assert.equal(totalMoney(l), deposited(l));
+});
