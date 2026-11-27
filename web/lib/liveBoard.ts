@@ -4,6 +4,7 @@
 import { DISCOVERY_LEAGUES, discoverMarkets, type DiscoveredGame } from "./gemini";
 import { findGame, scoreboard, ESPN_PATH, type LiveState } from "./espn";
 import { deriveInPlay, deriveMicros, questionFor, type Derived } from "./micro/derive";
+import { kvGet, kvSet } from "./store";
 export { questionFor };
 
 export const LIVE_DEFAULT_LEAGUES = DISCOVERY_LEAGUES.filter((l) => l !== "MLB");
@@ -74,8 +75,43 @@ export function pickFrom(games: LiveGame[]): { text: string; prior: number; rati
 }
 
 
+// The box gives up on a request after 6 s (firmware HTTP_TIMEOUT_MS), and a cold board (Gemini discovery for
+// every league plus ESPN's scoreboards) can take about that long. So the last good board is kept, the box's
+// state poll warms it in the background while "Live pick" is on screen, and a pick waits at most PICK_BUDGET_MS
+// for a fresh board before using the kept one.
+const LAST_KEY = "live:board:last";
+const WARM_AFTER_MS = 60_000;
+const KEEP_MS = 15 * 60_000;
+const PICK_BUDGET_MS = 4_500;
+
+async function lastBoard(): Promise<{ at: number; board: LiveBoard } | null> {
+  try {
+    const hit = await kvGet(LAST_KEY);
+    return hit ? (JSON.parse(hit) as { at: number; board: LiveBoard }) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function freshBoard(): Promise<LiveBoard> {
+  const board = await liveBoard({ limit: 120 });
+  if (board.games.length) await kvSet(LAST_KEY, JSON.stringify({ at: Date.now(), board }), { px: KEEP_MS }).catch(() => undefined);
+  return board;
+}
+
+/** Refresh the kept board when it is over a minute old (called after the box's state poll). Never throws. */
+export async function warmLiveBoard(): Promise<void> {
+  const last = await lastBoard();
+  if (last && Date.now() - last.at < WARM_AFTER_MS) return;
+  await freshBoard().catch(() => undefined);
+}
+
 export async function pickLiveMoment(): Promise<ReturnType<typeof pickFrom>> {
-  return pickFrom((await liveBoard({ limit: 120 })).games);
+  const last = await lastBoard();
+  if (last && Date.now() - last.at < WARM_AFTER_MS) return pickFrom(last.board.games);
+  const fresh = await Promise.race([freshBoard().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), PICK_BUDGET_MS))]);
+  const board = fresh ?? last?.board ?? null;
+  return board ? pickFrom(board.games) : null;
 }
 
 /** "Boston Bruins" -> "Bruins", "St. John's Red Storm" -> "Red Storm" (the nickname reads best in a label). */
