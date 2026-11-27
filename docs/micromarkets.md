@@ -198,8 +198,7 @@ A combo market needs mass on every state, because the model is never certain: a 
 These are tested in the engine but not yet used by the lobby:
 
 1. **Re-anchored windows.** On each read, `reanchor` a window market to `windowFairValue`, so "goal in 5" decays as the minutes pass, with the drift booked against the house bound.
-2. **Scorecard.** Add the Hedge mixture as a fourth forecaster, plus the Murphy breakdown on the TV's end card.
-4. **Kelly hint** on the phone's trade sheet: "Model says 62%, half-Kelly: \$4".
+2. **Murphy breakdown** (reliability, resolution, uncertainty) on the TV's end card, next to the Hedge blend that already shows there.
 
 The kiosk firmware needs no change for any of these: it only draws the screen JSON the site sends.
 
