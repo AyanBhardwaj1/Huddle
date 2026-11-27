@@ -870,3 +870,21 @@ test("team colours for the box's scorebug stay readable on black", async () => {
   assert.equal(readableColor("000000", "101010"), undefined, "nothing readable: the box keeps its default");
   assert.equal(readableColor(undefined, undefined), undefined);
 });
+
+test("ESPN down: the last scoreboard (up to 5 min) stands in, so games in progress keep their score", async () => {
+  const { scoreboard } = await import("../lib/espn.ts");
+  const body = { events: [{ competitions: [{ status: { type: { state: "in", shortDetail: "3:48 - 2nd" }, period: 2, displayClock: "3:48" }, competitors: [
+    { homeAway: "home", score: "14", team: { abbreviation: "PIT", name: "Steelers", color: "000000", alternateColor: "ffb612" } },
+    { homeAway: "away", score: "5", team: { abbreviation: "DEN", name: "Broncos", color: "fb4f14" } },
+  ] }] }] };
+  const ok = (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
+  const down = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
+  const first = await scoreboard("NCAAM", ok);
+  assert.equal(first[0]?.homeScore, 14);
+  assert.equal(first[0]?.home.color, "#ffb612");
+  advance(60_000); // past the 30 s cache
+  const again = await scoreboard("NCAAM", down);
+  assert.equal(again[0]?.homeScore, 14, "kept, not []");
+  const fiveXX = (async () => new Response("", { status: 503 })) as unknown as typeof fetch;
+  assert.equal((await scoreboard("NCAAM", fiveXX))[0]?.awayScore, 5);
+});
