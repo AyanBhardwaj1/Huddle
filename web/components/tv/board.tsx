@@ -771,9 +771,9 @@ export function ScorecardPanel({ card, compact = false }: { card: Card; compact?
       </p>
       {card.blend != null && card.weights && card.n >= 2 && (
         <p className="hd-rise tv-blend" style={delay(900)}>
-          <b>The blend</b> weighs all three by how they have called it so far: Brier <span className="hd-num">{card.blend.toFixed(2)}</span>, trusting
-          {" "}Room <span className="hd-num">{Math.round(card.weights.room * 100)}%</span>
-          {" · "}Model <span className="hd-num">{Math.round(card.weights.model * 100)}%</span>
+          <b>The blend</b> weighs {card.gemini !== null ? "all three" : "the room and the model"} by how they have called it so far: Brier <span className="hd-num">{card.blend.toFixed(2)}</span>, trusting
+          {" "}Room <span className="hd-num">{Math.round((card.weights.room / (card.gemini !== null ? 1 : card.weights.room + card.weights.model)) * 100)}%</span>
+          {" · "}Model <span className="hd-num">{Math.round((card.weights.model / (card.gemini !== null ? 1 : card.weights.room + card.weights.model)) * 100)}%</span>
           {card.gemini !== null && (
             <>
               {" · "}Gemini <span className="hd-num">{Math.round(card.weights.gemini * 100)}%</span>
