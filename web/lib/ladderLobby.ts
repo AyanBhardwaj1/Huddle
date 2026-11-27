@@ -150,9 +150,16 @@ export function parseTarget(s: LadderState, id: string): Target {
     const i = Number(cond[1]);
     if (i < 1 || i >= k) throw new Error("No such leg");
     if (s.legs[i]!.outcome || s.legs[i - 1]!.outcome) throw new Error("Both legs must still be open");
-    return { id, label: `${s.legs[i]!.tag} if ${s.legs[i - 1]!.tag.toLowerCase()} hits`, event: lit(k, i), given: lit(k, i - 1) };
+    return { id, label: `${s.legs[i]!.tag} if ${softCase(s.legs[i - 1]!.tag)} hits`, event: lit(k, i), given: lit(k, i - 1) };
   }
   throw new Error("Unknown bet");
+}
+
+/** "Convert" -> "convert" inside a sentence, but never a team name ("Steelers 2nd Q" stays as it is). */
+const GENERIC = new Set(["Convert", "On", "Score", "Lead", "Win", "Goal", "Tied", "A", "An", "Another", "Both", "Goes", "Decided", "Make", "Ball"]);
+function softCase(tag: string): string {
+  const first = tag.split(" ")[0] ?? "";
+  return GENERIC.has(first) ? first.toLowerCase() + tag.slice(first.length) : tag;
 }
 
 export function priceOf(s: LadderState, t: Target): number {

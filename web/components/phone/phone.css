@@ -659,3 +659,5 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 }
 .ph-kelly { margin: 8px 0 0; font-size: 0.8125rem; line-height: 1.4; color: var(--k-ink-2); text-wrap: pretty; }
 .ph-kelly b { color: var(--k-ink); }
+.ph-ladder-more { margin-top: 8px; padding: 8px 2px; border: 0; background: none; color: var(--k-green); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; touch-action: manipulation; }
+.ph-ladder-more:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; border-radius: 4px; }

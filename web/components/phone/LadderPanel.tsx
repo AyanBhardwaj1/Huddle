@@ -26,6 +26,15 @@ export function LadderPanel({
   onBet: (target: string, cents: number) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  // Three or four legs make a long list: the parlay and the next leg first, the rest behind "More bets".
+  const [more, setMore] = useState(false);
+  const next = ladder.active + 1;
+  const rank = (id: string) => (id === "parlay" ? 0 : id === `leg:${next}:yes` ? 1 : id === `if:${next}` ? 2 : id === `leg:${next}:no` ? 3 : 4);
+  const ordered = [...ladder.options].sort((a, b) => rank(a.id) - rank(b.id));
+  const LIMIT = 4;
+  const collapsible = ordered.length > LIMIT + 1;
+  const shown = collapsible && !more ? ordered.slice(0, LIMIT) : ordered;
+  const hidden = collapsible ? ordered.length - LIMIT : 0;
   const [placing, setPlacing] = useState<number | null>(null);
   const inFlight = useRef(false);
   const corr = ladder.parlay !== null && ladder.independentParlay > 0 ? ladder.parlayAtOpen / ladder.independentParlay : null;
@@ -67,7 +76,7 @@ export function LadderPanel({
 
       {ladder.options.length > 0 && (
         <ul className="ph-ladder-opts" aria-label="More bets on this play">
-          {ladder.options.map((o, i) => {
+          {shown.map((o, i) => {
             const isOpen = open === o.id;
             const parlay = o.id === "parlay";
             return (
@@ -113,6 +122,11 @@ export function LadderPanel({
             );
           })}
         </ul>
+      )}
+      {hidden > 0 && (
+        <button type="button" className="ph-ladder-more" aria-expanded={more} onClick={() => setMore((x) => !x)}>
+          {more ? "Fewer bets" : `More bets (${hidden})`}
+        </button>
       )}
 
       {ladder.mine && ladder.mine.spent > 0 && ladder.mine.scenarios && (
