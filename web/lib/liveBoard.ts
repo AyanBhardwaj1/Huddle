@@ -99,7 +99,7 @@ function toLiveGame(g: DiscoveredGame, board: LiveState[], ladder: { line: numbe
       const fit = fitGoals(ladder, scored);
       if (fit) {
         total = { kind: "goals", lambda: fit.lambda, scored };
-        const goals = goalsMicros(fit.lambda, scored);
+        const goals = goalsMicros(fit.lambda, scored, g.league === "NHL" ? "hockey" : "soccer");
         // The market's own total beats the moneyline's estimate of "another goal": replace it.
         derived.micros = [...derived.micros.filter((m) => !goals.some((x) => x.id === m.id)), ...goals];
       }

@@ -756,3 +756,24 @@ test("live legs read late or into overtime settle from the linescores", () => {
   const d = D.deriveInPlay("NFL", { home: 0.6, away: 0.4 }, { home: "A", away: "B" }, { homeScore: 7, awayScore: 3, period: 2, clockSecs: 25, minute: null } as never);
   assert.equal((d?.ladder?.rules?.[0] as { period: number } | undefined)?.period ?? 2, 2);
 });
+
+test("single live moments settle from the score: margin, overtime, another goal, totals, points in a period", () => {
+  const st = (o: Partial<{ home: number; away: number; period: number; display: string; state: string; lines: { home: number[]; away: number[] } }>) => ({ home: 0, away: 0, period: 4, display: "5:00 - 4th", state: "in", ...o });
+  assert.equal(D.settleLiveLeg({ kind: "margin", max: 8 }, st({ home: 20, away: 14 })), null);
+  assert.equal(D.settleLiveLeg({ kind: "margin", max: 8 }, st({ home: 20, away: 14, state: "post" })), "yes");
+  assert.equal(D.settleLiveLeg({ kind: "margin", max: 8 }, st({ home: 30, away: 14, state: "post" })), "no");
+  assert.equal(D.settleLiveLeg({ kind: "ot", regulation: 4 }, st({ period: 5, display: "10:00 - OT" })), "yes");
+  assert.equal(D.settleLiveLeg({ kind: "ot", regulation: 4 }, st({ state: "post", lines: { home: [7, 7, 7, 7], away: [0, 7, 7, 3] } })), "no");
+  assert.equal(D.settleLiveLeg({ kind: "more", base: 2 }, st({ home: 2, away: 1 })), "yes");
+  assert.equal(D.settleLiveLeg({ kind: "more", base: 2 }, st({ home: 1, away: 1, state: "post" })), "no");
+  assert.equal(D.settleLiveLeg({ kind: "total", n: 45 }, st({ home: 24, away: 21 })), "yes", "reached before the end");
+  assert.equal(D.settleLiveLeg({ kind: "total", n: 45 }, st({ home: 24, away: 17, state: "post" })), "no");
+  const seg = { kind: "segTotal", period: 3, base: 29, n: 8 } as const;
+  assert.equal(D.settleLiveLeg(seg, st({ home: 27, away: 5, period: 3, display: "9:00 - 3rd" })), null);
+  assert.equal(D.settleLiveLeg(seg, st({ home: 31, away: 7, period: 3, display: "4:00 - 3rd" })), "yes", "9 points already in the 3rd");
+  assert.equal(D.settleLiveLeg(seg, st({ home: 34, away: 12, period: 4, display: "12:00 - 4th", lines: { home: [14, 10, 3, 7], away: [0, 5, 0, 7] } })), "no", "3 in the 3rd; the 4th's points don't count");
+  // The board's in-play moments carry them.
+  const d = D.deriveInPlay("NFL", { home: 0.8, away: 0.2 }, { home: "Steelers", away: "Broncos" }, { homeScore: 24, awayScore: 5, period: 3, clockSecs: 800, minute: null } as never);
+  assert.deepEqual(d?.micros.find((m) => m.id === "close")?.rule, { kind: "margin", max: 8 });
+  assert.deepEqual(d?.micros.find((m) => m.id === "ot")?.rule, { kind: "ot", regulation: 4 });
+});

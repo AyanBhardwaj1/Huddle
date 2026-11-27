@@ -952,3 +952,29 @@ test("live ladder: a result the score already shows never trades; the rules anch
   assert.deepEqual(l.market!.ladder!.legs.map((g) => g.outcome), ["no", "yes"], "no more points from 10-7: the quarter leg is No; B won");
   assert.equal(totalMoney(l), deposited(l));
 });
+
+test("a single live question settles itself from the score (its moment's rule, anchored at the open)", async () => {
+  const { kvSet } = await import("../lib/store.ts");
+  const keep = (score: Record<string, unknown>) => kvSet("live:board:last", JSON.stringify({
+    at: Date.now(),
+    board: { asOf: new Date(Date.now()).toISOString(), live: true, source: "live", note: "", leagues: ["EPL"], games: [{
+      id: "EPL-ONE", league: "EPL", title: "Chelsea vs Forest", startTime: null, live: true, url: null, volume: 1,
+      home: { code: "CHE", name: "Chelsea", prob: 0.3, short: "Chelsea" }, away: { code: "NFO", name: "Forest", prob: 0.4, short: "Forest" }, draw: 0.3,
+      score, derived: { sport: "soccer", fair: { home: 0.3, away: 0.4, draw: 0.3, overround: 0 }, model: "m", ladder: null,
+        micros: [{ id: "more", label: "Another goal before the end", p: 0.6, how: "", rule: { kind: "more", base: 1 } }] },
+    }] },
+  }), { px: 600_000 });
+  await keep({ home: 1, away: 1, display: "70'", state: "in", period: 2 }); // a goal since the board priced it (base 1)
+  const { code } = await setup("live-night");
+  await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Another goal before the end?", prior: 0.6, lockSecs: 30, ref: { event: "EPL-ONE", micro: "more", league: "EPL" } }, now));
+  let l = (await lobby.getLobby(code))!;
+  assert.equal(l.phase, "open", "anchored at 1-1: the 70th-minute goal does not settle it");
+  assert.deepEqual(l.market!.scoreRef!.rules, [{ kind: "more", base: 2 }]);
+  assert.equal(lobby.publicView(l, null, "http://x").market!.scoreSettles, true);
+  advance(31_000);
+  await keep({ home: 2, away: 1, display: "84'", state: "in", period: 2 });
+  advance(16_000);
+  l = (await lobby.getLobby(code))!;
+  assert.equal(l.phase, "result");
+  assert.equal(l.results.at(-1)!.outcome, "yes");
+});

@@ -63,6 +63,8 @@ export interface Micro {
   p: number;
   /** One line on where the number comes from. */
   how: string;
+  /** How it settles from the scoreboard (in-play moments), so a live question settles itself. */
+  rule?: LegRule;
 }
 
 /**
@@ -73,7 +75,17 @@ export interface Micro {
 export type LegRule =
   | { kind: "segment"; team: "home" | "away"; period: number; base: { home: number; away: number } }
   | { kind: "win"; team: "home" | "away" }
-  | { kind: "next"; team: "home" | "away"; base: { home: number; away: number }; regulation?: number };
+  | { kind: "next"; team: "home" | "away"; base: { home: number; away: number }; regulation?: number }
+  /** Final margin within `max` either way. */
+  | { kind: "margin"; max: number }
+  /** Goes past regulation (`regulation` periods). */
+  | { kind: "ot"; regulation: number }
+  /** Another goal after `base` total goals, before the end of regulation. */
+  | { kind: "more"; base: number }
+  /** At least `n` total points or goals. */
+  | { kind: "total"; n: number }
+  /** At least `n` points from `base` total to the end of `period`. */
+  | { kind: "segTotal"; period: number; base: number; n: number };
 
 /** What the board knows about a game in progress (ESPN via lib/liveBoard.ts). */
 export interface LiveScore {
@@ -86,8 +98,22 @@ const through = (xs: number[] | undefined, n: number) => (xs ?? []).slice(0, n).
 
 /** Yes, No, or null while it is still open (or cannot be told apart: both teams scored between two reads). */
 export function settleLiveLeg(rule: LegRule, s: LiveScore): "yes" | "no" | null {
-  const other = rule.team === "home" ? "away" : "home";
   const final = s.state === "post";
+  const total = s.home + s.away;
+  if (rule.kind === "margin") return final ? (Math.abs(s.home - s.away) <= rule.max ? "yes" : "no") : null;
+  if (rule.kind === "ot") return (s.period ?? 0) > rule.regulation || (s.lines?.home.length ?? 0) > rule.regulation ? "yes" : final ? "no" : null;
+  if (rule.kind === "more") return total > rule.base ? "yes" : final ? "no" : null;
+  if (rule.kind === "total") return total >= rule.n ? "yes" : final ? "no" : null;
+  if (rule.kind === "segTotal") {
+    const p = s.period ?? 0;
+    const over = final || p > rule.period || (p === rule.period && /^(halftime|end of|end)\b/i.test(s.display.trim()));
+    const exact = s.lines && s.lines.home.length >= rule.period && s.lines.away.length >= rule.period;
+    const pts = (over && exact ? through(s.lines!.home, rule.period) + through(s.lines!.away, rule.period) : total) - rule.base;
+    // Points only go up: reaching n inside the period is a Yes at once.
+    if (pts >= rule.n && (over || p <= rule.period)) return "yes";
+    return over ? "no" : null;
+  }
+  const other = rule.team === "home" ? "away" : "home";
   if (rule.kind === "win") return final ? (s[rule.team] > s[other] ? "yes" : "no") : null;
   if (rule.kind === "next") {
     // Hockey: the model prices regulation goals only ("no more goals" is No), so overtime and the shootout don't count.
@@ -341,18 +367,19 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     const rest = inOT ? "overtime" : between ? `the ${ord(s.period + 1)} ${pname}` : `the rest of the ${ord(s.period)} ${pname}`;
     model = `In play: ${names.home} ${lead >= 0 ? "+" : ""}${lead} with ${Math.round(f * 100)}% of the game left; the live price implies ${muR >= 0 ? "+" : ""}${muR.toFixed(1)} more for ${names.home}.`;
     const segHome = 1 - normalCdf((0.5 - nu * q) / Math.sqrt(v * q));
-    micros.push({ id: "seg", label: `${names.home} outscore ${names.away} ${rest}`, p: clamp01(segHome), how: "Drift and variance for the time left in the period" });
+    const segRule: LegRule = { kind: "segment", team: "home", period: between ? s.period + 1 : s.period, base: { home: s.homeScore, away: s.awayScore } };
+    micros.push({ id: "seg", label: `${names.home} outscore ${names.away} ${rest}`, p: clamp01(segHome), how: "Drift and variance for the time left in the period", ...(inOT ? {} : { rule: segRule }) });
     const close = sport === "basketball" ? 5 : 8;
     const mFinal = lead + muR;
     const sdF = Math.sqrt(v * f);
-    micros.push({ id: "close", label: sport === "basketball" ? "Decided by 5 or fewer" : "A one-score finish (8 or fewer)", p: clamp01(normalCdf((close + 0.5 - mFinal) / sdF) - normalCdf((-close - 0.5 - mFinal) / sdF)), how: "Normal final margin from here" });
+    micros.push({ id: "close", label: sport === "basketball" ? "Decided by 5 or fewer" : "A one-score finish (8 or fewer)", p: clamp01(normalCdf((close + 0.5 - mFinal) / sdF) - normalCdf((-close - 0.5 - mFinal) / sdF)), how: "Normal final margin from here", rule: { kind: "margin", max: close } });
     if (lead !== 0) {
       const trailer = lead > 0 ? names.away : names.home;
       // The trailer needs the margin to move |L| + 0.5 their way; their drift is -nu if home leads.
       const pLead = hitProb(Math.abs(lead) + 0.5, lead > 0 ? -nu : nu, v, f);
       micros.push({ id: "comeback", label: `${trailer} take the lead at some point`, p: clamp01(pLead), how: "First passage of a drifting random walk" });
     }
-    micros.push({ id: "ot", label: "Goes to overtime", p: clamp01((sport === "basketball" ? 1 : 2.2) * Math.exp(-0.5 * (mFinal / sdF) ** 2) / (sdF * Math.sqrt(2 * Math.PI))), how: "Density of a tie at the end of regulation" });
+    micros.push({ id: "ot", label: "Goes to overtime", p: clamp01((sport === "basketball" ? 1 : 2.2) * Math.exp(-0.5 * (mFinal / sdF) ** 2) / (sdF * Math.sqrt(2 * Math.PI))), how: "Density of a tie at the end of regulation", ...(inOT ? {} : { rule: { kind: "ot", regulation: shape.periods } as LegRule }) });
     if (!inOT && q < f) {
       // Never above either leg (numerical safety; the integral and the closed forms share their thresholds).
       const joint = Math.min(twoStep(lead, nu * q, v * q, nu * (f - q), v * (f - q)), segHome, p);
@@ -398,8 +425,12 @@ export function deriveInPlay(league: string, q: Quote, names: { home: string; aw
     const w = sport === "soccer" ? 10 : 5;
     micros.push(
       { id: "goalw", label: `A goal in the next ${w} minutes`, p: clamp01(1 - Math.exp((-tot * Math.min(w, remain)) / remain)), how: "Remaining rate spread evenly over the time left" },
-      { id: "next", label: `${names.home} score next`, p: clamp01((lh / Math.max(1e-9, tot)) * (1 - Math.exp(-tot))), how: "Competing hazards; no more goals is a No" },
-      { id: "more", label: "Another goal before the end", p: clamp01(1 - Math.exp(-tot)), how: `Poisson at ${tot.toFixed(2)} more goals` },
+      {
+        id: "next", label: `${names.home} score next`, p: clamp01((lh / Math.max(1e-9, tot)) * (1 - Math.exp(-tot))), how: "Competing hazards; no more goals is a No",
+        rule: { kind: "next", team: "home", base: { home: s.homeScore, away: s.awayScore }, ...(sport === "hockey" ? { regulation: 3 } : {}) },
+      },
+      // Soccer only: in hockey an overtime goal (or the shootout's +1 on ESPN's final) would count.
+      { id: "more", label: "Another goal before the end", p: clamp01(1 - Math.exp(-tot)), how: `Poisson at ${tot.toFixed(2)} more goals`, ...(sport === "soccer" ? { rule: { kind: "more", base: s.homeScore + s.awayScore } as LegRule } : {}) },
     );
     // Ladder: home scores next -> home wins, by enumeration of the remaining goals (random interleaving).
     let both = 0;
@@ -517,7 +548,7 @@ export function totalsMicros(
   const left = inOT ? Math.max(30, inPlay.clockSecs) : Math.max(1, (shape.periods - inPlay.period) * shape.secs + inPlay.clockSecs);
   const f = Math.min(1, left / T);
   const restMean = Math.max(0, fit.mu - S);
-  const between = !inOT && inPlay.clockSecs < 30 && inPlay.period < shape.periods;
+  const between = !inOT && inPlay.clockSecs < 1 && inPlay.period < shape.periods;
   const q = between ? Math.min(f, shape.secs / T) : Math.min(f, Math.max(1 / T, inPlay.clockSecs / T));
   const segMean = (restMean * q) / f;
   const segSd = Math.max(1, fit.sigma * Math.sqrt(q / f));
@@ -525,8 +556,11 @@ export function totalsMicros(
   const segName = inOT ? "overtime" : between ? `the ${ord(inPlay.period + 1)} ${pname}` : `the rest of the ${ord(inPlay.period)} ${pname}`;
   const finalLine = Math.max(S, Math.round(fit.mu)) + 0.5;
   out.push(
-    { id: "tot", label: `${Math.ceil(finalLine)}+ total points`, p: clamp01(1 - normalCdf((finalLine - fit.mu) / fit.sigma)), how: `The live total-points ladder: ${fit.mu.toFixed(1)} expected, ${S} so far` },
-    { id: "tot_seg", label: `${segLine}+ points in ${segName}`, p: clamp01(1 - normalCdf((segLine - 0.5 - segMean) / segSd)), how: `Its share of the ${restMean.toFixed(1)} points still expected` },
+    { id: "tot", label: `${Math.ceil(finalLine)}+ total points`, p: clamp01(1 - normalCdf((finalLine - fit.mu) / fit.sigma)), how: `The live total-points ladder: ${fit.mu.toFixed(1)} expected, ${S} so far`, rule: { kind: "total", n: Math.ceil(finalLine) } },
+    {
+      id: "tot_seg", label: `${segLine}+ points in ${segName}`, p: clamp01(1 - normalCdf((segLine - 0.5 - segMean) / segSd)), how: `Its share of the ${restMean.toFixed(1)} points still expected`,
+      ...(inOT ? {} : { rule: { kind: "segTotal", period: between ? inPlay.period + 1 : inPlay.period, base: S, n: segLine } as LegRule }),
+    },
   );
   return out;
 }
@@ -553,12 +587,12 @@ export function fitGoals(points: { line: number; p: number }[], scored = 0): { l
 }
 
 /** Goals moments from the fitted remaining-goals rate (the market's own total, not the moneyline's). */
-export function goalsMicros(lambda: number, scored: number): Micro[] {
+export function goalsMicros(lambda: number, scored: number, sport?: string): Micro[] {
   // The line closest to a coin flip: k more goals with P(R >= k) nearest 50%.
   let k = 1;
   for (let j = 1; j <= 8; j++) if (Math.abs(poissonAtLeast(j, lambda) - 0.5) < Math.abs(poissonAtLeast(k, lambda) - 0.5)) k = j;
   return [
-    { id: "more", label: "Another goal before the end", p: clamp01(1 - Math.exp(-lambda)), how: `The market's total-goals ladder: ${lambda.toFixed(2)} more goals expected` },
-    { id: "tot_goals", label: `${scored + k}+ total goals`, p: clamp01(poissonAtLeast(k, lambda)), how: `P(at least ${k} more), Poisson(${lambda.toFixed(2)}) fitted to the market` },
+    { id: "more", label: "Another goal before the end", p: clamp01(1 - Math.exp(-lambda)), how: `The market's total-goals ladder: ${lambda.toFixed(2)} more goals expected`, ...(sport === "soccer" ? { rule: { kind: "more", base: scored } as LegRule } : {}) },
+    { id: "tot_goals", label: `${scored + k}+ total goals`, p: clamp01(poissonAtLeast(k, lambda)), how: `P(at least ${k} more), Poisson(${lambda.toFixed(2)}) fitted to the market`, ...(sport === "soccer" ? { rule: { kind: "total", n: scored + k } as LegRule } : {}) },
   ];
 }

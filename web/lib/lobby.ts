@@ -460,10 +460,10 @@ function tick(l: Lobby, now: number, dryRun = false): boolean {
   // A live ladder on a real game: the score settles its legs (lib/micro/derive.ts). A leg whose result is already
   // known is never left trading: it locks and settles at once, and so does the next one if the score decides it
   // too (the final whistle settles "win the quarter" and "win" together).
-  if (m.ladder && m.scoreRef?.rules && m.scoreRef.bug && (l.phase === "open" || l.phase === "locked")) {
+  if (m.scoreRef?.rules && m.scoreRef.bug && (l.phase === "open" || l.phase === "locked")) {
     let settled = false;
-    for (let guard = 0; guard < 4 && l.market === m && m.ladder && (l.phase === "open" || l.phase === "locked"); guard++) {
-      const rule = m.scoreRef.rules[m.ladder.active];
+    for (let guard = 0; guard < 4 && l.market === m && (l.phase === "open" || l.phase === "locked"); guard++) {
+      const rule = m.scoreRef.rules[m.ladder ? m.ladder.active : 0];
       const b = m.scoreRef.bug;
       const verdict = rule ? settleLiveLeg(rule, { home: b.home.score, away: b.away.score, period: b.period, display: b.display, state: b.state, lines: b.lines }) : null;
       if (!verdict) break;
@@ -1015,7 +1015,7 @@ export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; jo
 export function selfSettling(l: Lobby, now: number): boolean {
   const m = l.market;
   const ref = m?.scoreRef;
-  const rule = m?.ladder && ref?.rules?.[m.ladder.active];
+  const rule = ref?.rules?.[m?.ladder ? m.ladder.active : 0];
   if (!m || !ref?.bug || !rule || now - (ref.bugAt ?? 0) > 120_000) return false;
   if (rule.kind === "next") {
     const b = ref.bug;
@@ -1052,7 +1052,15 @@ const LIVE_REF_MS = 15_000;
  * An open live-board question: re-derive its moment from the live board (the Gemini price and the score may have
  * moved) and put that beside the room's price, like a Gemini quote. Never throws; null = nothing to change.
  */
-type LiveRefUpdate = { prob: number; asOf?: string; live?: boolean; line?: string; bug?: NonNullable<Market["scoreRef"]>["bug"] };
+type LiveRefUpdate = { prob: number; asOf?: string; live?: boolean; line?: string; bug?: NonNullable<Market["scoreRef"]>["bug"]; rule?: LegRule };
+
+/** A rule re-based on the score as trading opens (its base was the score on the board it was derived from). */
+function anchorRule(r: LegRule, bug: NonNullable<NonNullable<Market["scoreRef"]>["bug"]>): LegRule {
+  const now0 = { home: bug.home.score, away: bug.away.score };
+  if (r.kind === "segment" || r.kind === "next") return { ...r, base: now0 };
+  if (r.kind === "more" || r.kind === "segTotal") return { ...r, base: now0.home + now0.away };
+  return r;
+}
 
 async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | null> {
   const m = l.market;
@@ -1076,7 +1084,7 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<LiveRefUpdate | nul
       ? { league: g.league, home: { code: g.home.code, score: g.score.home, color: g.score.homeColor }, away: { code: g.away.code, score: g.score.away, color: g.score.awayColor }, display: g.score.display, state: g.score.state, ...(g.score.period ? { period: g.score.period } : {}), ...(g.score.lines ? { lines: g.score.lines } : {}) }
       : undefined;
     // The board's own time and liveness, not "now": a kept board can be minutes old, Gemini's list a snapshot.
-    return { prob: micro ? micro.p : NaN, asOf: b.asOf, live: b.live, line, bug };
+    return { prob: micro ? micro.p : NaN, asOf: b.asOf, live: b.live, line, bug, ...(micro && micro.rule ? { rule: micro.rule } : {}) };
   } catch {
     return null;
   }
@@ -1093,10 +1101,9 @@ function applyLiveRef(l: Lobby, upd: LiveRefUpdate, now: number): void {
     if (upd.bug && at >= (sref.bugAt ?? 0)) {
       // First read: the rules were written from the board the ladder was priced on, which can be older than the
       // score now. Anchor them to the score as trading opens, so a goal before the open does not settle a leg.
-      if (!sref.bug && sref.rules && m!.ladder && m!.ladder.active === 0) {
-        const now0 = { home: upd.bug.home.score, away: upd.bug.away.score };
-        sref.rules = sref.rules.map((r) => (r.kind === "win" ? r : { ...r, base: now0 }));
-      }
+      if (!sref.bug && sref.rules && (!m!.ladder || m!.ladder.active === 0)) sref.rules = sref.rules.map((r) => anchorRule(r, upd.bug!));
+      // A single live question takes its moment's rule from the board (the same derivation that priced it).
+      if (!sref.rules && !m!.ladder && upd.rule) sref.rules = [anchorRule(upd.rule, upd.bug)];
       sref.bug = upd.bug;
       sref.bugAt = at;
       if (upd.line) sref.line = kioskSafe(upd.line);

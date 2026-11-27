@@ -268,3 +268,12 @@ if the same score decides it (the final whistle settles "win the quarter" and "w
 the game by up to about 30 s, so a score in a leg's last seconds of trading can reach a fast phone first; the host
 can still void that leg, and can always tap the result sooner (a "win" leg otherwise waits for the final). The TV
 and phones show the score next to the question, and the box's scorebug draws the real game.
+
+Single live questions settle the same way. Each in-play moment carries its rule from the derivation that priced it:
+"outscore them the rest of the period" (segment), "a one-score finish" (final margin within 8, or 5 in
+basketball), "goes to overtime" (past regulation), "score next" (next), "another goal before the end" and
+"$N$+ total goals" (soccer only: in hockey an overtime goal, or the shootout's +1 on ESPN's final, would count),
+"$N$+ total points" (reached at any time is a Yes) and "$N$+ points in the rest of the period" (from the linescores
+when the period is over). A question opened from the board picks up its moment's rule on the first read, anchored
+to the score at that moment. Moments with no rule (a comeback, a goal in the next ten minutes) are settled by the
+host.
