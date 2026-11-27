@@ -267,7 +267,8 @@ whose result the score already shows never stays on sale: it locks and settles a
 if the same score decides it (the final whistle settles "win the quarter" and "win" together). The board can lag
 the game by up to about 30 s, so a score in a leg's last seconds of trading can reach a fast phone first; the host
 can still void that leg, and can always tap the result sooner (a "win" leg otherwise waits for the final). The TV
-and phones show the score next to the question, and the box's scorebug draws the real game.
+and phones show the score next to the question, with the score by period from ESPN's linescores, and the box's
+scorebug draws the real game in its teams' colours.
 
 Single live questions settle the same way. Each in-play moment carries its rule from the derivation that priced it:
 "outscore them the rest of the period" (segment), "a one-score finish" (final margin within 8, or 5 in
