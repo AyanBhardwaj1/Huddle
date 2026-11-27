@@ -6,6 +6,7 @@ import type { MatchedPair } from "./modes";
 import type { ReplayRun } from "./replay/run";
 import type { GeminiHint } from "./replay/types";
 import type { LadderState } from "./ladderLobby";
+import type { LsMarket } from "./micro/lslmsr";
 export type { Side, Persona, GeminiRef, ScoreEntry, MatchedPair };
 
 /**
@@ -162,6 +163,11 @@ export interface Market {
   stat?: string | null;
   /** The "last call" tick was sent (once per market, a few seconds before the lock). */
   lastCall?: boolean;
+  /**
+   * Liquidity-sensitive market maker (lib/micro/lslmsr.ts), outcome 0 = YES: depth grows with the money, with a
+   * small spread. Live-board questions use it (nobody can guess how much a live moment will draw).
+   */
+  ls?: LsMarket;
   /** A live-board micromarket (/live, Live pick): the Gemini game and the derived moment it follows while open. */
   liveRef?: { event: string; micro: string; league: string; at: number };
   /** Ladder moment: linked legs on one combinatorial market maker (lib/ladderLobby.ts). The main card shows the active leg. */

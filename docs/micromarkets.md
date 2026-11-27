@@ -27,6 +27,7 @@ Every module is pure, with no I/O, and its state is JSON, so it sits in the lobb
 | Live questions while they trade | The Gemini-implied price is re-derived every 15 s from Gemini's odds and ESPN's score, shown beside the room's and recorded for the scorecard. |
 | TV scorecard | Adds the Hedge blend of Room, Model and Gemini: its Brier score and the weights it ends on. Section 7. |
 | Phone stake tray | The model's half-Kelly stake against the market maker's impact, when the model and the room disagree by 3+ points. Section 8. |
+| Live-board questions (`/custom`, Live pick) | Trade on the **liquidity-sensitive LMSR** (section 5): seeded to open as deep as the game's $b$ with a 4% spread, so a quiet room still moves the price and a busy one cannot be pushed around. The phone's "get $X" previews run the same `sharesForSpend` on the market maker's state from the public view. |
 | `/math` | Three labs running this engine in the browser: linked legs with the house's bound, a learning scoring rate, and Kelly with impact. |
 
 ---
@@ -197,8 +198,7 @@ A combo market needs mass on every state, because the model is never certain: a 
 These are tested in the engine but not yet used by the lobby:
 
 1. **Re-anchored windows.** On each read, `reanchor` a window market to `windowFairValue`, so "goal in 5" decays as the minutes pass, with the drift booked against the house bound.
-2. **LS-LMSR** for moments whose volume we cannot guess (`b` currently comes from `games.json`).
-3. **Scorecard.** Add the Hedge mixture as a fourth forecaster, plus the Murphy breakdown on the TV's end card.
+2. **Scorecard.** Add the Hedge mixture as a fourth forecaster, plus the Murphy breakdown on the TV's end card.
 4. **Kelly hint** on the phone's trade sheet: "Model says 62%, half-Kelly: \$4".
 
 The kiosk firmware needs no change for any of these: it only draws the screen JSON the site sends.

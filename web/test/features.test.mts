@@ -635,3 +635,28 @@ test("live ladder: two legs from the live board on one market maker, settled by 
   assert.equal(totalMoney(l), deposited(l));
   await assert.rejects(lobby.mutate(code, (x, now) => lobby.openLiveLadder(x, { legs: [body.legs[0]], joint: 0.2 }, now)), /two legs/);
 });
+
+test("live questions trade on a liquidity-sensitive market maker; phones preview exactly what the server pays", async () => {
+  const { code, tokens } = await setup("live-night");
+  const { stakeReturn } = await import("../components/phone/derive.ts");
+  let l = await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Bulldogs take the lead at some point", prior: 0.6 }, now));
+  assert.ok(l.market!.ls, "live questions use LS-LMSR");
+  let v = lobby.publicView(l, tokens[0], "http://x");
+  assert.equal(v.market!.yesCents, 60);
+  const preview = stakeReturn(v.market!, "yes", 500)!;
+  let got = 0;
+  l = await lobby.mutate(code, (x, now) => {
+    got = lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 500, now).shares;
+  });
+  assert.equal(preview, Math.floor(got * 100), "the chip's 'get $X' is what the share count pays");
+  // Depth grows with the money: the same $5 moves a busy market less.
+  const p1 = lobby.yesPrice(l.market!);
+  for (let i = 0; i < 6; i++) l = await lobby.mutate(code, (x, now) => void lobby.buy(x, lobby.requirePlayer(x, tokens[1]), i % 2 ? "yes" : "no", 700, now));
+  const before = lobby.yesPrice(l.market!);
+  l = await lobby.mutate(code, (x, now) => void lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 500, now));
+  assert.ok(lobby.yesPrice(l.market!) - before < p1 - 0.6, "a later $5 moves the price less than the first");
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  assert.equal(totalMoney(l), deposited(l));
+  v = lobby.publicView(l, null, "http://x");
+  assert.ok(v.market!.winners.length > 0);
+});

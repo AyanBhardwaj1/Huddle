@@ -1,6 +1,7 @@
 // Pure helpers for the phone: what to show, derived from the lobby view. No fetching, no React.
 import type { LobbyData } from "@/components/client";
 import { priceYes, sharesForSpend } from "@/lib/lmsr";
+import { sharesForSpend as lsShares } from "@/lib/micro/lslmsr";
 import { poolPotential, takerStakeFor } from "@/lib/modes";
 import { awayFirst, inOrder } from "@/lib/matchup";
 import { standings, worthOf as worth } from "@/lib/standings";
@@ -60,6 +61,11 @@ export function stakeReturn(m: Mkt, side: Side, cents: number): number | null {
     const py = priceYes(m.yesShares, m.noShares, m.b);
     const price = Math.max(0.03, side === "yes" ? py : 1 - py);
     return Number.isFinite(price) ? Math.floor(cents / price) : null;
+  }
+  if (mode === "market" && m.ls) {
+    // Live-board questions: the liquidity-sensitive market maker (depth grows with the money).
+    const shares = lsShares({ alpha: m.ls.alpha, q: m.ls.q, q0: m.ls.q0, collected: 0 }, side === "yes" ? 0 : 1, cents / 100);
+    return Number.isFinite(shares) ? Math.floor(shares * 100) : null;
   }
   if (mode === "market") {
     const shares = sharesForSpend(side, cents / 100, m.yesShares, m.noShares, m.b);

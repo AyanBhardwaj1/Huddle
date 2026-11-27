@@ -22,6 +22,7 @@ import { getTimeline, wallAt } from "./replay/timeline";
 import { chainView } from "./chain";
 import * as ladders from "./ladderLobby";
 import { ladderFromLive } from "./micro/ladder";
+import * as LS from "./micro/lslmsr";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
 import { MARKET_MODES } from "./types";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
@@ -906,6 +907,14 @@ export function openCustom(l: Lobby, q: { text: unknown; prior: unknown; rationa
     startAt: 0, lockAt: now + lockSecs * 1000, lockAtVideo: 0, resolveAt: null,
     source: { kind: "moment", moment: "live", label, rationale },
   });
+  // Depth grows with the money: a liquidity-sensitive market maker seeded to open as deep as b, with a 4% spread.
+  if (lobbyMode(l) === "market") {
+    const p = Math.min(0.97, Math.max(0.03, prior));
+    const alpha = LS.alphaForVig(LIVE_VIG, 2);
+    l.market.ls = LS.createLs([p, 1 - p], alpha, l.market.b / alpha);
+    setDisplayPrice(l.market, LS.probabilities(l.market.ls)[0]!);
+    l.market.history = [yesPrice(l.market)];
+  }
   // Follows the live board while it is open: the Gemini-implied price sits beside the room's, and the announcer
   // reads it as "Gemini has it at 53%" (liveRefUpdate).
   const ref = q.ref as { event?: unknown; micro?: unknown; league?: unknown } | undefined;
@@ -956,6 +965,9 @@ export function openLiveLadder(l: Lobby, q: { game?: unknown; legs?: unknown; jo
   markOpen(l, now);
   announceOpen(l, l.market, now);
 }
+
+/** Spread of the liquidity-sensitive market maker on live-board questions: prices sum to at most 1.04. */
+const LIVE_VIG = 0.04;
 
 /** How often an open live-board question re-reads the live board (Gemini 2 min cache, ESPN 30 s). */
 const LIVE_REF_MS = 15_000;
@@ -1199,6 +1211,11 @@ export function buy(l: Lobby, p: Player, side: Side, cents: number, now: number)
     st[side] += cents;
     shares = cents / 100; // pool "shares" = dollars staked
     setDisplayPrice(m, poolYesShare(pool, m.model ?? 0.5));
+  } else if (m.ls) {
+    const r = LS.spend(m.ls, side === "yes" ? 0 : 1, cents / 100);
+    m.ls = r.market;
+    shares = r.shares;
+    setDisplayPrice(m, LS.probabilities(m.ls)[0]!);
   } else {
     shares = lmsr.sharesForSpend(side, cents / 100, m.yes, m.no, m.b);
     if (side === "yes") m.yes += shares;
@@ -1417,6 +1434,8 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           losers: losersOf(m).map((x) => ({ name: name(x.id), cents: x.cents })),
           trades: m.trades.slice(-10).reverse().map((t) => ({ name: t.name, side: t.side, cents: t.cents, at: t.at, label: t.label ?? null })),
           ladder: m.ladder ? ladders.ladderView(m.ladder, me?.id ?? null) : null,
+          /** Liquidity-sensitive market maker state, so phones preview payouts exactly (lib/micro/lslmsr.ts). */
+          ls: m.ls ? { alpha: m.ls.alpha, q: m.ls.q, q0: m.ls.q0 } : null,
           ...marketExtras(l, m),
         }
       : null,

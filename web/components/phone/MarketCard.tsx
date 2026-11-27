@@ -425,7 +425,7 @@ function StakeTray({ side, m, actions, flow, onClose }: { side: Side; m: Mkt; ac
  * the model and the room disagree by 3 points or more. Advice, not a button: the chips still place the bet.
  */
 function KellyHint({ side, m, balance }: { side: Side; m: Mkt; balance: number }) {
-  if (modeOf(m) !== "market" || typeof m.model !== "number" || balance < 100) return null;
+  if (modeOf(m) !== "market" || m.ls || typeof m.model !== "number" || balance < 100) return null;
   const gap = m.model - m.priceYes;
   if (Math.abs(gap) < 0.03) return null;
   const k = kellyLmsr(m.model, balance / 100, m.yesShares, m.noShares, m.b, 0.5);
