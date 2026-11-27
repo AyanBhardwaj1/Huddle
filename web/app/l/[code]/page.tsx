@@ -445,8 +445,8 @@ export default function PhonePage() {
           </div>
         </div>
       )}
-      <main id="main" className="ph-col ph-main">
-        <div key={tab} className="hd-fade ph-stackgap">
+      <main id="main" className={`ph-col ph-main${tab === "play" && !ended ? " ph-desk" : ""}`}>
+        <div key={tab} className="hd-fade ph-stackgap ph-desk-main">
           {tab === "play" &&
             (ended ? (
               <EndOfGame l={l} cashed={cashed} cashOut={cashOutEl} />
@@ -471,6 +471,13 @@ export default function PhonePage() {
           {tab === "board" && <Leaderboard l={l} />}
           {tab === "results" && <ResultsTab l={l} trail={trail} />}
         </div>
+        {/* Laptops: the board and the results sit beside the question instead of behind tabs. */}
+        {tab === "play" && !ended && (
+          <aside className="ph-desk-side ph-stackgap" aria-label="Leaderboard and results">
+            <Leaderboard l={l} />
+            {l.results.length > 0 && <ResultsTab l={l} trail={trail} />}
+          </aside>
+        )}
       </main>
       <Dock
         tab={tab}
