@@ -929,8 +929,11 @@ async function liveRefUpdate(l: Lobby, now: number): Promise<{ prob: number } | 
   const ref = m?.liveRef;
   if (!m || !ref || l.phase !== "open" || now - ref.at < LIVE_REF_MS) return null;
   try {
-    const { liveBoard } = await import("./liveBoard");
-    const b = await liveBoard({ leagues: ref.league ? [ref.league] : undefined, limit: 120 });
+    // Phones poll every second: never hold a read for long. The kept board if it is under 20 s old, else a new
+    // one within 2.5 s, else the kept one (lib/liveBoard.ts boardFast).
+    const { boardFast } = await import("./liveBoard");
+    const b = await boardFast(20_000, 2_500);
+    if (!b) return { prob: NaN };
     const g = b.games.find((x) => x.id === ref.event);
     const micro = g?.derived?.micros.find((x) => x.id === ref.micro);
     return micro ? { prob: micro.p } : { prob: NaN };

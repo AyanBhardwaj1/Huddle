@@ -106,11 +106,19 @@ export async function warmLiveBoard(): Promise<void> {
   await freshBoard().catch(() => undefined);
 }
 
-export async function pickLiveMoment(): Promise<ReturnType<typeof pickFrom>> {
+/**
+ * The board, fast: the kept one when it is under `fresh` ms old, else a new one if it comes within `budget` ms,
+ * else the kept one whatever its age (up to 15 min). Null when there is none.
+ */
+export async function boardFast(fresh = WARM_AFTER_MS, budget = PICK_BUDGET_MS): Promise<LiveBoard | null> {
   const last = await lastBoard();
-  if (last && Date.now() - last.at < WARM_AFTER_MS) return pickFrom(last.board.games);
-  const fresh = await Promise.race([freshBoard().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), PICK_BUDGET_MS))]);
-  const board = fresh ?? last?.board ?? null;
+  if (last && Date.now() - last.at < fresh) return last.board;
+  const made = await Promise.race([freshBoard().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), budget))]);
+  return made ?? last?.board ?? null;
+}
+
+export async function pickLiveMoment(): Promise<ReturnType<typeof pickFrom>> {
+  const board = await boardFast();
   return board ? pickFrom(board.games) : null;
 }
 
