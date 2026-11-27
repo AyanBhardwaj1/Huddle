@@ -10,6 +10,7 @@ import { HttpError, api, useNow, usePoll, type LobbyData } from "@/components/cl
 import { useRoomAudio } from "@/components/tv/roomAudio";
 import {
   LadderCard,
+  LiveNowCard,
   CaptionBar,
   EndStage,
   IdleStage,
@@ -211,6 +212,7 @@ export default function WatchPage() {
         ) : null}
         {m && live && m.mode === "h2h" && <OffersCard m={m} />}
         {m && (live || showResult) && m.ladder && <LadderCard ladder={m.ladder} />}
+        {l.game?.livePick && !(m && live && m.ladder) && <LiveNowCard max={m && live ? 2 : 4} />}
         <Leaderboard players={players} max={m && live && m.mode === "h2h" ? 4 : showResult ? 5 : 7} />
       </>
     );

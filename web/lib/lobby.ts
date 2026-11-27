@@ -1413,6 +1413,8 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           id: game.id, title: game.title, subtitle: game.subtitle ?? "", color: game.color ?? "#1d9e75",
           youtubeId: hasVideo(game) ? game.youtubeId : null, kind: game.kind ?? "clip", persona: personaOf(l), score,
           sport: game.kind === "replay" ? sportOf(game) : game.sport ?? null,
+          /** Live sports night: the TV shows the games in progress from the live board. */
+          livePick: !!game.livePick,
           league: game.league ?? null, date: game.date ?? null, real: game.real ?? false, source: game.source ?? null,
         }
       : null,

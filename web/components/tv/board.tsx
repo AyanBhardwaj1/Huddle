@@ -3,6 +3,7 @@
 // the LED-ring countdown, odds rolling, the split bar and the live price line, the trade ticker, leaderboard,
 // caption bar, the result flood, "Who's smarter?" and the end-of-game podium. Green and ivory tokens.
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { usePoll } from "@/components/client";
 import { api, useQueryParam, type LobbyData } from "@/components/client";
 import { Qr } from "@/components/Qr";
 import {
@@ -898,6 +899,53 @@ export function LadderCard({ ladder }: { ladder: NonNullable<M["ladder"]> }) {
         <ul className="tv-ladder-bets" aria-label="Latest ladder bets">
           {ladder.bets.slice(0, 3).map((b) => (
             <li key={`${b.at}${b.name}`}><b>{b.name}</b> {money(b.cents)} on {b.label}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+interface LiveNowGame {
+  id: string;
+  league: string;
+  live: boolean;
+  home: { short: string; prob: number | null };
+  away: { short: string; prob: number | null };
+  score: { home: number; away: number; display: string; state: string } | null;
+  derived: { fair: { home: number; away: number } } | null;
+}
+
+/**
+ * Live sports night, side column: the real games in progress (ESPN score, Gemini's de-vigged win price), busiest
+ * first, so the room sees what is worth calling. Polls /api/live every 30 s.
+ */
+export function LiveNowCard({ max = 5 }: { max?: number }) {
+  const { data } = usePoll(() => api<{ games: LiveNowGame[] }>("/api/live?limit=60"), 30_000);
+  const games = (data?.games ?? []).filter((g) => g.live && g.score && g.derived).slice(0, max);
+  return (
+    <section className="hd-rise tv-card tv-livenow" aria-labelledby="tv-livenow-h" style={delay(160)}>
+      <h2 id="tv-livenow-h" className="tv-card-title">
+        <span className="tv-livenow-dot" aria-hidden="true" /> On right now
+      </h2>
+      {!data ? (
+        <p className="tv-empty">Loading live games…</p>
+      ) : games.length === 0 ? (
+        <p className="tv-empty">No games in progress. Call a moment from the host screen.</p>
+      ) : (
+        <ul>
+          {games.map((g) => (
+            <li key={g.id}>
+              <span className="tv-livenow-lg">{g.league}</span>
+              <span className="grow tv-livenow-teams">
+                {g.away.short} <b className="hd-num">{g.score!.away}</b> · <b className="hd-num">{g.score!.home}</b> {g.home.short}
+                <span className="tv-livenow-clock">{g.score!.display}</span>
+              </span>
+              <span className="tv-livenow-p">
+                <b className="hd-num">{Math.round(g.derived!.fair.home * 100)}%</b>
+                <span>{g.home.short} win</span>
+              </span>
+            </li>
           ))}
         </ul>
       )}
