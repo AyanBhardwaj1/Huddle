@@ -888,3 +888,13 @@ test("ESPN down: the last scoreboard (up to 5 min) stands in, so games in progre
   const fiveXX = (async () => new Response("", { status: 503 })) as unknown as typeof fetch;
   assert.equal((await scoreboard("NCAAM", fiveXX))[0]?.awayScore, 5);
 });
+
+test("Gemini unreachable: an empty fresh board never replaces the kept one with games", async () => {
+  const { kvSet, kvDel } = await import("../lib/store.ts");
+  const { boardFast } = await import("../lib/liveBoard.ts");
+  const g = { id: "NFL-KEPT", league: "NFL", title: "A vs B", startTime: null, live: true, url: null, volume: 1, home: { code: "B", name: "B", prob: 0.5, short: "B" }, away: { code: "A", name: "A", prob: 0.5, short: "A" }, draw: null, score: null, derived: null };
+  await kvSet("live:board:last", JSON.stringify({ at: Date.now() - 60_000, board: { asOf: "", live: true, source: "live", note: "", leagues: ["NFL"], games: [g] } }), { px: 600_000 });
+  await kvDel("live:board:warming").catch(() => undefined);
+  const b = await boardFast(20_000, 2_500); // stale: rebuilds, and the rebuild finds nothing (Gemini is down here)
+  assert.equal(b?.games[0]?.id, "NFL-KEPT");
+});
