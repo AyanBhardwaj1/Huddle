@@ -660,3 +660,39 @@ test("live questions trade on a liquidity-sensitive market maker; phones preview
   v = lobby.publicView(l, null, "http://x");
   assert.ok(v.market!.winners.length > 0);
 });
+
+test("ladder in a replayed NBA game: timeout -> the ball team scores next -> wins the quarter, all from the plays", async () => {
+  const { code, kiosk, tokens } = await setup("nba-okc-lac");
+  await kioskTouch(kiosk, "start", "http://x");
+  let l = (await lobby.getLobby(code))!;
+  let opened = false;
+  for (let i = 0; i < 500 && !opened; i++) {
+    advance(1500);
+    l = (await lobby.getLobby(code))!;
+    if (l.phase === "open" && l.market?.source?.kind === "replay" && !l.market.ladder) {
+      await kioskTouch(kiosk, "lock", "http://x");
+      l = (await lobby.getLobby(code))!;
+    }
+    if (l.phase !== "lobby" && l.phase !== "result") continue;
+    try {
+      l = await lobby.mutate(code, (x, now) => lobby.openMoment(x, "timeout", now));
+      opened = !!l.market?.ladder && l.market.source?.kind === "replay";
+      if (!opened && (l.phase === "open" || l.phase === "locked")) l = await lobby.mutate(code, (x, now) => lobby.voidMarket(x, "test", now));
+    } catch {
+      /* no engine question for it yet */
+    }
+  }
+  assert.ok(opened, "a timeout with the engine's next-score question shows up");
+  assert.equal(l.market!.ladder!.auto!.kind, "period_win");
+  assert.match(l.market!.ladder!.legs[1]!.text, /win the (1st|2nd|3rd|4th) quarter/);
+  await lobby.mutate(code, (x, now) => lobby.buyLadder(x, lobby.requirePlayer(x, tokens[0]), "parlay", 200, now));
+  let legsDone = 0;
+  for (let i = 0; i < 600; i++) {
+    advance(1000);
+    l = (await lobby.getLobby(code))!;
+    legsDone = l.market?.ladder?.legs.filter((g) => g.outcome).length ?? legsDone;
+    if (l.phase === "result" || l.phase === "lobby") break;
+  }
+  assert.equal(legsDone, 2, `both legs settled from the plays (phase ${l.phase})`);
+  assert.equal(totalMoney(l), deposited(l));
+});

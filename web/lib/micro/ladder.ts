@@ -8,7 +8,8 @@
 // the conditional that links them), ready for a ComboMarket. The parlay of all legs is priced from the joint,
 // not as a product of the legs: `premium` is how far the correlation moves it from the independent price.
 import { conversionProb, driveResultProbs } from "../replay/nfl";
-import { NBA } from "../replay/nba";
+import { defaultNbaStrength, NBA, nbaQuarterProbs, nextScoreProb } from "../replay/nba";
+import type { GameState } from "../replay/types";
 import { cornerShotOnTargetProb } from "../replay/soccer";
 import { createCombo, type ComboMarket } from "./combo";
 import { atLeast, frechet, independent, jointFromPhi, jointPrior, phi, prob, type Dist, type LinkSpec } from "./space";
@@ -143,6 +144,41 @@ export function soccerCornerLadder(opts: { goalGivenSot?: number } = {}): Ladder
     ],
     [{ i: 0, j: 1, joint: goal }],
     `${pct(sot)} of corners bring a shot on target and about ${pct(goalGivenSot)} of those go in, so ${pct(goal)} end in a goal.`,
+  );
+}
+
+/**
+ * NBA timeout: the team with the ball scores next, then wins the quarter. A next score moves the quarter margin by
+ * about 2.25 points their way (a two, sometimes a three or free throws), so the second leg is priced conditional on
+ * the first with the quarter model (nbaQuarterProbs) at the current quarter lead and clock.
+ */
+export function nbaTimeoutLadder(st: GameState | null | undefined): Ladder {
+  const side = st?.possession ?? "home";
+  const team = st?.possession ? (st[side].name.split(/\s+/).slice(-1)[0] ?? st[side].name) : "the team with the ball";
+  const period = Math.max(1, Math.min(4, st?.clock.period || 1));
+  const prev = st?.periodScores.find((x) => x.period === period - 1);
+  const leadHome = st ? st.score.home - st.score.away - (prev ? prev.home - prev.away : 0) : 0;
+  const secsLeft = st?.secondsRemaining !== undefined ? Math.max(30, st.secondsRemaining - (4 - period) * 720) : 360;
+  const strength = defaultNbaStrength();
+  const winQ = (lead: number) => {
+    const q = nbaQuarterProbs(strength, lead, secsLeft);
+    return side === "home" ? q.home : q.away;
+  };
+  const toward = side === "home" ? 2.25 : -2.25;
+  const p0 = nextScoreProb();
+  const winIfScore = winQ(leadHome + toward);
+  const winIfNot = winQ(leadHome - toward);
+  const p1 = p0 * winIfScore + (1 - p0) * winIfNot;
+  const ord = ["", "1st", "2nd", "3rd", "4th"][period];
+  const Team = team.charAt(0).toUpperCase() + team.slice(1);
+  return build(
+    "nba.timeout_ladder",
+    [
+      { text: st?.possession ? `Out of the timeout: will the ${team} score next?` : "Does the team with the ball score next?", short: "Score next?", tag: "Score next", prior: p0 },
+      { text: `${Team} win the ${ord} quarter?`, short: "Win the quarter?", tag: "Win the quarter", prior: p1 },
+    ],
+    [{ i: 0, j: 1, jGivenI: winIfScore }],
+    `The ball team scores next ${pct(p0)} of the time; with ${Math.round(secsLeft / 60)} minutes left in the quarter that lifts their chance of winning it from ${pct(winIfNot)} to ${pct(winIfScore)}.`,
   );
 }
 

@@ -6,7 +6,7 @@
 // The state is plain JSON on the Market (Market.ladder). Money is in cents at the edges, dollars inside.
 import * as combo from "./micro/combo";
 import { and, lit, type Mask } from "./micro/space";
-import { nbaFreeThrowLadder, nflThirdDownLadder, soccerCornerLadder, type Ladder } from "./micro/ladder";
+import { nbaFreeThrowLadder, nbaTimeoutLadder, nflThirdDownLadder, soccerCornerLadder, type Ladder } from "./micro/ladder";
 import type { GameState } from "./replay/types";
 import type { Side } from "./lmsr";
 
@@ -61,10 +61,11 @@ export interface LadderState {
   /** Seconds of trading after each leg settles. */
   stepSecs: number;
   /**
-   * Replay games: the TD leg settles itself from the play-by-play (lobby tick): YES once the offense has scored
-   * 6+ more points, NO when the ball changes hands or the game ends.
+   * Replay games: the last leg settles itself from the play-by-play (lobby tick). td_drive: YES once the offense
+   * has scored 6+ more points, NO when the ball changes hands or the game ends. period_win: at the end of the
+   * period, YES if the team outscored the other in it.
    */
-  auto?: { kind: "td_drive"; offense: "home" | "away"; score: number };
+  auto?: { kind: "td_drive"; offense: "home" | "away"; score: number } | { kind: "period_win"; team: "home" | "away"; period: number };
 }
 
 /** Which moments open a ladder, and how to build it from the game state. */
@@ -82,6 +83,7 @@ export const LADDER_MOMENTS: Record<string, (ctx: { state?: GameState | null; le
     return nbaFreeThrowLadder({ player: name });
   },
   corner: () => soccerCornerLadder(),
+  timeout: ({ state, leg0 }) => withLeg0(nbaTimeoutLadder(state), leg0),
 };
 
 /** Keep the moment's own wording for leg 0 (the kiosk and TV already show it), and its model price. */

@@ -437,7 +437,17 @@ function tick(l: Lobby, now: number, dryRun = false): boolean {
   const auto = m.ladder?.auto;
   if (auto && l.replay && m.ladder!.active > 0 && (l.phase === "open" || l.phase === "locked")) {
     const st = l.replay.state;
-    const verdict: Side | null = st.score[auto.offense] - auto.score >= 6 ? "yes" : (st.possession && st.possession !== auto.offense) || st.status === "final" ? "no" : null;
+    let verdict: Side | null = null;
+    if (auto.kind === "td_drive") {
+      verdict = st.score[auto.offense] - auto.score >= 6 ? "yes" : (st.possession && st.possession !== auto.offense) || st.status === "final" ? "no" : null;
+    } else {
+      const end = st.periodScores.find((x) => x.period === auto.period);
+      if (end) {
+        const prev = st.periodScores.find((x) => x.period === auto.period - 1) ?? { home: 0, away: 0 };
+        const pts = { home: end.home - prev.home, away: end.away - prev.away };
+        verdict = pts[auto.team] > pts[auto.team === "home" ? "away" : "home"] ? "yes" : "no";
+      } else if (st.status === "final") verdict = "no";
+    }
     if (verdict) {
       if (dryRun) return true;
       resolveMarket(l, verdict, now);
@@ -1075,13 +1085,16 @@ export function openMoment(l: Lobby, kind: string, now: number): void {
     if (hit) {
       const lockAtWall = run.startedAt! + hit.lockAtMs;
       openReplayMarket(l, hit.q, hit.q.yesPrior, lockAtWall, hit.q.resolveAtMs !== null ? run.startedAt! + hit.q.resolveAtMs : null, now, mk);
-      // 3rd down in a replayed game: the play-by-play settles the conversion (engine) and then the drive (tick).
+      // 3rd down / timeout in a replayed game: the play-by-play settles the engine's question (leg 0), then the
+      // drive or the quarter (tick).
       const offense = run.state.possession;
-      if (k === "third_down" && lobbyMode(l) === "market" && offense && l.market) {
-        const lad = ladders.LADDER_MOMENTS.third_down!({ state: run.state, leg0: { text: hit.q.text, short: hit.q.short, prior: hit.q.yesPrior } });
+      if ((k === "third_down" || k === "timeout") && lobbyMode(l) === "market" && offense && l.market) {
+        const lad = ladders.LADDER_MOMENTS[k]!({ state: run.state, leg0: { text: hit.q.text, short: hit.q.short, prior: hit.q.yesPrior } });
         const m = l.market;
         m.ladder = ladders.createLadderState(lad, m.b, mk.lockSecs);
-        m.ladder.auto = { kind: "td_drive", offense, score: run.state.score[offense] };
+        m.ladder.auto = k === "third_down"
+          ? { kind: "td_drive", offense, score: run.state.score[offense] }
+          : { kind: "period_win", team: offense, period: Math.max(1, run.state.clock.period) };
         m.model = lad.legs[0]!.prior;
         setDisplayPrice(m, ladders.activePrice(m.ladder));
         m.history = [yesPrice(m)];

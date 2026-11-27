@@ -580,3 +580,11 @@ test("ladderBody survives a kept board from before leg tags existed", () => {
   const b = D.ladderBody({ home: { short: "Home" }, away: { short: "Away" } }, old, "m");
   assert.equal(b.legs[0]!.tag, "Home lead at half");
 });
+
+test("NBA timeout ladder: scoring next lifts the chance of winning the quarter", () => {
+  const l = L.nbaTimeoutLadder(null);
+  assert.equal(l.legs.length, 2);
+  assert.ok(l.premium > 0, "the legs are linked");
+  assert.ok(l.links[0]! > 0);
+  l.legs.forEach((leg, i) => close(S.prob(l.joint, S.lit(2, i)), leg.prior, 1e-6));
+});
