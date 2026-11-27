@@ -185,9 +185,10 @@ for US leagues, `clock` "2:00", `period` "2nd", `status` live/final/pre). Game c
 base: {home, away}}`, `{kind: "win", team}` or `{kind: "next", team, base}`) with `event` and `where` in the
 `/custom` ladder body. Once a leg locks, the score settles it (`lib/micro/derive.ts settleLiveLeg`), and the next
 leg opens. publicView `market.scoreSettles` is true for such ladders. While the score is fresh, the box's locked
-screen has no `resolve:*` buttons (subtitle "The live score settles it", the firmware's "comes in by itself"
-panel); they come back if the score has not been read for two minutes, or if both teams scored between two reads
-of a next-goal leg. The tip pill of a linked ladder is `{label: "All legs", text: "30% vs 27% apart"}`.
+screen says "The live score settles it, or tap it now" and keeps its `resolve:*` buttons (a "win" leg waits for
+the final whistle; the host can call it sooner). The subtitle falls back to "Watch the play, then tap what
+happened" if the score has not been read for two minutes, or if both teams scored between two reads of a
+next-goal leg. The tip pill of a linked ladder is `{label: "All legs", text: "30% vs 27% apart"}`.
 
 | Route | Body | Returns |
 |---|---|---|

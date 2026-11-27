@@ -881,14 +881,15 @@ async function kioskScreenV1(kioskId: string, baseUrl: string, l: Lobby | null):
         buttons: [{ id: "lock", label: "Lock now", style: "plain" }],
       };
     }
-    // A known result (a replayed real game, or a live leg the score settles) comes in by itself: no buttons to tap.
-    const byItself = !!m.resolveAt || selfSettling(l, Date.now());
+    // A known result (a replayed real game) comes in by itself: no buttons to tap. A live leg the score settles
+    // keeps them: a "win" leg waits for the final whistle, and the host must be able to call it sooner.
+    const auto = !m.resolveAt && selfSettling(l, Date.now());
     return {
       ...base, screen: "locked", color: "gray",
       title: m.ladder ? `Closed  ·  ladder ${m.ladder.active + 1} of ${m.ladder.legs.length}` : "Trading closed",
-      subtitle: byItself ? (m.resolveAt ? "Watch the play. The result comes in by itself" : "The live score settles it") : "Watch the play, then tap what happened",
+      subtitle: m.resolveAt ? "Watch the play. The result comes in by itself" : auto ? "The live score settles it, or tap it now" : "Watch the play, then tap what happened",
       lockIn: 0,
-      buttons: byItself
+      buttons: m.resolveAt
         ? []
         : [
             { id: "resolve:yes", label: "It was YES", style: "yes" },

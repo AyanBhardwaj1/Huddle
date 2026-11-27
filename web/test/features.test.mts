@@ -838,12 +838,12 @@ test("live ladder settles itself from the score: the quarter, then the game, wit
   advance(31_000); // locked
   let l = (await lobby.getLobby(code))!;
   assert.equal(l.phase, "locked");
-  // The box offers no result buttons while the live score is settling it...
-  let box = await kioskScreen(kiosk, "http://x");
+  // The box says the score settles it, and keeps the result buttons so the host can call it sooner...
+  const box = await kioskScreen(kiosk, "http://x");
   assert.equal(box.screen, "locked");
-  assert.ok(!(box.buttons ?? []).some((b) => b.id.startsWith("resolve:")), JSON.stringify(box.buttons));
+  assert.ok((box.buttons ?? []).some((b) => b.id === "resolve:yes"), JSON.stringify(box.buttons));
   assert.match(box.subtitle ?? "", /live score settles it/);
-  // ...and gives them back when the score has not been read for over two minutes.
+  // ...and stops saying so when the score has not been read for over two minutes.
   await lobby.mutate(code, (x) => {
     x.market!.scoreRef!.at -= 200_000;
   });
