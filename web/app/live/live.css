@@ -27,7 +27,7 @@
 .lv-chip:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
 
 .lv-grid { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
-.lv-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--k-r-panel); background: var(--k-card); box-shadow: inset 0 0 0 1px var(--k-rule); min-width: 0; }
+.lv-card { content-visibility: auto; contain-intrinsic-size: auto 420px; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--k-r-panel); background: var(--k-card); box-shadow: inset 0 0 0 1px var(--k-rule); min-width: 0; }
 .lv-card.is-live { box-shadow: inset 0 0 0 1px rgba(255, 81, 72, 0.35); }
 .lv-skel { min-height: 300px; background: linear-gradient(90deg, var(--k-card) 0%, var(--k-well) 50%, var(--k-card) 100%); background-size: 200% 100%; animation: lv-shimmer 1.4s linear infinite; }
 @keyframes lv-shimmer { to { background-position: -200% 0; } }

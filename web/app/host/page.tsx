@@ -212,6 +212,16 @@ function Console({ s, joinUrl, pending, onTouch }: { s: KioskScreen; joinUrl: st
         )}
       </section>
 
+      {(s.screen === "lobby" || s.screen === "result") && (
+        <a className="hs-card hd-card hd-rise hs-livelink" href="/live">
+          <span>
+            <b>Watching a live game?</b>
+            <span className="ph-hint">Open a moment from any game on Gemini right now: halftime leads, comebacks, the next goal, priced from the live odds.</span>
+          </span>
+          <Icon name="arrowRight" size={18} />
+        </a>
+      )}
+
       {calls.length > 0 && (
         <section className="hs-card hd-card hd-rise hs-calls" aria-labelledby="hs-calls-h">
           <h2 id="hs-calls-h" className="ph-h3">

@@ -209,7 +209,10 @@ function GameCard({ g, time, open }: { g: Game; time: Intl.DateTimeFormat; open:
         <ul className="lv-micros" aria-label={`Micromarkets in ${g.title}`}>
           {d.micros.map((m) => (
             <li key={m.id} title={m.how}>
-              <span className="lv-m-label">{m.label}</span>
+              <span className="lv-m-label">
+                {m.label}
+                <span className="sr-only">. {m.how}.</span>
+              </span>
               <span className="lv-m-track" aria-hidden="true">
                 <span style={{ width: `${m.p * 100}%` }} />
               </span>

@@ -687,7 +687,11 @@ export function TradeTicker({ trades, mode = "market" }: { trades: M["trades"]; 
             <Avatar name={t.name} size="1.6rem" />
             <b>{t.name}</b>
             <span className="tv-pill-verb">{mode === "pool" ? "stakes" : mode === "h2h" ? "backs" : "buys"}</span>
-            <span className={`tv-side-word ${t.side}`}><Icon name={t.side === "yes" ? "up" : "down"} />{SIDE_LABEL[t.side]}</span>
+            {t.label ? (
+              <span className="tv-pill-label">{t.label}</span>
+            ) : (
+              <span className={`tv-side-word ${t.side}`}><Icon name={t.side === "yes" ? "up" : "down"} />{SIDE_LABEL[t.side]}</span>
+            )}
             <span className="hd-num">{money(t.cents)}</span>
           </li>
         );

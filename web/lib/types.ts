@@ -108,6 +108,8 @@ export interface Trade {
   cents: number;
   shares: number;
   priceAfter: number; // YES price 0..1 after this trade
+  /** Ladder bets other than the main card's Yes/No: what was bought ("Parlay: Convert + TD"). */
+  label?: string;
 }
 
 export interface Market {

@@ -13,6 +13,7 @@ import {
 } from "./derive";
 import { InlineError, Money, cx, d } from "./ui";
 import { LadderPanel } from "./LadderPanel";
+import { kellyLmsr } from "@/lib/micro/kelly";
 
 export interface Actions {
   busy: boolean;
@@ -384,6 +385,7 @@ function StakeTray({ side, m, actions, flow, onClose }: { side: Side; m: Mkt; ac
           <Icon name="x" size={20} />
         </button>
       </div>
+      <KellyHint side={side} m={m} balance={actions.balance} />
       {chips.length ? (
         <div className={cx("ph-chips", `n${Math.min(4, chips.length)}`)}>
           {chips.map((c, i) => {
@@ -415,6 +417,32 @@ function StakeTray({ side, m, actions, flow, onClose }: { side: Side; m: Mkt; ac
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * What the model would stake: half-Kelly against the market maker's price impact (lib/micro/kelly.ts), only when
+ * the model and the room disagree by 3 points or more. Advice, not a button: the chips still place the bet.
+ */
+function KellyHint({ side, m, balance }: { side: Side; m: Mkt; balance: number }) {
+  if (modeOf(m) !== "market" || typeof m.model !== "number" || balance < 100) return null;
+  const gap = m.model - m.priceYes;
+  if (Math.abs(gap) < 0.03) return null;
+  const k = kellyLmsr(m.model, balance / 100, m.yesShares, m.noShares, m.b, 0.5);
+  const pct = Math.round(m.model * 100);
+  if (k.side !== side) {
+    return (
+      <p className="ph-kelly">
+        The model says {pct}%: it would not back {SIDE[side]} at this price.
+      </p>
+    );
+  }
+  const cents = Math.max(0, Math.round(k.spend * 100));
+  if (cents < 25) return null;
+  return (
+    <p className="ph-kelly">
+      The model says {pct}%. A careful stake (half-Kelly) is about <b className="hd-num">{usd(cents)}</b>, which takes {SIDE[side]} to {Math.round((side === "yes" ? k.priceAfter : 1 - k.priceAfter) * 100)}%.
+    </p>
   );
 }
 

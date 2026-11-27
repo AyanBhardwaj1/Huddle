@@ -1,7 +1,7 @@
 /* Standalone host (/host): the box's controls on a phone or a laptop. Tokens: app/globals.css (--k-*). */
 
 .hs { min-height: 100dvh; padding: 0 16px calc(env(safe-area-inset-bottom) + 32px); background: var(--k-canvas); color: var(--k-ink); }
-.hs-skip:focus { position: fixed; left: 16px; top: 12px; z-index: 50; width: auto; height: auto; clip: auto; padding: 8px 12px; border-radius: var(--k-r-chip); background: var(--k-ink); color: var(--k-on-fill); }
+.hs-skip:focus-visible { position: fixed; left: 16px; top: 12px; z-index: 50; width: auto; height: auto; clip: auto; padding: 8px 12px; border-radius: var(--k-r-chip); background: var(--k-ink); color: var(--k-on-fill); }
 
 .hs-top { display: flex; align-items: center; gap: 12px; max-width: 1440px; margin: 0 auto; padding: 14px 0; }
 .hs-brand { display: inline-flex; color: inherit; text-decoration: none; border-radius: var(--k-r-chip); }
@@ -133,3 +133,9 @@
   .hs-skel span { animation: none; }
   .hs-game, .hs-bar-yes, .hs-call, .hs-toast { transition: none; }
 }
+.hs-livelink { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--k-ink); text-decoration: none; transition: box-shadow var(--t-quick) var(--ease-out); }
+.hs-livelink > span { display: grid; gap: 4px; }
+.hs-livelink b { color: var(--k-gold); font-family: var(--k-font-head); font-size: 1.0625rem; }
+.hs-livelink .ph-hint { margin: 0; }
+.hs-livelink svg { flex: none; color: var(--k-gold); }
+.hs-livelink:hover { box-shadow: inset 0 0 0 1px rgba(217, 179, 108, 0.45); }

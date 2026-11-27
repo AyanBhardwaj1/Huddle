@@ -655,3 +655,5 @@ html:has(.ph-screen) { background: var(--k-canvas); }
   .ph-caption { max-width: 36rem; margin-left: max(16px, calc((100vw - 72rem) / 2)); }
   .ph-main { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
 }
+.ph-kelly { margin: 8px 0 0; font-size: 0.8125rem; line-height: 1.4; color: var(--k-ink-2); text-wrap: pretty; }
+.ph-kelly b { color: var(--k-ink); }

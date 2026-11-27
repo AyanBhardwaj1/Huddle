@@ -908,7 +908,8 @@ export function buyLadder(l: Lobby, p: Player, target: string, cents: number, no
   pushHistory(m, before);
   noteTrail(m, now);
   const side: Side = /:no$/.test(target) ? "no" : "yes";
-  m.trades.push({ at: now, playerId: p.id, name: p.name, side, cents, shares: r.shares, priceAfter: yesPrice(m) });
+  const onMain = target === `leg:${m.ladder.active}:${side}`;
+  m.trades.push({ at: now, playerId: p.id, name: p.name, side, cents, shares: r.shares, priceAfter: yesPrice(m), ...(onMain ? {} : { label: r.label }) });
   if (m.trades.length > 60) m.trades.splice(0, m.trades.length - 60);
   if (isBigTrade(cents, m.volume - cents)) addEvent(l, "play", `${p.name}: ${usd(cents)} on ${r.label} at ${Math.round(r.price * 100)}%`, "coin");
   return r;
@@ -1294,7 +1295,7 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           winners: Object.entries(m.payouts).sort((a, b) => b[1] - a[1]).map(([id, cents]) => ({ name: name(id), cents })),
           /** "Cooked": backed it and got nothing back (cents = stake), biggest first; empty until it settles. */
           losers: losersOf(m).map((x) => ({ name: name(x.id), cents: x.cents })),
-          trades: m.trades.slice(-10).reverse().map((t) => ({ name: t.name, side: t.side, cents: t.cents, at: t.at })),
+          trades: m.trades.slice(-10).reverse().map((t) => ({ name: t.name, side: t.side, cents: t.cents, at: t.at, label: t.label ?? null })),
           ladder: m.ladder ? ladders.ladderView(m.ladder, me?.id ?? null) : null,
           ...marketExtras(l, m),
         }

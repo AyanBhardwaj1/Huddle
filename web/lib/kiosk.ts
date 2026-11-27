@@ -813,7 +813,7 @@ async function kioskScreenV1(kioskId: string, baseUrl: string, l: Lobby | null):
     if (l.phase === "open") {
       return {
         ...base, screen: "market", color: "green",
-        title: k(`${String(m.questionId).startsWith("moment") ? "Called it!" : l.replay ? `Question ${m.qIndex + 1}` : `Question ${m.qIndex + 1} of ${total}`}${(m.mode ?? "market") !== "market" ? `  ·  ${MODE_LABEL[m.mode ?? "market"]}` : ""}`),
+        title: k(`${m.ladder ? `Called it!  ·  Step ${m.ladder.active + 1} of ${m.ladder.legs.length}` : String(m.questionId).startsWith("moment") ? "Called it!" : l.replay ? `Question ${m.qIndex + 1}` : `Question ${m.qIndex + 1} of ${total}`}${(m.mode ?? "market") !== "market" ? `  ·  ${MODE_LABEL[m.mode ?? "market"]}` : ""}`),
         subtitle: modeLine(m),
         lockIn: Math.max(0, Math.ceil((m.lockAt - Date.now()) / 1000)),
         buttons: [{ id: "lock", label: "Lock now", style: "plain" }],
@@ -821,7 +821,7 @@ async function kioskScreenV1(kioskId: string, baseUrl: string, l: Lobby | null):
     }
     return {
       ...base, screen: "locked", color: "gray",
-      title: "Trading closed",
+      title: m.ladder ? `Trading closed  ·  Step ${m.ladder.active + 1} of ${m.ladder.legs.length}` : "Trading closed",
       subtitle: m.resolveAt ? "Watch the play. The result comes in by itself" : "Watch the play, then tap what happened",
       lockIn: 0,
       // A known result (a replayed real game) comes in by itself: no buttons to tap.
