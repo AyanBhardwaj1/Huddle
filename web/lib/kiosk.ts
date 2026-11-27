@@ -31,7 +31,8 @@
 //     or null; model = the model's YES price (cents) or null; outcome "YES" | "NO" | null; x0/x1 axis labels.
 //   odds [{label, p, hist[]?, source}]   "Odds right now": the room's open question (source "room") and the
 //     game's Gemini markets (source "gemini": moneyline, total, period winners; p 0-100, hist <= 30 points)
-//     Ladder moments add their other open legs and an "All of it: ..." parlay row (source "room").
+//     Ladder moments add their other open legs and an "All of it: ..." parlay row (source "room"). The box's trade
+//     list keeps only main-card Yes/No trades (the firmware draws name + side, which a parlay bet would misstate).
 //   oddsNote   one sentence on where the Gemini prices come from
 //   standings [{name,cents,pnl,rank,lead}]   who is ahead right now (worth = balance + cashed out + open)
 //   trades     also on result now (newest first)
@@ -658,7 +659,7 @@ function extrasCore(l: Lobby | null): Partial<KioskScreen> {
       lockTotal: Math.max(0, Math.round((m.lockAt - m.openedAt) / 1000)),
       model: typeof m.model === "number" ? Math.round(m.model * 100) : null,
       gemini: g && typeof g.prob === "number" ? { cents: Math.round(g.prob * 100), label: k(g.label ?? "Gemini").slice(0, 40), live: !!g.live } : null,
-      trades: m.trades.slice(-8).reverse().map((t) => ({ name: kn(t.name), side: t.side, cents: t.cents, price: lmsr.toCents(t.priceAfter) })),
+      trades: m.trades.filter((t) => !t.label).slice(-8).reverse().map((t) => ({ name: kn(t.name), side: t.side, cents: t.cents, price: lmsr.toCents(t.priceAfter) })),
       moment: m.source?.kind === "moment" ? m.source.moment : null,
       mode: m.mode ?? "market",
       ...pageOf(l, Date.now()),
@@ -675,7 +676,7 @@ function extrasCore(l: Lobby | null): Partial<KioskScreen> {
       winners, losers, volume: m.volume,
       lockYes: typeof m.priceAtLock === "number" ? lmsr.toCents(m.priceAtLock) : null,
       calls: callsOf(l),
-      trades: m.trades.slice(-8).reverse().map((t) => ({ name: kn(t.name), side: t.side, cents: t.cents, price: lmsr.toCents(t.priceAfter) })),
+      trades: m.trades.filter((t) => !t.label).slice(-8).reverse().map((t) => ({ name: kn(t.name), side: t.side, cents: t.cents, price: lmsr.toCents(t.priceAfter) })),
       ...pageOf(l, Date.now()),
     };
   }
