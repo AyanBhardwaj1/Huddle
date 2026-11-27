@@ -45,12 +45,12 @@ import QRCode from "qrcode";
 import { allGames, getGame } from "./games";
 import { getTimeline } from "./replay/timeline";
 import { ladderView } from "./ladderLobby";
-import { pickLiveMoment } from "./liveBoard";
+import { pickLiveLadder, pickLiveMoment } from "./liveBoard";
 import { bestCandidate, replayMs } from "./replay/run";
 import { buildScorecard } from "./scorecard";
 import {
   ApiError, createLobby, endSession, getKioskCode, getKioskLobby, getLobby, lockMarket, mutate, openMarket,
-  releaseKiosk, resolveMarket, usd, hotseatAccept, parseMoney, setMoney, askMode, lobbyMode, parseMode, setMode, openCustom, LIVE_PICK,
+  releaseKiosk, resolveMarket, usd, hotseatAccept, parseMoney, setMoney, askMode, lobbyMode, parseMode, setMode, openCustom, openLiveLadder, LIVE_PICK,
 } from "./lobby";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
 import * as lobbyModule from "./lobby";
@@ -924,6 +924,12 @@ export async function kioskTouch(kioskId: string, id: string, baseUrl: string): 
         const lobby = await getLobby(code);
         if (!lobby || !getGame(lobby.gameId)?.livePick) throw new ApiError(400, "This game does not offer live picks");
         if (lobby.phase !== "lobby" && lobby.phase !== "result") throw new ApiError(400, "Finish the current question first");
+        // Market mode: a live game's two linked legs when one is in play; otherwise its most uncertain moment.
+        const ladder = lobbyMode(lobby) === "market" ? await pickLiveLadder() : null;
+        if (ladder) {
+          await mutate(code, (l, now) => openLiveLadder(l, ladder, now));
+          break;
+        }
         const pick = await pickLiveMoment();
         if (!pick) throw new ApiError(400, "No live game to pick from right now");
         await mutate(code, (l, now) => openCustom(l, { text: pick.text, prior: pick.prior, rationale: pick.rationale, lockSecs: 30, label: "Live pick", ref: pick.ref }, now));

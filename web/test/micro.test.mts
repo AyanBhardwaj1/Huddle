@@ -559,3 +559,18 @@ test("scorecard: Murphy's breakdown of the room's Brier score once there are 5 q
   const m = six.murphy!;
   close(m.reliability - m.resolution + m.uncertainty, six.room!, 0.01);
 });
+
+import { pickLadderFrom } from "../lib/liveBoard.ts";
+
+test("live pick, ladder first: the busiest in-play game whose ladder is still a real question", () => {
+  const mk = (id: string, live: boolean, volume: number, p1: number): LiveGame => ({
+    id, league: "NFL", title: id, startTime: null, live, url: null, volume,
+    home: { code: "H", name: "Home", prob: 0.5, short: "Home" }, away: { code: "A", name: "Away", prob: 0.5, short: "Away" }, draw: null,
+    score: null,
+    derived: { sport: "football", fair: { home: 0.5, away: 0.5, draw: 0, overround: 0 }, model: "m", micros: [], ladder: { legs: ["Home lead at half", "Home win"], tags: ["Lead at half", "Win"], p1, p2: 0.5, joint: 0.375, independent: p1 * 0.5, given: 0.375 / p1 } },
+  });
+  const body = pickLadderFrom([mk("pre", false, 9e9, 0.5), mk("decided", true, 9e6, 0.97), mk("live", true, 10, 0.5)])!;
+  assert.equal(body.game, "Away at Home");
+  assert.equal(body.legs[0]!.tag, "Lead at half");
+  assert.equal(pickLadderFrom([mk("pre", false, 1, 0.5)]), null);
+});

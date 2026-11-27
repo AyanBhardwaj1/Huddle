@@ -3,7 +3,7 @@
 // micromarkets the scoring models derive from them (lib/micro/derive.ts).
 import { DISCOVERY_LEAGUES, discoverMarkets, type DiscoveredGame } from "./gemini";
 import { findGame, scoreboard, ESPN_PATH, type LiveState } from "./espn";
-import { deriveInPlay, deriveMicros, questionFor, type Derived } from "./micro/derive";
+import { deriveInPlay, deriveMicros, ladderBody, questionFor, type Derived } from "./micro/derive";
 import { kvGet, kvSet } from "./store";
 export { questionFor };
 
@@ -115,6 +115,22 @@ export async function boardFast(fresh = WARM_AFTER_MS, budget = PICK_BUDGET_MS):
   if (last && Date.now() - last.at < fresh) return last.board;
   const made = await Promise.race([freshBoard().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), budget))]);
   return made ?? last?.board ?? null;
+}
+
+/**
+ * The box's Live pick, ladder first: the busiest game in progress whose two-leg ladder is still a real question
+ * (first leg between 15% and 85%). Body for openLiveLadder; null when no game qualifies.
+ */
+export function pickLadderFrom(games: LiveGame[]): ReturnType<typeof ladderBody> | null {
+  const g = [...games]
+    .filter((x) => x.live && x.derived?.ladder && x.derived.ladder.p1 > 0.15 && x.derived.ladder.p1 < 0.85 && x.derived.ladder.p2 > 0.05 && x.derived.ladder.p2 < 0.95)
+    .sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))[0];
+  return g?.derived?.ladder ? ladderBody(g, g.derived.ladder, g.derived.model) : null;
+}
+
+export async function pickLiveLadder(): Promise<ReturnType<typeof pickLadderFrom>> {
+  const board = await boardFast();
+  return board ? pickLadderFrom(board.games) : null;
 }
 
 export async function pickLiveMoment(): Promise<ReturnType<typeof pickFrom>> {
