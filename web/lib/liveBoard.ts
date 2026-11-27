@@ -1,11 +1,14 @@
 // The live board's data, shared by GET /api/live, the /live page and the box's "Live pick" call:
 // Gemini's live sports moneylines (lib/gemini.ts), ESPN's live score and clock (lib/espn.ts), and the
 // micromarkets the scoring models derive from them (lib/micro/derive.ts).
-import { DISCOVERY_LEAGUES, discoverMarkets, type DiscoveredGame } from "./gemini";
+import { DISCOVERY_LEAGUES, discoverMarkets, fetchMoneyline, type DiscoveredGame } from "./gemini";
 import { findGame, scoreboard, ESPN_PATH, type LiveState } from "./espn";
 import { deriveInPlay, deriveMicros, ladderBody, questionFor, whereLine, type Derived } from "./micro/derive";
 import { kvGet, kvSet } from "./store";
 export { questionFor };
+
+/** How many games in progress get a fresh moneyline per board (busiest first). */
+const FRESH_IN_PLAY = 12;
 
 export const LIVE_DEFAULT_LEAGUES = DISCOVERY_LEAGUES.filter((l) => l !== "MLB");
 
@@ -38,8 +41,26 @@ export async function liveBoard(opts: { leagues?: string[]; limit?: number } = {
   const d = await discoverMarkets({ leagues: opts.leagues?.length ? opts.leagues : [...LIVE_DEFAULT_LEAGUES] });
   const present = [...new Set(d.games.map((g) => g.league))].filter((l) => ESPN_PATH[l]);
   const boards: Record<string, LiveState[]> = Object.fromEntries(await Promise.all(present.map(async (l) => [l, await scoreboard(l)] as const)));
-  const games = d.games
-    .filter((g) => g.home && g.away && (g.home.prob !== null || g.away.prob !== null))
+  // Games in progress move fast: re-read the busiest ones' moneylines from their event pages (20 s cache), so
+  // in-play pricing is never two minutes behind the market.
+  const priced = d.games.filter((g) => g.home && g.away && (g.home.prob !== null || g.away.prob !== null));
+  const inPlay = priced
+    .filter((g) => findGame(boards[g.league] ?? [], g.home!, g.away!)?.state === "in")
+    .sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))
+    .slice(0, FRESH_IN_PLAY);
+  const fresh = new Map(
+    (await Promise.all(inPlay.map(async (g) => [g.base, await fetchMoneyline(g.base, { timeoutMs: 4000 }).catch(() => null)] as const))).filter(
+      (x): x is readonly [string, Record<string, number>] => !!x[1],
+    ),
+  );
+  const games = priced
+    .map((g) => {
+      const ml = fresh.get(g.base);
+      if (!ml) return g;
+      const h = ml[g.home!.code.toUpperCase()];
+      const a = ml[g.away!.code.toUpperCase()];
+      return { ...g, home: { ...g.home!, prob: h ?? g.home!.prob }, away: { ...g.away!, prob: a ?? g.away!.prob }, draw: ml.D ?? g.draw };
+    })
     .map((g) => toLiveGame(g, boards[g.league] ?? []))
     // In progress first, then the busiest markets, then the soonest.
     .sort((a, b) => Number(b.live) - Number(a.live) || (b.volume ?? 0) - (a.volume ?? 0) || (a.startTime ?? "").localeCompare(b.startTime ?? ""))

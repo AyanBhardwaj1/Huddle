@@ -274,6 +274,27 @@ async function getJson(url: string, fetchImpl: FetchLike, timeoutMs: number): Pr
 }
 
 /** All of a game's markets in one search by ticker base, falling back to the moneyline and total by ticker. */
+/**
+ * One game's full-game moneyline, straight from its event page (~0.5 s; the events list behind discovery is cached
+ * 2 min and far heavier). Contract code -> probability (book mid rule). Cached 20 s; throws when Gemini fails.
+ */
+export async function fetchMoneyline(base: string, opts: { fetch?: FetchLike; timeoutMs?: number; apiBase?: string } = {}): Promise<Record<string, number>> {
+  const key = `gemini:ml:${base}`;
+  try {
+    const hit = await kvGet(key);
+    if (hit) return JSON.parse(hit) as Record<string, number>;
+  } catch {
+    /* miss */
+  }
+  const f = opts.fetch ?? ((u, i) => fetch(u, i));
+  const api = opts.apiBase ?? GEMINI_API_BASE;
+  const raw = unwrapEvents(await getJson(`${api}/v1/prediction-markets/events/${encodeURIComponent(`${base}-M`)}`, f, opts.timeoutMs ?? GEMINI_TIMEOUT_MS));
+  const out: Record<string, number> = {};
+  for (const c of raw.length ? toEvent(raw[0]!).contracts : []) if (typeof c.prob === "number") out[c.ticker.toUpperCase()] = c.prob;
+  await kvSet(key, JSON.stringify(out), { px: 20_000 }).catch(() => undefined);
+  return out;
+}
+
 export async function fetchGameEvents(base: string, opts: { fetch?: FetchLike; timeoutMs?: number; apiBase?: string } = {}): Promise<GeminiEvent[]> {
   const f = opts.fetch ?? ((u, i) => fetch(u, i));
   const t = opts.timeoutMs ?? GEMINI_TIMEOUT_MS;

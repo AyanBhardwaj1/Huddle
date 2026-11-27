@@ -609,3 +609,21 @@ test("kelly against any market maker: same answer as the LMSR version, and it ru
   assert.equal(c.side, "yes");
   assert.ok(c.spend > 0 && c.spend < 50 && c.priceAfter < 0.7);
 });
+
+import { fetchMoneyline } from "../lib/gemini.ts";
+
+test("fetchMoneyline reads one game's moneyline from its event page (mid of bid and ask)", async () => {
+  const payload = { data: { ticker: "NFL-T-DEN-PIT-M", title: "Denver vs Pittsburgh", contracts: [
+    { ticker: "PIT", label: "Pittsburgh", prices: { bestBid: "0.68", bestAsk: "0.71", lastTradePrice: "0.69" } },
+    { ticker: "DEN", label: "Denver", prices: { bestBid: "0.28", bestAsk: "0.31", lastTradePrice: "0.31" } },
+  ] } };
+  let calls = 0;
+  const f = (async () => {
+    calls++;
+    return new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof fetch;
+  const ml = await fetchMoneyline(`NFL-T${Date.now()}-DEN-PIT`, { fetch: f, apiBase: "http://gemini.test" });
+  assert.ok(ml.PIT! > 0.68 && ml.PIT! < 0.71, JSON.stringify(ml));
+  assert.ok(ml.DEN! > 0.28 && ml.DEN! < 0.31);
+  assert.equal(calls, 1);
+});
