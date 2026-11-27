@@ -588,3 +588,24 @@ test("NBA timeout ladder: scoring next lifts the chance of winning the quarter",
   assert.ok(l.links[0]! > 0);
   l.legs.forEach((leg, i) => close(S.prob(l.joint, S.lit(2, i)), leg.prior, 1e-6));
 });
+
+test("kelly against any market maker: same answer as the LMSR version, and it runs on LS-LMSR", () => {
+  const a = K.kellyLmsr(0.7, 50, 2, 0, 10, 0.5);
+  const b = K.kellyWith(0.7, 50, {
+    priceYes: lmsr.priceYes(2, 0, 10),
+    sharesFor: (side, m) => lmsr.sharesForSpend(side, m, 2, 0, 10),
+    priceAfter: (side, m) => {
+      const x = lmsr.sharesForSpend(side, m, 2, 0, 10);
+      return side === "yes" ? lmsr.priceYes(2 + x, 0, 10) : lmsr.priceYes(2, x, 10);
+    },
+  }, 0.5);
+  close(a.spend, b.spend, 1e-9);
+  const ls = LS.createLs([0.5, 0.5], LS.alphaForVig(0.04, 2), 10 / LS.alphaForVig(0.04, 2));
+  const c = K.kellyWith(0.7, 50, {
+    priceYes: LS.probabilities(ls)[0]!,
+    sharesFor: (side, m) => LS.sharesForSpend(ls, side === "yes" ? 0 : 1, m),
+    priceAfter: (side, m) => LS.probabilities(LS.spend(ls, side === "yes" ? 0 : 1, m).market)[0]!,
+  }, 0.5);
+  assert.equal(c.side, "yes");
+  assert.ok(c.spend > 0 && c.spend < 50 && c.priceAfter < 0.7);
+});

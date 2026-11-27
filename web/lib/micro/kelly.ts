@@ -40,18 +40,40 @@ export interface KellyAdvice {
   naive: number;
 }
 
+/** Any market maker, seen from a bettor: the YES price now, the shares a spend buys, and the YES price after it. */
+export interface MakerView {
+  priceYes: number;
+  sharesFor(side: Side, dollars: number): number;
+  priceAfter(side: Side, dollars: number): number;
+}
+
 /**
  * Impact-aware Kelly against a binary LMSR with YES/NO shares (qy, qn) and depth b.
  * `belief` = your P(YES); `bankroll` in dollars; `fraction` = 0.5 for half-Kelly.
  */
 export function kellyLmsr(belief: number, bankroll: number, qy: number, qn: number, b: number, fraction = 0.5): KellyAdvice {
-  const py = priceYes(qy, qn, b);
+  return kellyWith(belief, bankroll, {
+    priceYes: priceYes(qy, qn, b),
+    sharesFor: (side, m) => sharesForSpend(side, m, qy, qn, b),
+    priceAfter: (side, m) => {
+      const x = sharesForSpend(side, m, qy, qn, b);
+      return side === "yes" ? priceYes(qy + x, qn, b) : priceYes(qy, qn + x, b);
+    },
+  }, fraction);
+}
+
+/**
+ * The same optimisation against any market maker (the liquidity-sensitive one included): G(m) is concave whenever
+ * the shares bought are concave in the spend, which holds for every convex cost function.
+ */
+export function kellyWith(belief: number, bankroll: number, mk: MakerView, fraction = 0.5): KellyAdvice {
+  const py = mk.priceYes;
   const side: Side | null = belief > py + 1e-9 ? "yes" : belief < py - 1e-9 ? "no" : null;
   if (!side || bankroll <= 0) return { side: null, spend: 0, shares: 0, priceAfter: py, growth: 0, naive: 0 };
   const p = side === "yes" ? belief : 1 - belief;
   const c = side === "yes" ? py : 1 - py;
   const G = (m: number) => {
-    const x = sharesForSpend(side, m, qy, qn, b);
+    const x = mk.sharesFor(side, m);
     return p * Math.log(bankroll - m + x) + (1 - p) * Math.log(bankroll - m);
   };
   // G is concave on [0, W): ternary search for its maximum (derivative-free, robust at the edges).
@@ -65,8 +87,8 @@ export function kellyLmsr(belief: number, bankroll: number, qy: number, qn: numb
   }
   const full = (lo + hi) / 2;
   const spend = full * Math.max(0, Math.min(1, fraction));
-  const shares = sharesForSpend(side, spend, qy, qn, b);
-  const after = side === "yes" ? priceYes(qy + shares, qn, b) : priceYes(qy, qn + shares, b);
+  const shares = mk.sharesFor(side, spend);
+  const after = mk.priceAfter(side, spend);
   return {
     side, spend, shares, priceAfter: after,
     growth: G(full) - Math.log(bankroll),

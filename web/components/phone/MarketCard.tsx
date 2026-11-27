@@ -13,7 +13,8 @@ import {
 } from "./derive";
 import { InlineError, Money, cx, d } from "./ui";
 import { LadderPanel } from "./LadderPanel";
-import { kellyLmsr } from "@/lib/micro/kelly";
+import { kellyLmsr, kellyWith } from "@/lib/micro/kelly";
+import * as LS from "@/lib/micro/lslmsr";
 
 export interface Actions {
   busy: boolean;
@@ -425,15 +426,24 @@ function StakeTray({ side, m, actions, flow, onClose }: { side: Side; m: Mkt; ac
  * the model and the room disagree by 3 points or more. Advice, not a button: the chips still place the bet.
  */
 function KellyHint({ side, m, balance }: { side: Side; m: Mkt; balance: number }) {
-  if (modeOf(m) !== "market" || m.ls || typeof m.model !== "number" || balance < 100) return null;
-  const gap = m.model - m.priceYes;
+  if (modeOf(m) !== "market" || m.ladder || typeof m.model !== "number" || balance < 100) return null;
+  // Live questions: the model's number is the Gemini-implied price when there is one (it moves with the game).
+  const belief = m.ls && m.gemini ? m.gemini.prob : m.model;
+  const gap = belief - m.priceYes;
   if (Math.abs(gap) < 0.03) return null;
-  const k = kellyLmsr(m.model, balance / 100, m.yesShares, m.noShares, m.b, 0.5);
-  const pct = Math.round(m.model * 100);
+  const ls = m.ls ? { alpha: m.ls.alpha, q: m.ls.q, q0: m.ls.q0, collected: 0 } : null;
+  const k = ls
+    ? kellyWith(belief, balance / 100, {
+        priceYes: m.priceYes,
+        sharesFor: (sd, d) => LS.sharesForSpend(ls, sd === "yes" ? 0 : 1, d),
+        priceAfter: (sd, d) => LS.probabilities(LS.spend(ls, sd === "yes" ? 0 : 1, d).market)[0]!,
+      }, 0.5)
+    : kellyLmsr(belief, balance / 100, m.yesShares, m.noShares, m.b, 0.5);
+  const pct = Math.round(belief * 100);
   if (k.side !== side) {
     return (
       <p className="ph-kelly">
-        The model says {pct}%: it would not back {SIDE[side]} at this price.
+        {m.ls && m.gemini ? "The live odds say" : "The model says"} {pct}%: it would not back {SIDE[side]} at this price.
       </p>
     );
   }
@@ -441,7 +451,7 @@ function KellyHint({ side, m, balance }: { side: Side; m: Mkt; balance: number }
   if (cents < 25) return null;
   return (
     <p className="ph-kelly">
-      The model says {pct}%. A careful stake (half-Kelly) is about <b className="hd-num">{usd(cents)}</b>, which takes {SIDE[side]} to {Math.round((side === "yes" ? k.priceAfter : 1 - k.priceAfter) * 100)}%.
+      {m.ls && m.gemini ? "The live odds say" : "The model says"} {pct}%. A careful stake (half-Kelly) is about <b className="hd-num">{usd(cents)}</b>, which takes {SIDE[side]} to {Math.round((side === "yes" ? k.priceAfter : 1 - k.priceAfter) * 100)}%.
     </p>
   );
 }
