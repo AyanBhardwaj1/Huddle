@@ -785,3 +785,16 @@ test("soccer extra time is not priced: goals after 90 minutes do not count", () 
   assert.equal(D.settleLiveLeg({ kind: "next", team: "home", base: { home: 1, away: 1 }, regulation: 2 }, et), "no");
   assert.equal(D.settleLiveLeg({ kind: "more", base: 2, regulation: 2 }, { ...et, lines: undefined }), null, "no linescores in extra time: the host decides");
 });
+
+test("de-vig: a wide late-game book is de-vigged by the power method, a normal one proportionally", () => {
+  // Chelsea 2-3 Forest at 90'+4': Gemini 98% Forest, 9% Chelsea, 23% draw (130% in all, the long shots stale).
+  const wide = D.devig({ home: 0.98, away: 0.09, draw: 0.23 })!;
+  assert.ok(wide.home > 0.94 && wide.home < 0.97, `home ${wide.home}`);
+  assert.ok(Math.abs(wide.home + wide.away + wide.draw - 1) < 1e-9);
+  assert.ok(wide.away < wide.draw && wide.draw < 0.06);
+  // Proportional would have said 75%, and the goal model would have invented goals to explain it.
+  const normal = D.devig({ home: 0.52, away: 0.5 })!;
+  assert.ok(Math.abs(normal.home - 0.52 / 1.02) < 1e-12, "a 2% book stays proportional");
+  const sharp2 = D.devig({ home: 0.97, away: 0.12 })!;
+  assert.ok(sharp2.home > 0.94 && sharp2.home < 0.97, `two-way ${sharp2.home}`);
+});

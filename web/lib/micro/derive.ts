@@ -38,6 +38,29 @@ export interface Quote {
  * Remove the book's margin. Two-way: proportional; missing side = the complement. Three-way: proportional.
  * Returns null when nothing usable is quoted.
  */
+/** Over this overround, proportional de-vig is replaced by the power method (see devig). */
+export const WIDE_BOOK = 0.08;
+
+/**
+ * Power de-vig: the k with sum p_i^k = 1 (bisection; k > 1 for an overround), applied to every price. It takes more
+ * off the long shots than the favourite, which is where a wide book's excess sits (stale quotes on outcomes the game
+ * has all but ruled out).
+ */
+function powerDevig(ps: number[]): number[] {
+  let lo = 1;
+  let hi = 1;
+  const sum = (k: number) => ps.reduce((a, p) => a + Math.pow(Math.max(1e-9, p), k), 0);
+  while (sum(hi) > 1 && hi < 64) hi *= 2;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (sum(mid) > 1) lo = mid;
+    else hi = mid;
+  }
+  const out = ps.map((p) => Math.pow(Math.max(1e-9, p), hi));
+  const t = out.reduce((a, b) => a + b, 0);
+  return out.map((x) => x / t);
+}
+
 export function devig(q: Quote): { home: number; away: number; draw: number; overround: number } | null {
   const h = q.home ?? null;
   const a = q.away ?? null;
@@ -45,11 +68,21 @@ export function devig(q: Quote): { home: number; away: number; draw: number; ove
   if (d !== null && h !== null && a !== null) {
     const s = h + a + d;
     if (!(s > 0)) return null;
+    // A wide book (late in a game: stale quotes on the long shots) is de-vigged by the power method; a normal book
+    // proportionally, where the two barely differ.
+    if (s - 1 > WIDE_BOOK) {
+      const [ph, pa, pd] = powerDevig([h, a, d]);
+      return { home: ph!, away: pa!, draw: pd!, overround: s - 1 };
+    }
     return { home: h / s, away: a / s, draw: d / s, overround: s - 1 };
   }
   if (h !== null && a !== null) {
     const s = h + a;
     if (!(s > 0)) return null;
+    if (s - 1 > WIDE_BOOK) {
+      const [ph, pa] = powerDevig([h, a]);
+      return { home: ph!, away: pa!, draw: 0, overround: s - 1 };
+    }
     return { home: h / s, away: a / s, draw: 0, overround: s - 1 };
   }
   if (h !== null) return { home: h, away: 1 - h, draw: 0, overround: 0 };

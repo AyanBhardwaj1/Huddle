@@ -219,7 +219,7 @@ A ladder moment is an ordinary `Market` with a `ladder` field holding the `Combo
 
 A moneyline is one number. Under a scoring model it pins down a whole distribution, and every micromarket is an event in that distribution.
 
-**De-vig.** Book quotes rarely sum to 1. Two-way: $\hat p_h = p_h/(p_h+p_a)$. A missing side is the complement. Three-way is proportional.
+**De-vig.** Book quotes rarely sum to 1. Two-way: $\hat p_h = p_h/(p_h+p_a)$. A missing side is the complement. Three-way is proportional. A wide book (overround over 8%, typically late in a game when the long shots' quotes go stale) uses the power method instead: $\hat p_i = p_i^k/\sum_j p_j^k$ with $k$ solving $\sum_j p_j^k = 1$, which takes the excess off the long shots. Chelsea 2-3 Forest at 90'+4', quoted 98/9/23 (130% in all), is 96/0.5/4 by power and an absurd 75/7/18 proportionally.
 
 **Basketball and football: the margin is a random walk.** Write the final home margin as $M \sim N(\mu, \sigma^2)$, with $\sigma$ per league (13.5 NBA and NFL, 11.5 NCAAM, 17 NCAAF), and increments independent over time. Then $\mu = \sigma\,\Phi^{-1}(\hat p_h)$, and:
 
