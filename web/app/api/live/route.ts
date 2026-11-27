@@ -34,6 +34,8 @@ export async function GET(req: Request) {
     }
     if (!b) b = await liveBoard({ leagues: asked, limit: 120 });
     const games = b.games.filter((g) => !asked.length || asked.includes(g.league)).slice(0, limit);
-    return json({ ...b, games, count: games.length });
+    // inPlay: games in progress on the whole board (the home page's "N games on now"), before the limit.
+    const inPlay = b.games.filter((g) => g.live && (!asked.length || asked.includes(g.league))).length;
+    return json({ ...b, games, count: games.length, inPlay });
   });
 }

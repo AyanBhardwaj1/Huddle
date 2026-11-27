@@ -75,3 +75,7 @@
 .nf-h { margin: 8px 0 0; font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.04; text-wrap: balance; }
 .nf-p { margin: 14px 0 0; color: var(--k-ink-2); font-size: 1.0625rem; line-height: 1.5; text-wrap: pretty; }
 .nf-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+
+/* "19 on now" next to Live odds board */
+.hm-live-count { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--k-hot) 14%, transparent); color: var(--k-hot); font-size: 0.75rem; font-weight: 700; vertical-align: 2px; }
+.hm-live-dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }

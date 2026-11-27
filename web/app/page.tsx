@@ -1,6 +1,6 @@
 "use client";
 // Home: a kinetic headline, the party code in the thumb zone, and the host's way in (box screen, TV page).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "@/components/phone/phone.css";
 import "./home.css";
 import { api, usePoll, useQueryParam } from "@/components/client";
@@ -140,7 +140,9 @@ export default function Home() {
               </a>
               <a className="hm-link" href="/live">
                 <span>
-                  <b>Live odds board</b>
+                  <b>
+                    Live odds board <LiveCount />
+                  </b>
                   <span className="hm-link-d">Gemini’s live sports prices, with the micromarkets our models build from them.</span>
                 </span>
                 <Icon name="arrowRight" size={18} />
@@ -207,5 +209,29 @@ export default function Home() {
 
       </div>
     </div>
+  );
+}
+
+/** "19 on now": games in progress on the live board (one read on load; nothing when none or offline). */
+function LiveCount() {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    let off = false;
+    fetch("/api/live?limit=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { inPlay?: number } | null) => {
+        if (!off && d && typeof d.inPlay === "number" && d.inPlay > 0) setN(d.inPlay);
+      })
+      .catch(() => undefined);
+    return () => {
+      off = true;
+    };
+  }, []);
+  if (!n) return null;
+  return (
+    <span className="hm-live-count">
+      <span className="hm-live-dot" aria-hidden="true" />
+      {n} on now
+    </span>
   );
 }
