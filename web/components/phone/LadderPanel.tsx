@@ -118,7 +118,9 @@ export function LadderPanel({
       {ladder.mine && ladder.mine.spent > 0 && ladder.mine.scenarios && (
         <div className="ph-ladder-mine">
           <p className="ph-ladder-mine-line">
-            You put in <b className="hd-num">{usd(ladder.mine.spent)}</b> · worth <b className="hd-num">{usd(ladder.mine.mark)}</b> now
+            You put in <b className="hd-num">{usd(ladder.mine.spent)}</b> ·{" "}
+            {ladder.legs.every((g) => g.outcome) ? "paid" : "worth"} <b className="hd-num">{usd(ladder.mine.mark)}</b>
+            {ladder.legs.every((g) => g.outcome) ? "" : " now"}
           </p>
           <table className="ph-scen">
             <caption className="sr-only">What you collect in each way the play can go</caption>
