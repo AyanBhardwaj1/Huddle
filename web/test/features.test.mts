@@ -755,3 +755,13 @@ test("ladder chips preview exactly what the bet pays (price impact included)", a
     assert.equal(opt.gets["200"], Math.floor(shares * 100 + 1e-6), id);
   }
 });
+
+test("live sports night on the box: Live pick is greyed out when the kept board has nothing to pick", async () => {
+  const { kvSet } = await import("../lib/store.ts");
+  await kvSet("live:board:last", JSON.stringify({ at: Date.now(), board: { asOf: "", live: true, source: "live", note: "", leagues: [], games: [] } }), { px: 60_000 });
+  const { kiosk } = await setup("live-night");
+  const s = await kioskScreen(kiosk, "http://x");
+  const call = (s.calls ?? []).find((c) => c.id === "moment:live_pick");
+  assert.ok(!call || call.enabled === false, JSON.stringify(s.calls));
+  assert.ok(!s.buttons.some((b) => b.id === "moment:live_pick"));
+});

@@ -699,9 +699,19 @@ export async function kioskScreen(kioskId: string, baseUrl: string): Promise<Kio
  * de-vigged win price) from the kept live board (lib/liveBoard.ts; never a fresh fetch here: the state poll warms
  * it). The firmware already draws odds rows, so this needs no reflash.
  */
-async function withLiveOdds(s: KioskScreen): Promise<KioskScreen> {
-  if (!s.odds) return s;
+async function withLiveOdds(s0: KioskScreen): Promise<KioskScreen> {
   const board = await keptBoard().catch(() => null);
+  // Live pick needs a game to pick from: grey the call out while the kept board has nothing in play or coming up
+  // with a price (unknown board: leave it on; a tap then says why).
+  const pickable = !board || board.games.some((g) => g.derived && g.derived.micros.length > 0);
+  const s: KioskScreen = pickable
+    ? s0
+    : {
+        ...s0,
+        calls: s0.calls?.map((c) => (c.id === "moment:live_pick" ? { ...c, enabled: false } : c)),
+        buttons: s0.buttons.filter((b) => b.id !== "moment:live_pick"),
+      };
+  if (!s.odds) return s;
   const rows: KioskOdds[] = (board?.games ?? [])
     .filter((g) => g.live && g.score && g.derived)
     .slice(0, Math.max(0, MAX_ODDS - s.odds.length))
