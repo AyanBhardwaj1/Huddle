@@ -405,6 +405,41 @@ two minutes of a quarter, quarter winner with about 2:30 left while the quarter 
 late total at the projected pace, next made basket a three (31%), the trailing team taking the lead late in a
 close quarter (random-walk margin, asked only between 15% and 60%). Kiosk "Call it" moments for NBA: `free_throws`, `timeout`, `three`.
 
+## Your call, Claude, pm-AMM, limits (Nov 29)
+
+All additive; the box needs no reflash.
+
+**Your call.** A free probability call on the open question (or ladder leg), for every player including those who
+have not bought in. Scored when it settles with `100 * (1 - (p - o)^2 / 0.25)` points (lib/calls.ts); a void scores
+nobody; ladder legs are scored one by one.
+
+| Route | Body | Returns |
+|---|---|---|
+| `POST /api/lobby/:code/call` (x-player-token) | `{p}`: 0.01..0.99, or 1..99 percent | `{ok, p}`; 400 "Calls close when trading locks" after the lock |
+| `POST /api/lobby/:code/limit` (x-player-token) | `{cents}` (whole cents of stakes for tonight) or `{cents: null}` | `{ok, cap, pending}`: lowering applies at once; raising or removing waits 10 minutes (`pending: {cap, at}`) |
+
+publicView additions:
+- `market.calls = {count, mine, crowd, ai, round}`: `count` people who called (not the AI); `mine` this phone's call;
+  `crowd` the log-pooled call of the people, null while trading is open; `ai` Claude's call, `{p: null, why: null}`
+  while open (it has called, number hidden) and `{p, why}` once locked, null when it has not called; `round` the last
+  settled round `{text, outcome, crowd, market, n, mine: {p, pts} | null, ai: {p, pts} | null}`.
+- `callers`: the room's callers, best first `[{name, pts, n, brier, beat, streak, best, me}]` (the AI is
+  `"Claude (AI)"`).
+- `myCalls`: `{pts, n, brier, beat, streak, best, bins: [{lo, hi, n, said, happened}], last}` or null.
+- `market.pm`: the pm-AMM state of a called moment in Market mode (`{L, z, openAt, endAt, fee, floor}`), so phones
+  preview payouts with `lib/micro/pmamm.ts sharesFor(pm, side, dollars, now)`; null otherwise.
+- `me.limit = {cap, staked, pending}`.
+
+**Errors.** Write routes are rate limited (trades and calls 30 per 10 s per player, joins 12 per minute per address,
+host actions 30 per 10 s): HTTP 429 `{error: "Slow down a little: ..."}`. Bodies over 32 KB: 413. In production a 500
+says "Something went wrong. Try again." (the detail is in the server log).
+
+**Headers.** Every response: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+`X-Frame-Options: SAMEORIGIN` + `Content-Security-Policy: frame-ancestors 'self'`, HSTS, and a Permissions-Policy
+with no camera, microphone, location, payment or USB.
+
+`/api/health` gains `ai: {enabled, model}`.
+
 ## Env vars
 
 | Var | Needed for | Default |
@@ -423,6 +458,9 @@ close quarter (random-walk margin, asked only between 15% and 60%). Kiosk "Call 
 | `SETTLEMENT=vault` | parties settle through the `huddle_vault` program (needs `MONEY_MODE=solana`) | plain treasury |
 | `HUDDLE_VAULT_PROGRAM_ID` | the deployed `huddle_vault` | `GRpABdrQhDya9n2zuf19w2idbL3CRSqmWYTJs52taRHu` |
 | `HUDDLE_BOX_SIGNER_SECRET_KEY` | the key that signs final balances (optional) | derived from the treasury key |
+| `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`) | Claude in "Your call" (`lib/ai.ts`): one call per question | unset = no AI caller (`/api/health` `ai.enabled`) |
+| `HUDDLE_AI=off` | turn the AI caller off with a key set | on when a key is set |
+| `HUDDLE_AI_MODEL` | the Claude model the AI caller uses | `claude-opus-5-5` |
 | `QUICKNODE_STREAM_TOKEN` | the QuickNode webhook's shared secret | unset = webhook closed (503) |
 | `QUICKNODE_WEBHOOK_TOKEN` | the security token of a QuickNode Webhook (Solana Wallet Activity Monitor on the treasury's USDC account); accepted next to `QUICKNODE_STREAM_TOKEN` | unset = only the Stream token is accepted |
 | `SOLANA_RPC_URL` | a devnet RPC (a keyed provider is fine; its key is redacted in `/api/health`) or `http://127.0.0.1:8899` for a local validator | `https://api.devnet.solana.com` (mainnet URLs and mainnet genesis are refused) |
