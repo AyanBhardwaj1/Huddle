@@ -668,6 +668,7 @@ function CalibrationCard({ mine, market = true }: { mine: NonNullable<Lobby["myC
         </ul>
       )}
       {bins.length > 0 && <p className="ph-hint">Bar: how often they came true. Mark: what you said on average.</p>}
+      {typeof mine.lean === "number" && <LeanTip lean={mine.lean} />}
       {mine.rivals.length > 0 && (
         <>
           <h3 className="ph-h3 ph-mt16">Head to head</h3>
@@ -688,6 +689,22 @@ function CalibrationCard({ mine, market = true }: { mine: NonNullable<Lobby["myC
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * Calibration coaching from your own calls: the factor that would have scored them best (shrunk toward 1). Over 1,
+ * your calls ran timid; under 1, bold. Shown once it is clearly away from 1.
+ */
+function LeanTip({ lean }: { lean: number }) {
+  if (Math.abs(lean - 1) < 0.15) return <p className="ph-hint ph-lean">Your calls are about as bold as they should be. Keep it up.</p>;
+  const ex = (p: number) => Math.round(100 / (1 + Math.exp(-lean * Math.log(p / (1 - p)))));
+  return (
+    <p className="ph-hint ph-lean">
+      {lean > 1
+        ? `You run timid: your calls came true more often than you said. Next time a 65% feels right, try ${ex(0.65)}%.`
+        : `You run bold: your calls came true less often than you said. Next time an 80% feels right, try ${ex(0.8)}%.`}
+    </p>
   );
 }
 

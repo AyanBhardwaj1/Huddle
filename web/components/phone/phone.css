@@ -733,3 +733,4 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-survivor-h { display: flex; align-items: center; gap: 6px; font-weight: 700; color: #D9B36C; }
 .ph-survivor-names { margin: 6px 0 2px; font-size: 1.125rem; font-weight: 700; color: #E9DFC9; }
 .ph-row-bal.is-down { color: #FF5148; }
+.ph-lean { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(217, 179, 108, 0.1); color: #E9DFC9; }

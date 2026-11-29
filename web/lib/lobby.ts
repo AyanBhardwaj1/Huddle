@@ -25,7 +25,7 @@ import { ladderFromLive } from "./micro/ladder";
 import * as LS from "./micro/lslmsr";
 import * as PM from "./micro/pmamm";
 import { periodTag, settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
-import { calibration, callBoard, crowdCall, extremize, normCall, rivals, scoreCalls, sharpenFromEntries, stepSurvivor } from "./calls";
+import { calibration, callBoard, crowdCall, extremize, fitSharpen, normCall, rivals, scoreCalls, sharpenFromEntries, stepSurvivor } from "./calls";
 import { AI_ID, AI_NAME, aiEnabled, askClaude, type AiCaller } from "./ai";
 import { after } from "next/server";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
@@ -1784,6 +1784,11 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
             last: r.last.slice(-8).map(({ q: _q, ...c }) => c),
             /** Head to head with each other caller on the questions you both called (top 4). */
             rivals: rivals(l.calls!, me.id, name).slice(0, 4),
+            /**
+             * Your lean: the sharpening factor fitted to your own calls (lib/calls.ts fitSharpen). Over 1 means your
+             * calls ran too close to 50% (push them out), under 1 too far from it (pull them in). Null under 5 calls.
+             */
+            lean: r.last.length >= 5 ? fitSharpen(r.last.map((c) => ({ p: c.p, o: c.o }))) : null,
           };
         })()
       : null,

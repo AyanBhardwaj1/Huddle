@@ -1394,3 +1394,16 @@ test("last one standing on a ladder: an uncalled last leg does not repeat the fi
   assert.deepEqual(v.market!.calls.round?.knocked ?? [], []);
   assert.equal(l.survivor!.winners.length, 1, "the uncalled leg changed nothing");
 });
+
+test("your lean: a timid caller is told to push their calls out, from five calls on", async () => {
+  const { code, tokens } = await setup("football");
+  for (let i = 0; i < 6; i++) {
+    await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: `Lean question ${i + 1}`, prior: 0.5, lockSecs: 60 }, now));
+    // Always leans the right way, but only to 60%.
+    await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[0]!), i % 2 ? 0.4 : 0.6, now));
+    const l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, i % 2 ? "no" : "yes", now));
+    const lean = lobby.publicView(l, tokens[0], "http://x").myCalls!.lean;
+    if (i < 4) assert.equal(lean, null, "under five calls: no advice yet");
+    else assert.ok(lean! > 1.15, `a timid caller's lean is over 1, got ${lean}`);
+  }
+});
