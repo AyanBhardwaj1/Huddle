@@ -336,7 +336,11 @@ export function hwKioskFields(l: Lobby | null, now: number = Date.now()): HwKios
     const tip = tipOf(l);
     if (m.mode === "calls") {
       const n = Object.keys(m.calls ?? {}).filter((id) => id !== AI_ID).length;
-      out.tip = { label: "Calls only", text: n ? `${n} in · free on phones` : "make yours on your phone" };
+      // Last one standing in a live round takes the pill: how many are left, and that skipping is out.
+      const alive = l.survivor?.alive.length ?? 0;
+      out.tip = alive
+        ? { label: "Standing", text: `${alive} left · ${n} in · skip and you're out` }
+        : { label: "Calls only", text: n ? `${n} in · free on phones` : "make yours on your phone" };
     } else if (lad && lad.legs.length > 1 && Math.abs(lad.parlayAtOpen - lad.independentParlay) >= 0.005) {
       const pc = (p: number) => `${Math.round(p * 100)}%`;
       out.tip = { label: "All legs", text: `${pc(lad.parlayAtOpen)} vs ${pc(lad.independentParlay)} apart` };
