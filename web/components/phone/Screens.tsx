@@ -544,6 +544,39 @@ function ShareNight({ code, playerId }: { code: string; playerId: string }) {
  * "Your call" record: points, streak, and calibration. Each band shows how often your calls in it came true next to
  * what you said on average; a well-calibrated caller's bars sit on the line.
  */
+/**
+ * Your calls across nights, on this phone only (local storage, one entry per party code, the latest record of each):
+ * all-time calls, points, Brier and best streak. No account and nothing on the server.
+ */
+function AllNights({ code, mine }: { code: string; mine: NonNullable<Lobby["myCalls"]> }) {
+  const [all, setAll] = useState<{ nights: number; n: number; pts: number; brier: number; best: number } | null>(null);
+  useEffect(() => {
+    try {
+      const key = "huddle:nights";
+      const store = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, { n: number; pts: number; brier: number; best: number; at: number }>;
+      store[code] = { n: mine.n, pts: mine.pts, brier: mine.brier, best: mine.best, at: Date.now() };
+      // Keep the 60 latest nights.
+      const kept = Object.fromEntries(Object.entries(store).sort((a, b) => b[1].at - a[1].at).slice(0, 60));
+      localStorage.setItem(key, JSON.stringify(kept));
+      const rows = Object.values(kept);
+      const n = rows.reduce((a, r) => a + r.n, 0);
+      setAll({
+        nights: rows.length, n, pts: rows.reduce((a, r) => a + r.pts, 0),
+        brier: n ? rows.reduce((a, r) => a + r.brier * r.n, 0) / n : 0,
+        best: Math.max(0, ...rows.map((r) => r.best)),
+      });
+    } catch {
+      setAll(null); // private mode or a full store: nothing to show
+    }
+  }, [code, mine.n, mine.pts, mine.brier, mine.best]);
+  if (!all || all.nights < 2) return null;
+  return (
+    <p className="ph-hint ph-allnights">
+      All your nights on this phone: {all.nights} nights · {all.n} calls · {all.pts > 0 ? "+" : all.pts < 0 ? "−" : ""}{Math.abs(all.pts)} pts · Brier {all.brier.toFixed(2)} · best streak {all.best}
+    </p>
+  );
+}
+
 function CalibrationCard({ mine }: { mine: NonNullable<Lobby["myCalls"]> }) {
   const bins = mine.bins.filter((b) => b.n > 0);
   const pct = (p: number) => `${Math.round(p * 100)}%`;
@@ -590,6 +623,7 @@ export function ResultsTab({ l, trail = {} }: { l: Lobby; trail?: Trail }) {
   return (
     <div className="ph-stackgap">
       {l.myCalls && <CalibrationCard mine={l.myCalls} />}
+      {l.myCalls && <AllNights code={l.code} mine={l.myCalls} />}
       {l.me && (l.myCalls || l.results.length > 0) && <ShareNight code={l.code} playerId={l.me.id} />}
       {calls.length > 0 && (
         <section className="ph-rsum hd-card hd-rise" aria-label="Your night">

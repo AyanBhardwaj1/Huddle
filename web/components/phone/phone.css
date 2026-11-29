@@ -717,3 +717,4 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-reality { position: fixed; left: 16px; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 40; padding: 14px 16px; border-radius: 16px; background: var(--k-card); box-shadow: var(--k-shadow-pop); color: var(--k-ink); font-size: 0.9375rem; }
 .ph-reality-row { display: flex; gap: 8px; margin-top: 10px; }
 .ph-reality-row .hd-btn { flex: 1; min-height: 44px; }
+.ph-allnights { padding: 0 4px; }
