@@ -698,7 +698,7 @@ export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pt
               <span className="tv-rank hd-num">{i + 1}</span>
               <span className="grow">{r.name}</span>
               {(r.streak ?? 0) >= 2 && <span className="tv-callers-streak" title="Calls in a row on the right side">{r.streak} in a row</span>}
-              <span className="hd-num tv-callers-pts">{r.pts > 0 ? "+" : ""}{r.pts}</span>
+              <span className={`hd-num tv-callers-pts${r.pts < 0 ? " is-down" : ""}`}>{r.pts > 0 ? "+" : r.pts < 0 ? "−" : ""}{Math.abs(r.pts)}</span>
             </li>
           ))}
         </ol>

@@ -646,3 +646,4 @@ body:has(.tvk) { background: #000; overflow: hidden; }
 .tv-callers-list li { display: flex; align-items: center; gap: 0.625rem; font-size: 1rem; }
 .tv-callers-pts { color: var(--k-green); font-weight: 700; }
 .tv-callers-streak { font-size: 0.8125rem; font-weight: 700; color: var(--k-gold); }
+.tv-callers-pts.is-down { color: var(--k-no); }
