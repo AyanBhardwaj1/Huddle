@@ -446,6 +446,15 @@ with no camera, microphone, location, payment or USB.
 
 `/api/health` gains `ai: {enabled, model}`.
 
+**Calls only on the box.** Open: `betsIn` counts calls, and the tip pill is `{label: "Calls only", text: "3 in · free
+on phones"}`. Locked: the tip pill shows the crowd's call (`{label: "Crowd", text: "58% · 3 calls"}`, or with Claude's).
+Result: `winners`/`losers` are the round's calls (`{name: "Priya 70%", cents: 0, label: "+64 pts"}`) and `traded`
+replaces `volume` ("Calls only · 3 calls"). Firmware from Nov 29 draws `label` in place of the amount; older
+firmware shows the names with $0.00 (a reflash fixes it; nothing else needs one).
+
+**More fields.** `me.joinedAt` (the phone's hourly reality check on money nights counts from it);
+`scorecard.crowd` (the Brier score of the crowd's free calls, next to room, model and Gemini).
+
 **Share card.** `GET /api/lobby/:code/card?p=<playerId>`: a 1200x630 PNG of that player's night (name, game, call
 points, calls, best streak, beat-the-room count, rank among callers, and the money result when the night had money).
 Public data only, addressed by the public player id; 404 for an unknown player.
