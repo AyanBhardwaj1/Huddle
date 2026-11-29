@@ -5,6 +5,8 @@
 import { hashSeed, toSpeech } from "./announcer";
 import { openValues, standings } from "./standings";
 import type { Lobby, LobbyEvent, Market, Player, Side, SoundName } from "./types";
+import { crowdCall } from "./calls";
+import { AI_ID } from "./ai";
 
 export const CONFIRM_MS = 20_000;
 export const JOIN_FLASH_MS = 3000;
@@ -336,7 +338,17 @@ export function hwKioskFields(l: Lobby | null, now: number = Date.now()): HwKios
     const h = s?.hotseat;
     if (h && !h.accepted && !h.done && h.questionId === m.questionId && now <= h.until) out.hotseat = { name: h.name, mult: h.mult, leftMs: Math.max(0, h.until - now) };
   }
-  if (l.phase === "locked" && m) out.betsIn = betsIn(l);
+  if (l.phase === "locked" && m) {
+    out.betsIn = betsIn(l);
+    // "Your call" on the box once trading locks: the crowd's pooled call (and Claude's, when it called).
+    const people = Object.entries(m.calls ?? {}).filter(([id]) => id !== AI_ID).map(([, c]) => c.p);
+    const crowd = crowdCall(people);
+    const ai = m.calls?.[AI_ID]?.p;
+    if (crowd !== null) {
+      const pc = (p: number) => `${Math.round(p * 100)}%`;
+      out.tip = { label: "Crowd", text: ai !== undefined ? `${pc(crowd)} · Claude ${pc(ai)}` : `${pc(crowd)} · ${people.length} call${people.length === 1 ? "" : "s"}` };
+    }
+  }
   const f = s?.flash;
   if (f && now < f.until) out.flash = { kind: f.kind, name: f.name, text: f.text, ...(f.cents != null ? { cents: f.cents } : {}), leftMs: f.until - now };
   if (s?.interludeUntil && now < s.interludeUntil && l.phase !== "open" && l.phase !== "ended") out.interlude = { kind: "standings", leftMs: s.interludeUntil - now };
