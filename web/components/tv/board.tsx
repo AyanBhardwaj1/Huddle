@@ -332,8 +332,9 @@ function CallSpread({ spread, crowd, sharp }: { spread: { name: string; p: numbe
         {[0, 0.25, 0.5, 0.75, 1].map((t) => (
           <span key={t} className="tv-spread-tick hd-num" style={{ left: `${t * 100}%` }}>{Math.round(t * 100)}%</span>
         ))}
-        <span className="tv-spread-mark is-crowd" style={{ left: `${crowd * 100}%` }}><b>Crowd</b></span>
-        {sharp !== null && <span className="tv-spread-mark is-sharp" style={{ left: `${sharp * 100}%` }}><b>Sharpened</b></span>}
+        {/* The two labels point away from each other, so close marks never print over the other's line. */}
+        <span className={`tv-spread-mark is-crowd${sharp !== null && sharp > crowd ? " flip" : ""}`} style={{ left: `${crowd * 100}%` }}><b>Crowd</b></span>
+        {sharp !== null && <span className={`tv-spread-mark is-sharp${sharp < crowd ? " flip" : ""}`} style={{ left: `${sharp * 100}%` }}><b>Sharpened</b></span>}
         {spread.map((c, i) => (
           <span key={c.name + i} className={`tv-spread-dot tv-in${c.ai ? " is-ai" : ""}${c.p > 0.85 ? " is-right" : c.p < 0.15 ? " is-left" : ""}`} style={{ left: `${c.p * 100}%`, ["--row" as string]: rows[i], ...delay(500 + i * 40) } as CSSProperties}>
             <i />
