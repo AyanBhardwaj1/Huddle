@@ -61,6 +61,7 @@ import { awayFirst } from "./matchup";
 import { losersOf, openValues, standings } from "./standings";
 import type { Game, Lobby, MarketMode } from "./types";
 import { hwKioskFields, type HwKioskFields } from "./hw";
+import { AI_ID } from "./ai";
 
 // ---------------------------------------------------------------- "Call it!" moments
 // The room slams these on the box when something happens on TV; each opens a quick market on that moment.
@@ -146,8 +147,9 @@ export interface KioskScreen extends HwKioskFields {
   trades?: { name: string; side: "yes" | "no"; cents: number; price: number }[];
   moment?: string | null;
   mode?: string;
-  winners?: { name: string; cents: number; profit: number }[];
-  losers?: { name: string; cents: number }[];
+  /** `label` (Calls only): shown instead of the amount, e.g. "+64 pts" (firmware with label support). */
+  winners?: { name: string; cents: number; profit?: number; label?: string }[];
+  losers?: { name: string; cents: number; label?: string }[];
   lockYes?: number | null;
   /** Best first (lib/standings.ts). rank is shared on a tie; lead is true only for a sole leader. */
   leaderboard?: { name: string; cents: number; pnl: number; rank?: number; lead?: boolean }[];
@@ -695,6 +697,23 @@ function extrasCore(l: Lobby | null): Partial<KioskScreen> {
       ...pageOf(l, Date.now()),
     };
   }
+  if (l.phase === "result" && m && m.mode === "calls") {
+    // Calls only: no money. The right rail lists the round's calls with their points (`label`, firmware with
+    // label support draws it instead of an amount), and with no `volume` the box shows `traded` as its summary line.
+    const all = Object.entries(m.callRound?.calls ?? {}).map(([id, c]) => ({
+      name: kn(id === AI_ID ? "Claude" : l.players[id]?.name ?? "?"), p: c.p, pts: c.pts,
+    }));
+    const row = (r: { name: string; p: number; pts: number }) => ({ name: k(`${r.name} ${Math.round(r.p * 100)}%`), cents: 0, label: `${r.pts > 0 ? "+" : ""}${r.pts} pts` });
+    return {
+      ...base,
+      winners: all.filter((r) => r.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 8).map(row),
+      losers: all.filter((r) => r.pts < 0).sort((a, b) => a.pts - b.pts).slice(0, 8).map(row),
+      traded: k(`Calls only  ·  ${all.length} ${all.length === 1 ? "call" : "calls"}`),
+      lockYes: typeof m.priceAtLock === "number" ? lmsr.toCents(m.priceAtLock) : null,
+      calls: callsOf(l),
+      ...pageOf(l, Date.now()),
+    };
+  }
   if (l.phase === "result" && m) {
     const winners = Object.entries(m.payouts)
       .filter(([, c]) => c > 0)
@@ -912,7 +931,9 @@ async function kioskScreenV1(kioskId: string, baseUrl: string, l: Lobby | null):
     return {
       screen: "result", kiosk: kioskId, color: m.outcome === "yes" ? "green" : "gray", footer: footerL,
       title: m.outcome === "yes" ? "It was YES" : "It was NO",
-      subtitle: `${winners.length ? `${winners.length} ${winners.length === 1 ? "winner" : "winners"}` : "No winners"}  ·  ${usd(m.volume)} ${m.mode === "pool" ? "in the pot  ·  winners split it" : m.mode === "h2h" ? "matched" : "traded  ·  winning shares pay $1"}`,
+      subtitle: m.mode === "calls"
+        ? `Calls only  ·  ${Object.keys(m.callRound?.calls ?? {}).length} calls scored`
+        : `${winners.length ? `${winners.length} ${winners.length === 1 ? "winner" : "winners"}` : "No winners"}  ·  ${usd(m.volume)} ${m.mode === "pool" ? "in the pot  ·  winners split it" : m.mode === "h2h" ? "matched" : "traded  ·  winning shares pay $1"}`,
       result: m.outcome === "yes" ? "YES" : "NO",
       question: k(m.text),
       lines: winners.length

@@ -89,6 +89,7 @@ struct Person {
   int32_t extra;  // roster: deposited; winners: profit; board: P&L
   bool has2;
   int16_t rank;  // board: shared on a tie (0 = not sent)
+  char label[14];  // optional: shown instead of the money amount ("+64 pts" in Calls only); empty = money
 };
 struct TradeRow {
   char name[24];
@@ -417,6 +418,7 @@ static void parsePeople(Person *out, int &n, JsonArrayConst arr, const char *k1,
       p.has2 = !v[k2].isNull();
       p.extra = v[k2] | 0;
       p.rank = (int16_t)constrain((int32_t)(v["rank"] | 0), (int32_t)0, (int32_t)99);
+      CPY(p.label, v["label"]);
     }
     n++;
   }
@@ -1991,7 +1993,9 @@ static void peopleCard(int x, int y, int w, int h, const char *title, bool win, 
     const Person &q = ps[i];
     avatar(x + 16, ry + 18, 12, q.name, win ? 255 : 140);
     char m[20], lab[28];
-    if (win) {
+    if (q.label[0]) {
+      strlcpy(lab, q.label, sizeof(lab));  // the server's own value ("+64 pts"): no money formatting
+    } else if (win) {
       fmtMoney(q.has2 ? max<int32_t>(0, q.extra) : q.cents, m, sizeof(m), q.has2);
       snprintf(lab, sizeof(lab), "%s%s", q.has2 ? "" : "+", m);
     } else {

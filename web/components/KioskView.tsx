@@ -883,7 +883,7 @@ function Result({ s, onTouch, pending, fresh }: Ctx) {
   const next = s.buttons.find((b) => b.id === "next");
   const end = s.buttons.find((b) => b.id === "end");
   const allCalls: (KioskButton & { enabled?: boolean })[] = s.calls ?? s.buttons.filter((b) => b.id.startsWith("moment:"));
-  const winners = s.winners ?? (s.lines ?? []).map((l) => ({ name: l, cents: 0, profit: 0 }));
+  const winners = s.winners ?? (s.lines ?? []).map((l) => ({ name: l, cents: 0, profit: 0 as number | undefined, label: undefined as string | undefined }));
   const losers = s.losers ?? [];
   const summary = s.volume !== undefined ? `${money(s.volume)} traded  ·  ${winners.length} ${winners.length === 1 ? "winner" : "winners"}` : s.traded ?? "";
   let x = 24;
@@ -929,8 +929,8 @@ function Result({ s, onTouch, pending, fresh }: Ctx) {
       <div className="hk-abs hk-card" style={{ left: 544, top: 70, width: 248, height: 314, borderRadius: 18 }} />
       {s.winners !== undefined || !(s.lines ?? []).length ? (
         <>
-          <People x={556} y={80} w={224} h={wh} title="Called it" win rows={winners.map((w) => ({ name: w.name, label: money(Math.max(0, w.profit), true) }))} empty="Nobody. Brutal." delay={600} />
-          {(losers.length > 0 || winners.length > 0) && <People x={556} y={80 + wh + 8} w={224} h={290 - wh - 2} title="Cooked" win={false} rows={losers.map((l) => ({ name: l.name, label: `-${money(l.cents)}` }))} empty="Clean sweep." delay={680} />}
+          <People x={556} y={80} w={224} h={wh} title="Called it" win rows={winners.map((w) => ({ name: w.name, label: w.label ?? money(Math.max(0, w.profit ?? w.cents), true) }))} empty="Nobody. Brutal." delay={600} />
+          {(losers.length > 0 || winners.length > 0) && <People x={556} y={80 + wh + 8} w={224} h={290 - wh - 2} title="Cooked" win={false} rows={losers.map((l) => ({ name: l.name, label: l.label ?? `-${money(l.cents)}` }))} empty="Clean sweep." delay={680} />}
         </>
       ) : (
         <People x={556} y={80} w={224} h={290} title="Called it" win rows={(s.lines ?? []).map((l) => ({ name: l, label: "" }))} empty="" delay={600} />
