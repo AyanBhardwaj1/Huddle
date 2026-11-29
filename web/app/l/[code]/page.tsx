@@ -418,6 +418,11 @@ export default function PhonePage() {
         () => api<{ label: string }>(`/api/lobby/${code}/ladder`, { body: { target, cents }, token }),
         (r) => `${usd(cents)} on ${r.label}. You’re in.`,
       )),
+    call: async (p) =>
+      !!(await run(
+        () => api<{ p: number }>(`/api/lobby/${code}/call`, { body: { p }, token }),
+        (r) => `Your call: ${Math.round(r.p * 100)}%. Scored when it settles.`,
+      )),
     take: async (offerId, cents) =>
       !!(await run(
         () => api<{ takerCents: number }>(`/api/lobby/${code}/take`, { body: { offerId, cents }, token }),

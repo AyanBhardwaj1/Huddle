@@ -13,6 +13,7 @@ import {
 } from "./derive";
 import { InlineError, Money, cx, d } from "./ui";
 import { LadderPanel } from "./LadderPanel";
+import { CallPanel } from "./CallPanel";
 import { kellyLmsr, kellyWith } from "@/lib/micro/kelly";
 import * as LS from "@/lib/micro/lslmsr";
 
@@ -24,6 +25,8 @@ export interface Actions {
   take(offerId: string, cents: number): Promise<boolean>;
   /** Ladder moments: bet on another leg, the parlay, or "next leg if this one hits". */
   ladder?(target: string, cents: number): Promise<boolean>;
+  /** "Your call": a free probability call on the open question. */
+  call?(p: number): Promise<boolean>;
   addMoney(): void;
 }
 
@@ -120,6 +123,7 @@ export function MarketCard({ l, m, serverNow, actions }: { l: Lobby; m: Mkt; ser
       {m.ladder && actions.ladder && (
         <LadderPanel ladder={m.ladder} live={live} settles={!!m.scoreSettles} balance={actions.balance} busy={actions.busy} onBet={actions.ladder} />
       )}
+      {actions.call && <CallPanel l={l} m={m} busy={actions.busy} onCall={actions.call} />}
       <Position l={l} m={m} />
       <ResultRow l={l} m={m} />
       {coins}

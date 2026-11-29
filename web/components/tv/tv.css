@@ -638,3 +638,10 @@ body:has(.tvk) { background: #000; overflow: hidden; }
 .tv-ladder-game { margin-left: auto; font-size: 0.875rem; font-weight: 500; color: var(--muted); }
 .tv-ladder-auto { display: flex; align-items: center; gap: 8px; margin-top: 0.625rem; font-size: 0.875rem; color: var(--muted); }
 .tv-lines { margin: -0.25rem 0 0.5rem; font-size: 1rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; word-spacing: 0.15em; }
+
+/* "Your call" on the TV */
+.tv-callers-line { font-size: 0.9375rem; color: var(--muted); margin-bottom: 0.5rem; }
+.tv-callers-line b { color: var(--ink); }
+.tv-callers-list { display: grid; gap: 0.375rem; }
+.tv-callers-list li { display: flex; align-items: center; gap: 0.625rem; font-size: 1rem; }
+.tv-callers-pts { color: var(--k-green); font-weight: 700; }

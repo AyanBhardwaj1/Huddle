@@ -1,4 +1,5 @@
 import type { LegRule } from "./micro/derive";
+import type { CallRecord } from "./calls";
 import type { Side } from "./lmsr";
 import type { Persona } from "./announcer";
 import type { GeminiGameConfig, GeminiRef, GeminiSnapshot } from "./gemini";
@@ -183,6 +184,10 @@ export interface Market {
   };
   /** Ladder moment: linked legs on one combinatorial market maker (lib/ladderLobby.ts). The main card shows the active leg. */
   ladder?: LadderState;
+  /** "Your call" (lib/calls.ts): each player's stated probability for YES on the open question (or ladder leg). */
+  calls?: Record<string, { p: number; at: number }>;
+  /** The last settled call round on this market: who said what and their points (phones show "+64 pts"). */
+  callRound?: { text: string; outcome: Side; crowd: number | null; market: number | null; calls: Record<string, { p: number; pts: number }> };
   /** Where the question came from. */
   source?:
     | { kind: "replay"; templateId: string; key: string; rationale: string; moment?: string }
@@ -285,6 +290,8 @@ export interface Lobby {
   modePicked?: boolean;
   /** Announcer lines, newest last (about 10 kept). */
   captions?: Caption[];
+  /** "Your call" records per player (lib/calls.ts): points, Brier, calibration. */
+  calls?: Record<string, CallRecord>;
   /** Resolved questions for the room / model / Gemini scorecard. */
   scoreEntries?: ScoreEntry[];
   /** Replay games: the running game clock and question engine state. */

@@ -24,6 +24,7 @@ import * as ladders from "./ladderLobby";
 import { ladderFromLive } from "./micro/ladder";
 import * as LS from "./micro/lslmsr";
 import { periodTag, settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
+import { calibration, callBoard, crowdCall, normCall, scoreCalls } from "./calls";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
 import { MARKET_MODES } from "./types";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
@@ -849,10 +850,37 @@ function recordScore(l: Lobby, m: Market, outcome: Side): void {
   });
 }
 
+/**
+ * "Your call": state a probability for YES on the open question (free; spectators too). Replaces your earlier call;
+ * closes at the lock like trading.
+ */
+export function setCall(l: Lobby, p: Player, prob: unknown, now: number): number {
+  if (l.phase !== "open" || !l.market) throw new ApiError(400, "Calls close when trading locks");
+  const q = normCall(prob);
+  if (q === null) throw new ApiError(400, "A call is a probability from 1% to 99%");
+  (l.market.calls ??= {})[p.id] = { p: q, at: now };
+  return q;
+}
+
+/** Score the calls on a settled question into the room's records, keep the round for the phones, clear them. */
+function scoreRoomCalls(l: Lobby, m: Market, outcome: Side): void {
+  const calls = m.calls;
+  if (!calls || !Object.keys(calls).length) return;
+  const market = m.priceAtLock ?? yesPrice(m);
+  const pts = scoreCalls((l.calls ??= {}), calls, outcome === "yes" ? 1 : 0, market);
+  m.callRound = {
+    text: m.text, outcome, market, crowd: crowdCall(Object.values(calls).map((c) => c.p)),
+    calls: Object.fromEntries(Object.entries(calls).map(([id, c]) => [id, { p: c.p, pts: pts[id] ?? 0 }])),
+  };
+  delete m.calls;
+}
+
 export function resolveMarket(l: Lobby, outcome: Side, now: number): void {
   if (l.phase === "open") lockMarket(l, now);
   if (l.phase !== "locked" || !l.market) throw new ApiError(400, "Nothing to resolve");
   const m = l.market;
+  // Calls on this question (or ladder leg) are scored before the ladder moves on to its next leg.
+  scoreRoomCalls(l, m, outcome);
   if (m.ladder && stepLadder(l, m, outcome, now)) return;
   if (l.replay?.current?.key === m.questionId) l.replay.current = null;
   if (l.replay?.pregame) {
@@ -1266,6 +1294,7 @@ export function voidMarket(l: Lobby, reason: string | null, now: number): void {
   const m = l.market;
   if (l.replay?.current?.key === m.questionId) l.replay.current = null;
   settle(l, m, null, now);
+  delete m.calls; // a void scores nobody's call
   onVoid(l, m);
   m.voided = true;
   m.voidReason = reason;
@@ -1287,6 +1316,8 @@ function settleParked(l: Lobby, outcome: Side | null, reason: string | null, now
   }
   l.parkedClip = null;
   settle(l, m, outcome, now);
+  if (outcome) scoreRoomCalls(l, m, outcome);
+  else delete m.calls;
   if (!outcome) {
     m.voided = true;
     m.voidReason = reason;
@@ -1551,6 +1582,15 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
     gemini: geminiView(l, now),
     mode: lobbyMode(l),
     moments: momentsFor(l).map((x) => ({ ...x, enabled: l.phase === "lobby" || l.phase === "result" })),
+    /** "Your call" standings: best callers first (points = Brier skill vs a coin flip; lib/calls.ts). */
+    callers: callBoard(l.calls ?? {}, name).slice(0, 10).map(({ id, ...x }) => ({ ...x, me: !!me && id === me.id })),
+    /** This phone's call record and calibration (null before its first scored call). */
+    myCalls: me && l.calls?.[me.id]?.n
+      ? (() => {
+          const r = l.calls![me.id]!;
+          return { pts: r.pts, n: r.n, brier: r.brier / r.n, beat: r.beat, bins: calibration(r.last), last: r.last.slice(-8) };
+        })()
+      : null,
     qIndex: l.qIndex,
     questionCount: game?.questions.length ?? 0,
     nextQuestion: run ? null : game?.questions[l.qIndex]?.text ?? null,
@@ -1587,6 +1627,18 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           scoreLines: linesOf(m.scoreRef?.bug),
           /** The legs settle themselves from that score (live ladders with rules); otherwise the host taps. */
           scoreSettles: !!m.scoreRef?.rules?.length,
+          /**
+           * "Your call" on this question: how many have called, yours, and (once trading has locked, so nobody is
+           * anchored by it) the crowd's pooled call. `round`: the last settled round, with your points.
+           */
+          calls: {
+            count: Object.keys(m.calls ?? {}).length,
+            mine: me ? m.calls?.[me.id]?.p ?? null : null,
+            crowd: l.phase !== "open" ? crowdCall(Object.values(m.calls ?? {}).map((c) => c.p)) : null,
+            round: m.callRound
+              ? { text: m.callRound.text, outcome: m.callRound.outcome, crowd: m.callRound.crowd, market: m.callRound.market, n: Object.keys(m.callRound.calls).length, mine: me ? m.callRound.calls[me.id] ?? null : null }
+              : null,
+          },
           ...marketExtras(l, m),
         }
       : null,

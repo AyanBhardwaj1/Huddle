@@ -1,0 +1,112 @@
+"use client";
+// "Your call": a free probability call on the open question, scored with the Brier rule when it settles
+// (lib/calls.ts). Open: a slider and a button. Locked: your call next to the crowd's and the room's price.
+// Settled: your points. Works for players who have not bought in, so the whole room can play.
+import { useEffect, useState } from "react";
+import { cx } from "./ui";
+import type { Lobby, Mkt } from "./derive";
+
+const pct = (p: number) => `${Math.round(p * 100)}%`;
+const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}`;
+
+export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: boolean; onCall: (p: number) => Promise<boolean> }) {
+  const calls = m.calls;
+  const open = l.phase === "open";
+  const mine = calls?.mine ?? null;
+  const [v, setV] = useState<number>(Math.round((mine ?? m.yesCents / 100) * 100));
+  const [saving, setSaving] = useState(false);
+  // A new question (or ladder leg) starts the slider at the room's price.
+  useEffect(() => {
+    if (mine === null) setV(m.yesCents);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [m.text]);
+  if (!calls) return null;
+  const round = calls.round;
+  const me = l.myCalls;
+
+  if (open) {
+    const changed = mine === null || Math.round(mine * 100) !== v;
+    return (
+      <section className="ph-call hd-rise" aria-labelledby="call-h">
+        <header className="ph-call-head">
+          <h2 id="call-h" className="ph-h3">Your call</h2>
+          <span className="ph-hint">Free · {calls.count ? `${calls.count} in` : "be the first"}</span>
+        </header>
+        <div className="ph-call-row">
+          <input
+            type="range"
+            min={1}
+            max={99}
+            step={1}
+            value={v}
+            onChange={(e) => setV(Number(e.target.value))}
+            className="ph-call-range"
+            aria-label="Your chance of YES"
+            aria-valuetext={`${v}% chance of YES`}
+          />
+          <b className="ph-call-v hd-num" aria-hidden="true">{v}%</b>
+        </div>
+        <button
+          type="button"
+          className={cx("ph-call-go hd-press", !changed && "is-set")}
+          disabled={busy || saving || !changed}
+          onClick={async () => {
+            setSaving(true);
+            await onCall(v / 100).finally(() => setSaving(false));
+          }}
+        >
+          {saving ? "Saving…" : mine !== null && !changed ? `Locked in at ${pct(mine)}` : mine !== null ? `Change to ${v}%` : `Call it at ${v}%`}
+        </button>
+        <p className="ph-hint ph-call-rule">Say what you really think: honest calls score best. 50% scores 0, a sure thing you get right +100.</p>
+      </section>
+    );
+  }
+
+  if (l.phase === "locked" && (mine !== null || calls.count > 0)) {
+    return (
+      <section className="ph-call is-quiet" aria-label="Calls">
+        <p className="ph-call-line">
+          {mine !== null && (
+            <span>
+              You <b className="hd-num">{pct(mine)}</b>
+            </span>
+          )}
+          {calls.crowd !== null && (
+            <span>
+              Crowd <b className="hd-num">{pct(calls.crowd)}</b>
+            </span>
+          )}
+          <span>
+            Room <b className="hd-num">{m.yesCents}%</b>
+          </span>
+        </p>
+      </section>
+    );
+  }
+
+  if (round && (round.mine || me)) {
+    return (
+      <section className="ph-call is-quiet" aria-label="Your call result">
+        {round.mine ? (
+          <p className="ph-call-line">
+            <span>
+              Your {pct(round.mine.p)} call <b className={cx("hd-num", round.mine.pts >= 0 ? "is-up" : "is-down")}>{signed(round.mine.pts)} pts</b>
+            </span>
+            {round.crowd !== null && (
+              <span>
+                Crowd said <b className="hd-num">{pct(round.crowd)}</b>
+              </span>
+            )}
+          </p>
+        ) : null}
+        {me && (
+          <p className="ph-hint">
+            Tonight: {signed(me.pts)} pts over {me.n} call{me.n === 1 ? "" : "s"}
+            {me.beat ? ` · beat the room's price ${me.beat}×` : ""}
+          </p>
+        )}
+      </section>
+    );
+  }
+  return null;
+}

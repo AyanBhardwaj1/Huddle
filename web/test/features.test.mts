@@ -1030,3 +1030,47 @@ test("live ladder rules from a request keep hockey's regulation-only next goal, 
   l = (await lobby.getLobby(p.code))!;
   assert.deepEqual((l.market!.scoreRef!.rules![0] as { base: unknown }).base, { home: 0, away: 0 });
 });
+
+test("your call: free probability calls, scored with the Brier rule, crowd pooled after the lock, ladder legs scored one by one", async () => {
+  const calls = await import("../lib/calls.ts");
+  assert.equal(calls.callPoints(0.5, 1), 0);
+  assert.equal(calls.callPoints(0.99, 1), 100);
+  assert.equal(calls.callPoints(0.9, 0), -224);
+  assert.equal(calls.normCall(62), 0.62);
+  assert.equal(calls.normCall("0.004"), 0.01);
+  assert.equal(calls.normCall("x"), null);
+  // Proper: the expected score is highest at your true belief (here 70%).
+  const exp = (q: number) => 0.7 * calls.callPoints(q, 1) + 0.3 * calls.callPoints(q, 0);
+  assert.ok(exp(0.7) > exp(0.9) && exp(0.7) > exp(0.5));
+
+  const { code, tokens } = await setup("football");
+  let l = await lobby.mutate(code, (x, now) => lobby.openMarket(x, now));
+  await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[0]), 80, now));
+  await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[1]), 0.3, now));
+  l = (await lobby.getLobby(code))!;
+  let v = lobby.publicView(l, tokens[0], "http://x");
+  assert.equal(v.market!.calls.count, 2);
+  assert.equal(v.market!.calls.mine, 0.8);
+  assert.equal(v.market!.calls.crowd, null, "no crowd number while trading is open (it would anchor the room)");
+  const before = Object.values(l.players).reduce((a, p) => a + p.balance, 0);
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  v = lobby.publicView(l, tokens[0], "http://x");
+  assert.deepEqual(v.market!.calls.round!.mine, { p: 0.8, pts: 84 });
+  assert.ok(Math.abs(v.market!.calls.round!.crowd! - 1 / (1 + Math.exp(-(Math.log(4) + Math.log(0.3 / 0.7)) / 2))) < 1e-9);
+  assert.deepEqual(v.callers.map((c) => [c.pts, c.me]), [[84, true], [-96, false]]);
+  assert.equal(v.myCalls!.n, 1);
+  assert.equal(Object.values(l.players).reduce((a, p) => a + p.balance, 0), before, "calls move no money");
+  await assert.rejects(lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[0]), 0.5, now)), /Calls close/);
+  // A ladder: each leg's calls are scored when that leg settles, then the next leg starts fresh.
+  l = await lobby.mutate(code, (x, now) => lobby.openMoment(x, "third_down", now));
+  await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[0]), 0.6, now));
+  advance(31_000);
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "no", now));
+  assert.equal(l.market!.ladder!.active, 1);
+  assert.deepEqual(l.market!.calls ?? {}, {});
+  assert.equal(l.calls![l.order[0]]!.n, 2);
+  // A void scores nobody.
+  await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[0]), 0.9, now));
+  l = await lobby.mutate(code, (x, now) => lobby.voidMarket(x, "test", now));
+  assert.equal(l.calls![l.order[0]]!.n, 2);
+});

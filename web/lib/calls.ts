@@ -1,0 +1,103 @@
+// "Your call": a free side game on every question. Anyone in the room (bought in or just watching) states a
+// probability for YES before the lock, and is scored with a proper scoring rule when it settles, so the best
+// strategy is to say exactly what you believe. Money is not involved.
+//
+// Points are the Brier skill against a coin flip, in hundredths:
+//     pts = 100 * (1 - (p - o)^2 / 0.25)
+// 50% scores 0, a perfect 99% call scores about +100, a confident 90% miss scores -224. The Brier score is proper
+// (the expected score is maximised by stating your true belief), so "shading" a call to look bold only costs.
+// The room also sees the crowd's call: the logarithmic pool (mean log-odds) of everyone's calls, the same pool the
+// scorecard uses (lib/micro/blend.ts).
+
+/** One player's running record. `last` keeps the latest calls for a calibration chart. */
+export interface CallRecord {
+  /** Calls scored. */
+  n: number;
+  /** Sum of points. */
+  pts: number;
+  /** Sum of Brier scores (mean = brier / n; lower is better). */
+  brier: number;
+  /** Calls that beat the room's market price at the lock (a lower Brier score than the price's). */
+  beat: number;
+  /** Latest scored calls, newest last (at most CALL_HISTORY). */
+  last: { p: number; o: 0 | 1; pts: number }[];
+}
+
+export const CALL_MIN = 0.01;
+export const CALL_MAX = 0.99;
+export const CALL_HISTORY = 40;
+
+/** A stated probability, clamped to 1%..99% and rounded to whole percent; null when it is not a number. */
+export function normCall(x: unknown): number | null {
+  const p = Number(x);
+  if (!Number.isFinite(p)) return null;
+  // Accept 0..1 or 1..99 (percent).
+  const q = p > 1 ? p / 100 : p;
+  if (q < 0 || q > 1) return null;
+  return Math.round(Math.min(CALL_MAX, Math.max(CALL_MIN, q)) * 100) / 100;
+}
+
+export const brier = (p: number, o: 0 | 1) => (p - o) ** 2;
+
+/** Brier skill against a coin flip, in points (see the header). */
+export function callPoints(p: number, o: 0 | 1): number {
+  return Math.round(100 * (1 - brier(p, o) / 0.25));
+}
+
+/**
+ * Score every call on a settled question into the room's records. `market` is the room's price at the lock (for
+ * "beat the market"). Returns each caller's points on this question.
+ */
+export function scoreCalls(
+  records: Record<string, CallRecord>,
+  calls: Record<string, { p: number }>,
+  outcome: 0 | 1,
+  market: number | null,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, c] of Object.entries(calls)) {
+    const p = normCall(c.p);
+    if (p === null) continue;
+    const r = (records[id] ??= { n: 0, pts: 0, brier: 0, beat: 0, last: [] });
+    const pts = callPoints(p, outcome);
+    r.n += 1;
+    r.pts += pts;
+    r.brier += brier(p, outcome);
+    if (market !== null && brier(p, outcome) < brier(market, outcome)) r.beat += 1;
+    r.last.push({ p, o: outcome, pts });
+    if (r.last.length > CALL_HISTORY) r.last.splice(0, r.last.length - CALL_HISTORY);
+    out[id] = pts;
+  }
+  return out;
+}
+
+/** The crowd's call: the logarithmic pool (mean of log-odds) of the calls; null with none. */
+export function crowdCall(ps: number[]): number | null {
+  const xs = ps.map(normCall).filter((p): p is number => p !== null);
+  if (!xs.length) return null;
+  const lo = xs.reduce((a, p) => a + Math.log(p / (1 - p)), 0) / xs.length;
+  return 1 / (1 + Math.exp(-lo));
+}
+
+/**
+ * Calibration: calls in five bins (0-20%, ..., 80-100%), each with how often it happened. A well-calibrated caller's
+ * 70-80% calls come true about 75% of the time.
+ */
+export function calibration(last: CallRecord["last"]): { lo: number; hi: number; n: number; said: number; happened: number }[] {
+  const bins = [0, 0.2, 0.4, 0.6, 0.8].map((lo) => ({ lo, hi: lo + 0.2, n: 0, said: 0, happened: 0 }));
+  for (const c of last) {
+    const b = bins[Math.min(4, Math.floor(c.p * 5))]!;
+    b.n += 1;
+    b.said += c.p;
+    b.happened += c.o;
+  }
+  return bins.map((b) => ({ lo: b.lo, hi: b.hi, n: b.n, said: b.n ? b.said / b.n : 0, happened: b.n ? b.happened / b.n : 0 }));
+}
+
+/** The room's callers, best first: points, then fewer calls (sharper per call), then name. */
+export function callBoard(records: Record<string, CallRecord>, name: (id: string) => string): { id: string; name: string; pts: number; n: number; brier: number; beat: number }[] {
+  return Object.entries(records)
+    .filter(([, r]) => r.n > 0)
+    .map(([id, r]) => ({ id, name: name(id), pts: r.pts, n: r.n, brier: r.brier / r.n, beat: r.beat }))
+    .sort((a, b) => b.pts - a.pts || a.n - b.n || a.name.localeCompare(b.name));
+}

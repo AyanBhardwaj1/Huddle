@@ -667,6 +667,41 @@ export function Leaderboard({ players, max = 5 }: { players: Player[]; max?: num
   );
 }
 
+/**
+ * "Your call" on the TV: how many have called the open question, the crowd's pooled call next to the room's price
+ * once trading locks, and the sharpest callers (points = Brier skill vs a coin flip; lib/calls.ts).
+ */
+export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pts: number; n: number }[] }; m: M | null; phase: string }) {
+  const pct = (p: number) => `${Math.round(p * 100)}%`;
+  const rows = (l.callers ?? []).slice(0, 3);
+  const calls = m?.calls;
+  const round = phase === "result" ? calls?.round ?? null : null;
+  const crowd = phase === "locked" ? calls?.crowd ?? null : round?.crowd ?? null;
+  if (!rows.length && !calls?.count && crowd === null) return null;
+  return (
+    <section className="hd-rise tv-card tv-callers" aria-labelledby="tv-callers-h" style={delay(240)}>
+      <h2 id="tv-callers-h" className="tv-card-title"><Icon name="bolt" /> Sharpest callers</h2>
+      {phase === "open" && calls && calls.count > 0 && <p className="tv-callers-line">{calls.count} {calls.count === 1 ? "call" : "calls"} in. Free on every phone.</p>}
+      {crowd !== null && m && (
+        <p className="tv-callers-line">
+          Crowd <b className="hd-num">{pct(crowd)}</b> · Room <b className="hd-num">{pct(round?.market ?? m.yesCents / 100)}</b>
+        </p>
+      )}
+      {rows.length > 0 && (
+        <ol className="tv-callers-list">
+          {rows.map((r, i) => (
+            <li key={r.name + i} className="tv-in" style={delay(280 + i * 60)}>
+              <span className="tv-rank hd-num">{i + 1}</span>
+              <span className="grow">{r.name}</span>
+              <span className="hd-num tv-callers-pts">{r.pts > 0 ? "+" : ""}{r.pts}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 /** Leader chips along the bottom rail (when the clip takes the stage). */
 export function LeaderRail({ players, max = 4 }: { players: Player[]; max?: number }) {
   const rows = ranked(players).slice(0, max);
