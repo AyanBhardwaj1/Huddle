@@ -147,6 +147,8 @@ export function stakeOf(m: Market, pid: string): number {
 export function betsIn(l: Lobby): { n: number; of: number } | undefined {
   const m = l.market;
   if (!m) return undefined;
+  // Calls only: "3 of 5 in" counts calls, not stakes.
+  if (m.mode === "calls") return { n: l.order.filter((id) => m.calls?.[id]).length, of: l.order.length };
   return { n: l.order.filter((id) => stakeOf(m, id) > 0).length, of: l.order.length };
 }
 
@@ -331,7 +333,10 @@ export function hwKioskFields(l: Lobby | null, now: number = Date.now()): HwKios
     // A ladder whose legs are linked: the box's one-line pill shows the parlay against the independent price.
     const lad = m.ladder;
     const tip = tipOf(l);
-    if (lad && lad.legs.length > 1 && Math.abs(lad.parlayAtOpen - lad.independentParlay) >= 0.005) {
+    if (m.mode === "calls") {
+      const n = Object.keys(m.calls ?? {}).filter((id) => id !== AI_ID).length;
+      out.tip = { label: "Calls only", text: n ? `${n} in · free on phones` : "make yours on your phone" };
+    } else if (lad && lad.legs.length > 1 && Math.abs(lad.parlayAtOpen - lad.independentParlay) >= 0.005) {
       const pc = (p: number) => `${Math.round(p * 100)}%`;
       out.tip = { label: "All legs", text: `${pc(lad.parlayAtOpen)} vs ${pc(lad.independentParlay)} apart` };
     } else if (tip) out.tip = { label: "Inside info", text: tip };
