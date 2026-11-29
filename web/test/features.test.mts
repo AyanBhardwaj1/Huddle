@@ -1247,3 +1247,19 @@ test("Calls only: no market means no 'beat the room', the scorecard's room is th
   s = await kioskScreen(kiosk, "http://x");
   assert.equal(s.leaderboard?.[0]?.label, "+96 pts");
 });
+
+test("500 messages: player-facing errors pass, plumbing is hidden in production", async () => {
+  const { publicMessage } = await import("../lib/http.ts");
+  const env = process.env as Record<string, string | undefined>;
+  const was = env.NODE_ENV;
+  env.NODE_ENV = "production";
+  try {
+    assert.equal(publicMessage(new Error("Your wallet has no USDC yet"), "Your wallet has no USDC yet"), "Your wallet has no USDC yet");
+    assert.equal(publicMessage(new TypeError("x is not a function"), "x is not a function"), "Something went wrong. Try again.");
+    assert.equal(publicMessage(new Error("fetch failed"), "fetch failed"), "Something went wrong. Try again.");
+    assert.equal(publicMessage(new Error("Upstash: connection reset"), "Upstash: connection reset"), "Something went wrong. Try again.");
+  } finally {
+    env.NODE_ENV = was;
+  }
+  assert.equal(publicMessage(new TypeError("boom"), "boom"), "boom", "development shows everything");
+});
