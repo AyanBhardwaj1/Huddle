@@ -446,6 +446,10 @@ with no camera, microphone, location, payment or USB.
 
 `/api/health` gains `ai: {enabled, model}`.
 
+**Share card.** `GET /api/lobby/:code/card?p=<playerId>`: a 1200x630 PNG of that player's night (name, game, call
+points, calls, best streak, beat-the-room count, rank among callers, and the money result when the night had money).
+Public data only, addressed by the public player id; 404 for an unknown player.
+
 ## Env vars
 
 | Var | Needed for | Default |
