@@ -13,6 +13,9 @@ import { and, lit, not, type Mask } from "@/lib/micro/space";
 import { meanRate, observe, pAnyIn, poissonAnyIn, rateInterval, ratePrior } from "@/lib/micro/hazard";
 import { kellyFixed, kellyLmsr } from "@/lib/micro/kelly";
 import * as LS from "@/lib/micro/lslmsr";
+import * as PM from "@/lib/micro/pmamm";
+import { callPoints } from "@/lib/calls";
+import * as lmsr from "@/lib/lmsr";
 import { deriveInPlay, fitTotal, totalsMicros } from "@/lib/micro/derive";
 
 const pct = (p: number, dp = 0) => `${(p * 100).toFixed(dp)}%`;
@@ -47,6 +50,8 @@ export default function MathPage() {
               ["lab4-h", "Depth that grows with the money"],
               ["lab5-h", "Pricing the rest of a game, live"],
               ["lab6-h", "The market’s whole distribution of points"],
+              ["lab7-h", "Depth that runs out at the lock"],
+              ["lab8-h", "Why an honest call scores best"],
             ].map(([id, t], i) => (
               <li key={id}>
                 <a href={`#${id}`}>
@@ -62,6 +67,8 @@ export default function MathPage() {
         <DepthLab />
         <InPlayLab />
         <TotalsLab />
+        <ExpiryLab />
+        <CallLab />
         <footer className="mx-foot ph-hint">
           Every formula is derived in <code>docs/micromarkets.md</code> and checked by the test suite, including thousands of random trades against the house’s loss bound.
         </footer>
@@ -521,6 +528,112 @@ function TotalsLab() {
             <Slider id="sc" label="Points scored so far" value={scored} min={0} max={40} step={1} onChange={setScored} fmt={(v) => `${v}`} />
             <Slider id="pe" label="Quarter" value={period} min={1} max={4} step={1} onChange={setPeriod} fmt={(v) => `Q${v}`} />
             <Slider id="cl" label="Minutes left in it" value={clock} min={1} max={15} step={1} onChange={setClock} fmt={(v) => `${v}:00`} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- 7. pm-AMM
+
+function ExpiryLab() {
+  const [p, setP] = useState(0.5);
+  const [stake, setStake] = useState(5);
+  const [left, setLeft] = useState(30);
+  const WINDOW = 30_000;
+  const b = 10;
+  const pm = useMemo(() => PM.createPm(p, b * Math.LN2, 0, WINDOW, 0), [p]);
+  const at = (secs: number) => PM.buy(pm, "yes", stake, WINDOW - secs * 1000).price;
+  const lmsrAfter = useMemo(() => {
+    const q0 = Math.min(0.99, Math.max(0.01, p));
+    const yes = b * Math.log(q0);
+    const no = b * Math.log(1 - q0);
+    const sh = lmsr.sharesForSpend("yes", stake, yes, no, b);
+    return lmsr.priceYes(yes + sh, no, b);
+  }, [p, stake]);
+  const W = 520;
+  const Hh = 180;
+  const secs = Array.from({ length: 30 }, (_, i) => 30 - i);
+  const maxMove = Math.max(0.02, ...secs.map((s) => at(s) - p), lmsrAfter - p);
+  const X = (s: number) => 20 + ((30 - s) / 29) * (W - 40);
+  const Y = (d: number) => Hh - 24 - (d / maxMove) * (Hh - 40);
+  const path = secs.map((s, i) => `${i ? "L" : "M"}${X(s).toFixed(1)},${Y(at(s) - p).toFixed(1)}`).join(" ");
+  const now = at(left);
+  const dollars = (v: number) => `$${v}`;
+  return (
+    <section className="mx-lab hd-card" aria-labelledby="lab7-h">
+      <p className="mx-kicker">Lab 7 · Depth that runs out at the lock</p>
+      <h2 id="lab7-h" className="mx-h2">The last seconds are the shallowest</h2>
+      <p className="mx-p">
+        A called moment is open for 30 seconds. With an ordinary market maker, a bet moves the price the same in the last second as in the first, and the last second is when the play may already be happening on the TV. The pm-AMM shrinks its depth with the square root of the time left, so the same bet pushes the price further the later it comes, and a late “sure thing” buys little.
+      </p>
+      <div className="mx-grid">
+        <div className="mx-controls">
+          <Slider id="pp" label="Price at the open" value={p} min={0.1} max={0.9} step={0.01} onChange={setP} fmt={(v) => pct(v)} />
+          <Slider id="ps" label="A YES bet of" value={stake} min={1} max={20} step={1} onChange={setStake} fmt={dollars} />
+          <Slider id="pl" label="Seconds left to the lock" value={left} min={1} max={30} step={1} onChange={setLeft} fmt={(v) => `${v} s`} />
+        </div>
+        <div className="mx-board">
+          <svg className="mx-probit" viewBox={`0 0 ${W} ${Hh}`} role="img" aria-label={`A ${dollars(stake)} YES bet takes the price to ${pct(now)} with ${left} seconds left, against ${pct(lmsrAfter)} at any time with fixed depth`}>
+            <line x1={20} x2={W - 20} y1={Y(lmsrAfter - p)} y2={Y(lmsrAfter - p)} className="mx-axis" strokeDasharray="4 4" />
+            <path d={path} className="mx-fit" fill="none" />
+            <circle cx={X(left)} cy={Y(now - p)} r={5} className="mx-pt" />
+            <text x={22} y={Hh - 6} className="mx-ax-label">open</text>
+            <text x={W - 22} y={Hh - 6} textAnchor="end" className="mx-ax-label">lock</text>
+            <text x={W - 22} y={Math.max(14, Y(lmsrAfter - p) - 6)} textAnchor="end" className="mx-ax-label">fixed depth</text>
+          </svg>
+          <div className="mx-stats">
+            <Stat label={`Price after ${dollars(stake)} now`} value={pct(now)} gold sub={`from ${pct(p)}, ${left} s before the lock`} />
+            <Stat label="With fixed depth" value={pct(lmsrAfter)} sub="LMSR, the same at any time" />
+            <Stat label="Liquidity left" value={pct(PM.liquidityAt(pm, WINDOW - left * 1000) / pm.L)} sub="square root of the time left" />
+            <Stat label="House worst case" value={dollars(Number((b * Math.LN2).toFixed(2)))} sub="the opening reserve, like b ln 2" />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- 8. your call (proper scoring)
+
+function CallLab() {
+  const [belief, setBelief] = useState(0.7);
+  const [said, setSaid] = useState(0.9);
+  const exp = (q: number) => belief * callPoints(q, 1) + (1 - belief) * callPoints(q, 0);
+  const W = 520;
+  const Hh = 180;
+  const qs = Array.from({ length: 99 }, (_, i) => (i + 1) / 100);
+  const ys = qs.map(exp);
+  const ymin = Math.min(...ys);
+  const ymax = Math.max(...ys);
+  const X = (q: number) => 20 + q * (W - 40);
+  const Y = (v: number) => Hh - 22 - ((v - ymin) / Math.max(1, ymax - ymin)) * (Hh - 40);
+  const path = qs.map((q, i) => `${i ? "L" : "M"}${X(q).toFixed(1)},${Y(ys[i]!).toFixed(1)}`).join(" ");
+  return (
+    <section className="mx-lab hd-card" aria-labelledby="lab8-h">
+      <p className="mx-kicker">Lab 8 · Why an honest call scores best</p>
+      <h2 id="lab8-h" className="mx-h2">Your call, scored by a proper rule</h2>
+      <p className="mx-p">
+        Every phone can call the chance of YES on any question, for free. A call of p scores 100 × (1 − (p − outcome)² / 0.25) points: 50% scores 0, a right sure thing +100. Set what you really believe, then try calling something bolder: the expected score always peaks at your true belief, so shading a call only costs.
+      </p>
+      <div className="mx-grid">
+        <div className="mx-controls">
+          <Slider id="cb" label="What you really believe" value={belief} min={0.01} max={0.99} step={0.01} onChange={setBelief} fmt={(v) => pct(v)} />
+          <Slider id="cs" label="What you call" value={said} min={0.01} max={0.99} step={0.01} onChange={setSaid} fmt={(v) => pct(v)} />
+        </div>
+        <div className="mx-board">
+          <svg className="mx-probit" viewBox={`0 0 ${W} ${Hh}`} role="img" aria-label={`Expected points: ${exp(said).toFixed(0)} for calling ${pct(said)}, ${exp(belief).toFixed(0)} for calling your true ${pct(belief)}`}>
+            <path d={path} className="mx-fit" fill="none" />
+            <line x1={X(belief)} x2={X(belief)} y1={10} y2={Hh - 20} className="mx-axis" />
+            <circle cx={X(said)} cy={Y(exp(said))} r={5} className="mx-pt" />
+            <text x={22} y={Hh - 6} className="mx-ax-label">call 1%</text>
+            <text x={W - 22} y={Hh - 6} textAnchor="end" className="mx-ax-label">99%</text>
+          </svg>
+          <div className="mx-stats">
+            <Stat label={`Expected points calling ${pct(said)}`} value={exp(said).toFixed(0)} gold />
+            <Stat label={`Calling your true ${pct(belief)}`} value={exp(belief).toFixed(0)} sub="the most you can expect" />
+            <Stat label="Cost of shading" value={(exp(belief) - exp(said)).toFixed(0)} sub="points given away on average" />
           </div>
         </div>
       </div>

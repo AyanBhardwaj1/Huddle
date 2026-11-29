@@ -1185,7 +1185,7 @@ export function buyLadder(l: Lobby, p: Player, target: string, cents: number, no
   } catch (e) {
     throw new ApiError(400, (e as Error).message);
   }
-  p.balance -= cents;
+  charge(p, cents);
   m.volume += cents;
   const pos = (m.positions[p.id] ??= { yes: 0, no: 0, spent: 0 });
   pos.spent += cents;
@@ -1359,9 +1359,52 @@ export function endSession(l: Lobby, now: number = Date.now()): void {
   caption(l, { type: "end", leader: top ? { name: top.name, cents: top.worth - top.deposited } : null, verdict: sc.n ? sc.verdict : null }, now, "end");
 }
 
-function checkStake(p: Player, cents: number): void {
+function checkStake(p: Player, cents: number, now: number = Date.now()): void {
   if (!Number.isInteger(cents) || cents < MIN_BUY || cents > MAX_BUY) throw new ApiError(400, `Pick between ${usd(MIN_BUY)} and ${usd(MAX_BUY)}`);
   if (p.balance < cents) throw new ApiError(400, "Not enough balance. Add money first.");
+  checkCap(p, cents, now);
+}
+
+/** A raised or removed cap waits this long before it applies (lowering applies at once). */
+export const CAP_RAISE_MS = 10 * 60_000;
+
+/** The cap in force now (a pending raise applies once its wait is over). */
+export function capOf(p: Player, now: number): number | null {
+  if (p.capPending && now >= p.capPending.at) {
+    p.cap = p.capPending.cap;
+    p.capPending = null;
+  }
+  return p.cap ?? null;
+}
+
+function checkCap(p: Player, cents: number, now: number): void {
+  const cap = capOf(p, now);
+  if (cap === null) return;
+  const left = cap - (p.staked ?? 0);
+  if (cents > left) throw new ApiError(400, left > 0 ? `That passes the ${usd(cap)} limit you set for tonight: ${usd(left)} left` : `You've reached the ${usd(cap)} limit you set for tonight`);
+}
+
+/** Take a stake out of the balance and count it toward the spending cap. */
+function charge(p: Player, cents: number): void {
+  p.balance -= cents;
+  p.staked = (p.staked ?? 0) + cents;
+}
+
+/**
+ * The player's own spending cap for tonight (cents of stakes), or null for none. Lowering applies at once; raising
+ * or removing it waits CAP_RAISE_MS (a cooling-off, so a cap is not undone in the heat of a game).
+ */
+export function setCap(p: Player, cents: unknown, now: number): { cap: number | null; pending: { cap: number | null; at: number } | null } {
+  const want = cents === null || cents === undefined || cents === "" ? null : Number(cents);
+  if (want !== null && (!Number.isInteger(want) || want < 0 || want > 1_000_000)) throw new ApiError(400, "Pick a limit in whole cents, or none");
+  const cur = capOf(p, now);
+  if (want !== null && (cur === null || want <= cur)) {
+    p.cap = want;
+    p.capPending = null;
+  } else if (want !== cur) {
+    p.capPending = { cap: want, at: now + CAP_RAISE_MS };
+  }
+  return { cap: p.cap ?? null, pending: p.capPending ?? null };
 }
 
 /** LMSR buy, or a pool stake in pool mode. */
@@ -1408,7 +1451,7 @@ export function buy(l: Lobby, p: Player, side: Side, cents: number, now: number)
     else m.no += shares;
   }
   const priceAfter = yesPrice(m);
-  p.balance -= cents;
+  charge(p, cents);
   m.volume += cents;
   const pos = (m.positions[p.id] ??= { yes: 0, no: 0, spent: 0 });
   pos[side] += shares;
@@ -1432,7 +1475,7 @@ export function makeOffer(l: Lobby, p: Player, side: Side, cents: number, odds: 
   const offers = (m.offers ??= []);
   if (offers.filter((o) => o.open).length >= 30) throw new ApiError(400, "Too many open offers");
   const o: Offer = { id: rid(3), by: p.id, name: p.name, side, cents, filled: 0, odds: roundOdds(odds), open: true, at: now };
-  p.balance -= cents;
+  charge(p, cents);
   offers.push(o);
   caption(l, { type: "offer", name: p.name, side, cents, odds: o.odds }, now, o.id);
   return o;
@@ -1449,6 +1492,7 @@ export function takeOffer(l: Lobby, p: Player, offerId: string, cents: number, n
   if (!Number.isInteger(cents) || cents < 1) throw new ApiError(400, "Enter an amount");
   // Partial takes: fill up to what the taker has (CONTRACT "Partial takes OK"); refuse only an empty balance.
   if (p.balance < 1) throw new ApiError(400, "Not enough balance. Add money first.");
+  checkCap(p, Math.min(cents, p.balance), now);
   let fill;
   try {
     fill = fillOffer(o, Math.min(cents, p.balance));
@@ -1456,7 +1500,7 @@ export function takeOffer(l: Lobby, p: Player, offerId: string, cents: number, n
     throw new ApiError(400, e instanceof Error ? e.message : "Could not take that offer");
   }
   const before = yesPrice(m);
-  p.balance -= fill.takerCents;
+  charge(p, fill.takerCents);
   o.filled = fill.newFilled;
   if (fill.complete) o.open = false;
   (m.pairs ??= []).push({ offerId: o.id, maker: o.by, taker: p.id, side: o.side, makerCents: fill.makerCents, takerCents: fill.takerCents });
@@ -1691,6 +1735,8 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           /** "huddle": solanaAddress is the embedded Pay-instantly wallet; "own": a wallet app; null: none yet. */
           wallet: me.solanaAddress ? me.wallet ?? "own" : null,
           fauceted: !!me.fauceted,
+          /** Spending cap for tonight (cents of stakes), what has been staked, and a raise waiting out its cooling-off. */
+          limit: { cap: me.cap ?? null, staked: me.staked ?? 0, pending: me.capPending ?? null },
         }
       : null,
   };

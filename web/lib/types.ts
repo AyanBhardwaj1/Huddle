@@ -98,6 +98,12 @@ export interface Player {
   wallet?: "huddle" | "own";
   /** Faucet already used in this lobby. */
   fauceted?: boolean;
+  /** Cents staked in this lobby so far (bets, ladder bets, offers, takes): what the spending cap counts. */
+  staked?: number;
+  /** A spending cap the player set for tonight (cents of stakes), or none. Lowering applies at once. */
+  cap?: number | null;
+  /** A raised (or removed) cap waits CAP_RAISE_MS before it applies, like a sportsbook's cooling-off. */
+  capPending?: { cap: number | null; at: number } | null;
 }
 
 export interface Position {

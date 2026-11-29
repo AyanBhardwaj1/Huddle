@@ -6,6 +6,7 @@ import { ApiError, getLobby, LIVE_PICK, momentsFor, mutate, openCustom, openMome
 import { getGame } from "@/lib/games";
 import { pickLiveMoment } from "@/lib/liveBoard";
 import * as lmsr from "@/lib/lmsr";
+import { rateLimit } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ code: s
 
 export async function POST(req: Request, { params }: { params: Promise<{ code: string }> }) {
   return handle(async () => {
+    await rateLimit(req, "host");
     checkKioskKey(req);
     const { code } = await params;
     const body = await readBody(req);

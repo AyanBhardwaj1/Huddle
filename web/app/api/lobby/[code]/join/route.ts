@@ -2,9 +2,11 @@
 import { handle, json, readBody } from "@/lib/http";
 import { join, mutate } from "@/lib/lobby";
 import type { Player } from "@/lib/types";
+import { rateLimit } from "@/lib/ratelimit";
 
 export async function POST(req: Request, { params }: { params: Promise<{ code: string }> }) {
   return handle(async () => {
+    await rateLimit(req, "join");
     const { code } = await params;
     const body = await readBody(req);
     let p: Player | null = null;

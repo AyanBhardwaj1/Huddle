@@ -6,11 +6,13 @@
 import { checkKioskKey, handle, json, readBody } from "@/lib/http";
 import { mutate, openCustom, openLiveLadder } from "@/lib/lobby";
 import * as lmsr from "@/lib/lmsr";
+import { rateLimit } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request, { params }: { params: Promise<{ code: string }> }) {
   return handle(async () => {
+    await rateLimit(req, "host");
     checkKioskKey(req);
     const { code } = await params;
     const body = await readBody(req);

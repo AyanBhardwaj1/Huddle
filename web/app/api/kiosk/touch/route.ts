@@ -5,6 +5,7 @@
 import { baseUrl, checkKioskKey, json, readBody } from "@/lib/http";
 import { kioskScreen, kioskTouch } from "@/lib/kiosk";
 import { ApiError, getKioskCode, mutate, normKiosk, parseMode, setMode } from "@/lib/lobby";
+import { rateLimit } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ export async function POST(req: Request) {
   const body = await readBody(req);
   const kiosk = normKiosk((body.kiosk as string) ?? new URL(req.url).searchParams.get("kiosk"));
   try {
+    await rateLimit(req, "host");
     checkKioskKey(req);
     const id = String(body.id ?? "");
     const screen = await kioskTouch(kiosk, id, baseUrl(req));

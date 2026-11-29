@@ -1100,3 +1100,33 @@ test("called moments trade on a pm-AMM: phones preview exactly, a late $5 buys l
   l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
   assert.equal(totalMoney(l), deposited(l));
 });
+
+test("production: a self-set spending cap (lowering at once, raising after a cooling-off), rate limits, body size", async () => {
+  const { code, tokens } = await setup("football");
+  await lobby.mutate(code, (x, now) => lobby.openMarket(x, now));
+  await lobby.mutate(code, (x, now) => void lobby.setCap(lobby.requirePlayer(x, tokens[0]), 300, now));
+  await lobby.mutate(code, (x, now) => void lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 200, now));
+  await assert.rejects(lobby.mutate(code, (x, now) => void lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 200, now)), /limit you set for tonight: \$1\.00 left/);
+  // Raising waits ten minutes; lowering is immediate.
+  let l = await lobby.mutate(code, (x, now) => void lobby.setCap(lobby.requirePlayer(x, tokens[0]), 2000, now));
+  const me = l.players[l.order[0]]!;
+  assert.equal(me.cap, 300);
+  assert.equal(me.capPending?.cap, 2000);
+  await assert.rejects(lobby.mutate(code, (x, now) => void lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 200, now)), /limit/);
+  l = await lobby.mutate(code, (x, now) => void lobby.setCap(lobby.requirePlayer(x, tokens[0]), 100, now));
+  assert.equal(l.players[l.order[0]]!.cap, 100, "lowering applies at once");
+  assert.equal(l.players[l.order[0]]!.capPending, null);
+  l = await lobby.mutate(code, (x, now) => void lobby.setCap(lobby.requirePlayer(x, tokens[0]), 2000, now));
+  advance(lobby.CAP_RAISE_MS + 1000);
+  assert.equal(lobby.capOf((await lobby.getLobby(code))!.players[l.order[0]]!, Date.now()), 2000, "the raise applies after the cooling-off");
+  assert.equal(lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x").me!.limit.staked, 200);
+  // Rate limit: the 31st trade request in ten seconds from one player is refused.
+  const { rateLimit } = await import("../lib/ratelimit.ts");
+  const req = new Request("http://x/api", { method: "POST", headers: { "x-player-token": "rl-test" } });
+  for (let i = 0; i < 30; i++) await rateLimit(req, "trade");
+  await assert.rejects(rateLimit(req, "trade"), /Slow down/);
+  // Body size: a huge body is refused with 413; a non-object body reads as empty.
+  const { readBody } = await import("../lib/http.ts");
+  await assert.rejects(readBody(new Request("http://x", { method: "POST", body: "x".repeat(40_000) })), /too large/);
+  assert.deepEqual(await readBody(new Request("http://x", { method: "POST", body: "[1,2]" })), {});
+});

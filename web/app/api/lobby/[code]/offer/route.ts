@@ -5,9 +5,11 @@
 import { handle, json, playerToken, readBody } from "@/lib/http";
 import { makeOffer, mutate, requirePlayer } from "@/lib/lobby";
 import type { Offer, Side } from "@/lib/types";
+import { rateLimit } from "@/lib/ratelimit";
 
 export async function POST(req: Request, { params }: { params: Promise<{ code: string }> }) {
   return handle(async () => {
+    await rateLimit(req, "trade");
     const { code } = await params;
     const body = await readBody(req);
     const token = playerToken(req);

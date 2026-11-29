@@ -13,14 +13,27 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     if (e instanceof ApiError) return json({ error: e.message }, e.status);
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[api]", msg);
-    return json({ error: msg || "Server error" }, 500);
+    // Internal details stay in the logs in production; development shows them to help debugging.
+    return json({ error: process.env.NODE_ENV === "production" ? "Something went wrong. Try again." : msg || "Server error" }, 500);
   }
 }
 
+/** Largest JSON body a route reads (a custom question or a four-leg ladder is well under 4 KB). */
+export const MAX_BODY_BYTES = 32 * 1024;
+
 export async function readBody(req: Request): Promise<Record<string, unknown>> {
+  const declared = Number(req.headers.get("content-length") ?? 0);
+  if (declared > MAX_BODY_BYTES) throw new ApiError(413, "Request too large");
+  let text = "";
   try {
-    const b = await req.json();
-    return b && typeof b === "object" ? (b as Record<string, unknown>) : {};
+    text = await req.text();
+  } catch {
+    return {};
+  }
+  if (text.length > MAX_BODY_BYTES) throw new ApiError(413, "Request too large");
+  try {
+    const b = JSON.parse(text);
+    return b && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {};
   } catch {
     return {};
   }
