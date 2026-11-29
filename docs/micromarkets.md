@@ -313,3 +313,11 @@ shown only after the lock so it cannot anchor anyone. Each player keeps a calibr
 their 60-80% calls came true) and a count of calls that beat the room's market price at the lock. Research on LLM
 and human forecasters (2025-2026) keeps finding that liquid markets are hard to beat near resolution; the game
 makes that visible: "beat the room's price" is the badge that counts.
+
+
+**Calls only, and the crowd against the market.** In the Calls only mode there is no money and no trading, so the
+room's forecast is the crowd's pooled call itself, and nobody is credited with beating a market price that never
+moved. In the money modes the scorecard puts the crowd's free calls next to the room's money price on the questions
+anyone called, so a party can see, on its own questions, whether a free log-pooled crowd or a market with stakes
+called the night better (the literature has examples both ways; liquidity and incentives usually favour the market).
+Head-to-head lines compare two friends only on the questions both called, the fair way to compare forecasters.
