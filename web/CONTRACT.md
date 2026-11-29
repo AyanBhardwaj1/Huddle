@@ -461,6 +461,22 @@ all-nights line; nothing about it reaches the server.
 **More fields.** `me.joinedAt` (the phone's hourly reality check on money nights counts from it);
 `scorecard.crowd` (the Brier score of the crowd's free calls, next to room, model and Gemini).
 
+**Sharpened crowd.** `market.calls.sharp = {p, d}` once a question locks: the crowd's call with its log-odds scaled by
+`d`, the factor the room learned from tonight's settled questions (`lib/calls.ts fitSharpen`); null while open, when
+nobody called, or while `d` is 1. `scorecard.sharp = {brier, plain, d, n}` scores it over the night without hindsight
+(null under 3 called questions), and the verdict says whether the room ran under- or overconfident.
+
+**Where the room landed.** `market.calls.spread`: once locked, every call `[{name, p, ai}]` sorted by `p` (at most
+40); null while open, so nobody can see the others' calls before the lock.
+
+**Last one standing.** `survivor = {round, live, alive: [names], aliveCount, outCount, n, me, lastWinner, myWins}` or
+null before the first round. `me` is `{in: true}`, `{in: false, on}` (the round's question it went out on) or null
+when this phone is not in the round. `market.calls.round` gains `knocked` (names that question put out) and `won`
+(the name it crowned, or null). Rules in `lib/calls.ts stepSurvivor`. On the box, Calls only results append
+"2 still standing" or "Priya last standing" to `traded` (kept within the firmware's 39 characters) and to the v1
+subtitle, and `lockYes` is the crowd's call (so "final chance" and the lock bar show what the room said, not the
+untraded opening price).
+
 **Share card.** `GET /api/lobby/:code/card?p=<playerId>`: a 1200x630 PNG of that player's night (name, game, call
 points, calls, best streak, beat-the-room count, rank among callers, and the money result when the night had money).
 Public data only, addressed by the public player id; 404 for an unknown player.
