@@ -361,6 +361,10 @@ backed the winner, everyone is refunded.
 2. Per lobby: `POST /api/lobby {game, mode}`, or `{mode}` on the `game:<id>` kiosk touch.
 3. Between questions: `POST /api/lobby/:code/mode {mode}`.
 
+Modes: `market`, `pool`, `mirror` (Gemini odds), `h2h`, and `calls` (Calls only: no money; buying, offers and
+ladders are refused, phones skip the buy-in, every question is a free "Your call" round; the box offers it as its
+fifth mode, `mode:calls`).
+
 ## Replay games (`kind: 'replay'`)
 
 `nfl-replay` (Titans at Cowboys) and `soccer-replay` (Portugal v Spain) are kiosk tiles 2 and 3.
