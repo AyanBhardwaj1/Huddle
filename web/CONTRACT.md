@@ -454,6 +454,10 @@ Result: `winners`/`losers` are the round's calls (`{name: "Priya 70%", cents: 0,
 replaces `volume` ("Calls only · 3 calls"). Firmware from Nov 29 draws `label` in place of the amount; older
 firmware shows the names with $0.00 (a reflash fixes it; nothing else needs one).
 
+**Head to head.** `myCalls.rivals`: up to four other callers with `{name, shared, mine, theirs}`, both totals on the
+questions you both called. Phones also keep their own record per party in local storage (`huddle:nights`) for an
+all-nights line; nothing about it reaches the server.
+
 **More fields.** `me.joinedAt` (the phone's hourly reality check on money nights counts from it);
 `scorecard.crowd` (the Brier score of the crowd's free calls, next to room, model and Gemini).
 
