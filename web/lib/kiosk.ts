@@ -943,7 +943,7 @@ async function kioskScreenV1(kioskId: string, baseUrl: string, l: Lobby | null):
     const auto = !m.resolveAt && selfSettling(l, Date.now());
     return {
       ...base, screen: "locked", color: "gray",
-      title: m.ladder ? `Closed  ·  ladder ${m.ladder.active + 1} of ${m.ladder.legs.length}` : "Trading closed",
+      title: m.ladder ? `Closed  ·  ladder ${m.ladder.active + 1} of ${m.ladder.legs.length}` : m.mode === "calls" ? "Calls are in" : "Trading closed",
       subtitle: m.resolveAt ? "Watch the play. The result comes in by itself" : auto ? "The live score settles it, or tap it now" : "Watch the play, then tap what happened",
       lockIn: 0,
       buttons: m.resolveAt

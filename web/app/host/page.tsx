@@ -283,6 +283,11 @@ function Console({ s, code, joinUrl, pending, onTouch }: { s: KioskScreen; code:
   );
 }
 
+/** A Calls only night (no money): the box screen says so in its title or summary line. */
+function callsOnly(s: KioskScreen): boolean {
+  return /Calls only/.test(`${s.title ?? ""} ${s.traded ?? ""}`);
+}
+
 function kicker(s: KioskScreen): string {
   switch (s.screen) {
     case "select":
@@ -292,9 +297,9 @@ function kicker(s: KioskScreen): string {
     case "lobby":
       return "Step 3 of 3 · Get everyone in";
     case "market":
-      return "Live · trading open";
+      return callsOnly(s) ? "Live · calls open" : "Live · trading open";
     case "locked":
-      return "Trading closed";
+      return callsOnly(s) ? "Calls are in" : "Trading closed";
     case "result":
       return "Result";
     case "ended":
@@ -456,6 +461,20 @@ function JoinPanel({ s, joinUrl }: { s: KioskScreen; joinUrl: string }) {
 
 function LivePanel({ s }: { s: KioskScreen }) {
   const yes = s.yes ?? 50;
+  // Calls only: no price. While open the calls stay hidden (nobody anchors, the host included); once locked the bar
+  // is the crowd's pooled call.
+  if (callsOnly(s) && s.screen === "market") {
+    return (
+      <div className="hs-live">
+        {s.question && <p className="hs-q">{s.question}</p>}
+        <p className="hs-bar-legend hd-num">
+          <span>Calls hidden until the lock</span>
+          {typeof s.lockIn === "number" && <span className="hs-clock">{s.lockIn}s to lock</span>}
+        </p>
+        <p className="ph-hint">{s.traded}</p>
+      </div>
+    );
+  }
   return (
     <div className="hs-live">
       {s.question && <p className="hs-q">{s.question}</p>}
@@ -463,7 +482,7 @@ function LivePanel({ s }: { s: KioskScreen }) {
         <span className="hs-bar-yes" style={{ width: `${yes}%` }} />
       </div>
       <div className="hs-bar-legend hd-num">
-        <span className="y">Yes {yes}%</span>
+        <span className="y">{callsOnly(s) ? `Crowd ${yes}%` : `Yes ${yes}%`}</span>
         {typeof s.lockIn === "number" && s.screen === "market" && <span className="hs-clock">{s.lockIn}s to lock</span>}
         <span className="n">No {100 - yes}%</span>
       </div>
