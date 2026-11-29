@@ -165,7 +165,7 @@ Try a full round without hardware: open `/kiosk?id=1`, tap **Football**, open th
 
 To test with real phones or the ESP32 before the site is on Vercel, run `npm run lan` (production build, listening on every network interface, port 3000) and open `http://<laptop-ip>:3000` on the phones (same Wi-Fi or hotspot as the laptop). Find the IP with `ipconfig` (the Wi-Fi adapter's IPv4 address). Set `PUBLIC_BASE_URL=http://<laptop-ip>:3000` in `web/.env.local` so QR codes point at the laptop and not at `localhost`. The first time, Windows Firewall asks whether Node.js may accept connections: allow it. Phone hotspots often count as "Public" networks, so tick Public too, or set that Wi-Fi network to Private in Windows settings.
 
-Other commands: `npm test` (the full test suite), `npm run typecheck`, `npm run build`.
+Other commands: `npm test` (the full test suite), `npm run typecheck`, `npm run build`, and `npm run smoke -- https://your-site` (checks a running site: health, pages, security headers, the live board, a lobby; `SMOKE_KIOSK_KEY` when `KIOSK_KEY` is set). CI (`.github/workflows/web.yml`) runs typecheck, tests and build on every push and pull request touching `web/`.
 
 ---
 
