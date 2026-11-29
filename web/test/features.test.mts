@@ -1242,6 +1242,7 @@ test("Calls only: no market means no 'beat the room', the scorecard's room is th
   s = await kioskScreen(kiosk, "http://x");
   assert.equal(s.screen, "result");
   assert.match(s.traded ?? "", /Calls only/);
+  assert.equal(s.lockYes, 90, "the box's final chance is the crowd's call, not an untraded price");
   assert.equal(s.winners?.[0]?.label, "+96 pts");
   l = await lobby.mutate(code, (x, now) => lobby.endSession(x, now));
   s = await kioskScreen(kiosk, "http://x");
@@ -1349,5 +1350,7 @@ test("last one standing: picks from calls, the all-out rule, a winner, a new rou
   assert.equal(v.market!.calls.round!.won, v.me!.name);
   assert.equal(v.survivor!.myWins, 1);
   // The box's summary line says so (plain text: older firmware shows it too).
-  assert.match((await kioskScreen(kiosk, "http://x")).traded ?? "", /Sam last one standing/);
+  const traded = (await kioskScreen(kiosk, "http://x")).traded ?? "";
+  assert.match(traded, /Sam last standing/);
+  assert.ok(traded.length <= 39, "fits the firmware's 40-byte field");
 });

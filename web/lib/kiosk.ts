@@ -644,9 +644,9 @@ function lobbyCalls(l: Lobby, calls: { id: string; label: string; enabled: boole
 
 /** Box labels for the trading modes (Latin-1, at most 16 characters). */
 /** Last one standing on the box's summary line (plain text, so older firmware shows it too). */
-function survivorTail(l: Lobby, m: NonNullable<Lobby["market"]>): string {
+function survivorTail(l: Lobby, m: NonNullable<Lobby["market"]>, short = false): string {
   const won = m.callRound?.won;
-  if (won) return `  ·  ${kn(l.players[won]?.name ?? "?")} last one standing`;
+  if (won) return `  ·  ${kn(l.players[won]?.name ?? "?")} ${short ? "last standing" : "last one standing"}`;
   const s = l.survivor;
   return s && s.alive.length ? `  ·  ${s.alive.length} still standing` : "";
 }
@@ -718,8 +718,10 @@ function extrasCore(l: Lobby | null): Partial<KioskScreen> {
       ...base,
       winners: all.filter((r) => r.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 8).map(row),
       losers: all.filter((r) => r.pts < 0).sort((a, b) => a.pts - b.pts).slice(0, 8).map(row),
-      traded: k(`Calls only  ·  ${all.length} ${all.length === 1 ? "call" : "calls"}${survivorTail(l, m)}`),
-      lockYes: typeof m.priceAtLock === "number" ? lmsr.toCents(m.priceAtLock) : null,
+      // The box's line holds 39 characters: with Last one standing on it, the mode name makes room.
+      traded: k(`${survivorTail(l, m, true) ? "" : "Calls only  ·  "}${all.length} ${all.length === 1 ? "call" : "calls"}${survivorTail(l, m, true)}`),
+      // No price in Calls only: the box's "final chance" and lock bar show the crowd's pooled call instead.
+      lockYes: typeof m.callRound?.crowd === "number" ? lmsr.toCents(m.callRound.crowd) : null,
       calls: callsOf(l),
       ...pageOf(l, Date.now()),
     };
