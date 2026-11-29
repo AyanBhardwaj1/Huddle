@@ -680,7 +680,7 @@ function CalibrationCard({ mine, market = true }: { mine: NonNullable<Lobby["myC
                   <span className="ph-rivals-name">vs {r.name}</span>
                   <span className="ph-hint">{r.shared} shared</span>
                   <span className={cx("hd-num ph-rivals-v", lead > 0 ? "up" : lead < 0 ? "down" : "")}>
-                    {lead > 0 ? "You lead" : lead < 0 ? "They lead" : "Level"} {r.mine} to {r.theirs}
+                    {lead > 0 ? "You lead" : lead < 0 ? "They lead" : "Level"} {String(r.mine).replace("-", "−")} to {String(r.theirs).replace("-", "−")}
                   </span>
                 </li>
               );
