@@ -718,3 +718,9 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-reality-row { display: flex; gap: 8px; margin-top: 10px; }
 .ph-reality-row .hd-btn { flex: 1; min-height: 44px; }
 .ph-allnights { padding: 0 4px; }
+.ph-rivals { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.ph-rivals li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: baseline; gap: 10px; font-size: 0.875rem; }
+.ph-rivals-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--k-ink); }
+.ph-rivals-v { color: var(--k-ink-muted); }
+.ph-rivals-v.up { color: var(--k-green); }
+.ph-rivals-v.down { color: var(--k-no); }

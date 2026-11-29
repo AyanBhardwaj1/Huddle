@@ -1263,3 +1263,15 @@ test("500 messages: player-facing errors pass, plumbing is hidden in production"
   }
   assert.equal(publicMessage(new TypeError("boom"), "boom"), "boom", "development shows everything");
 });
+
+test("head to head: your points against each friend on the questions you both called", async () => {
+  const { code, tokens } = await setup("football");
+  for (const [a, b, out] of [[0.8, 0.3, "yes"], [0.2, 0.6, "no"]] as const) {
+    await lobby.mutate(code, (x, now) => lobby.openMarket(x, now));
+    await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[0]), a, now));
+    await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[1]), b, now));
+    await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, out, now));
+  }
+  const v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
+  assert.deepEqual(v.myCalls!.rivals, [{ name: "Alex", shared: 2, mine: 84 + 84, theirs: -96 + -44 }]);
+});

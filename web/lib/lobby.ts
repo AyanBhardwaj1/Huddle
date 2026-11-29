@@ -25,7 +25,7 @@ import { ladderFromLive } from "./micro/ladder";
 import * as LS from "./micro/lslmsr";
 import * as PM from "./micro/pmamm";
 import { periodTag, settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
-import { calibration, callBoard, crowdCall, normCall, scoreCalls } from "./calls";
+import { calibration, callBoard, crowdCall, normCall, rivals, scoreCalls } from "./calls";
 import { AI_ID, AI_NAME, aiEnabled, askClaude, type AiCaller } from "./ai";
 import { after } from "next/server";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
@@ -924,7 +924,8 @@ function scoreRoomCalls(l: Lobby, m: Market, outcome: Side): void {
   if (!calls || !Object.keys(calls).length) return;
   // Calls only has no trading, so its "price" is just the opening prior: no "beat the room's price" there.
   const market = modeOf(m) === "calls" ? null : m.priceAtLock ?? yesPrice(m);
-  const pts = scoreCalls((l.calls ??= {}), calls, outcome === "yes" ? 1 : 0, market);
+  // A ladder's legs share a questionId: the leg's text tells them apart.
+  const pts = scoreCalls((l.calls ??= {}), calls, outcome === "yes" ? 1 : 0, market, `${m.questionId}|${m.text}`.slice(0, 160));
   m.callRound = {
     text: m.text, outcome, market, crowd: crowdCall(Object.entries(calls).filter(([id]) => id !== AI_ID).map(([, c]) => c.p)),
     calls: Object.fromEntries(Object.entries(calls).map(([id, c]) => [id, { p: c.p, pts: pts[id] ?? 0 }])),
@@ -1725,7 +1726,12 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
     myCalls: me && l.calls?.[me.id]?.n
       ? (() => {
           const r = l.calls![me.id]!;
-          return { pts: r.pts, n: r.n, brier: r.brier / r.n, beat: r.beat, streak: r.streak ?? 0, best: r.best ?? 0, bins: calibration(r.last), last: r.last.slice(-8) };
+          return {
+            pts: r.pts, n: r.n, brier: r.brier / r.n, beat: r.beat, streak: r.streak ?? 0, best: r.best ?? 0, bins: calibration(r.last),
+            last: r.last.slice(-8).map(({ q: _q, ...c }) => c),
+            /** Head to head with each other caller on the questions you both called (top 4). */
+            rivals: rivals(l.calls!, me.id, name).slice(0, 4),
+          };
         })()
       : null,
     qIndex: l.qIndex,

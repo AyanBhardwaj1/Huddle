@@ -609,6 +609,25 @@ function CalibrationCard({ mine }: { mine: NonNullable<Lobby["myCalls"]> }) {
         </ul>
       )}
       {bins.length > 0 && <p className="ph-hint">Bar: how often they came true. Mark: what you said on average.</p>}
+      {mine.rivals.length > 0 && (
+        <>
+          <h3 className="ph-h3 ph-mt16">Head to head</h3>
+          <ul className="ph-rivals" aria-label="Your points against each friend on the questions you both called">
+            {mine.rivals.map((r) => {
+              const lead = r.mine - r.theirs;
+              return (
+                <li key={r.name}>
+                  <span className="ph-rivals-name">vs {r.name}</span>
+                  <span className="ph-hint">{r.shared} shared</span>
+                  <span className={cx("hd-num ph-rivals-v", lead > 0 ? "up" : lead < 0 ? "down" : "")}>
+                    {lead > 0 ? "You lead" : lead < 0 ? "They lead" : "Level"} {r.mine} to {r.theirs}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

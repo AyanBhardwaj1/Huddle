@@ -20,7 +20,7 @@ export interface CallRecord {
   /** Calls that beat the room's market price at the lock (a lower Brier score than the price's). */
   beat: number;
   /** Latest scored calls, newest last (at most CALL_HISTORY). */
-  last: { p: number; o: 0 | 1; pts: number }[];
+  last: { p: number; o: 0 | 1; pts: number; q?: string }[];
   /** Calls in a row on the right side of 50% (a 50% call breaks it), and the best run tonight. */
   streak?: number;
   best?: number;
@@ -56,6 +56,8 @@ export function scoreCalls(
   calls: Record<string, { p: number }>,
   outcome: 0 | 1,
   market: number | null,
+  /** The question's id, so head-to-heads can line up the calls two players both made. */
+  qid?: string,
 ): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [id, c] of Object.entries(calls)) {
@@ -67,7 +69,7 @@ export function scoreCalls(
     r.pts += pts;
     r.brier += brier(p, outcome);
     if (market !== null && brier(p, outcome) < brier(market, outcome)) r.beat += 1;
-    r.last.push({ p, o: outcome, pts });
+    r.last.push({ p, o: outcome, pts, ...(qid ? { q: qid } : {}) });
     // Streak: the call leaned the right way (over 50% and YES, or under 50% and NO).
     const right = (p > 0.5 && outcome === 1) || (p < 0.5 && outcome === 0);
     r.streak = right ? (r.streak ?? 0) + 1 : 0;
@@ -107,4 +109,28 @@ export function callBoard(records: Record<string, CallRecord>, name: (id: string
     .filter(([, r]) => r.n > 0)
     .map(([id, r]) => ({ id, name: name(id), pts: r.pts, n: r.n, brier: r.brier / r.n, beat: r.beat, streak: r.streak ?? 0, best: r.best ?? 0 }))
     .sort((a, b) => b.pts - a.pts || a.n - b.n || a.name.localeCompare(b.name));
+}
+
+/**
+ * Head to head: for each other caller, both players' points on the questions they both called (from the recent
+ * history each record keeps). Most shared calls first.
+ */
+export function rivals(records: Record<string, CallRecord>, me: string, name: (id: string) => string): { name: string; shared: number; mine: number; theirs: number }[] {
+  const mine = new Map((records[me]?.last ?? []).filter((c) => c.q).map((c) => [c.q!, c.pts]));
+  if (!mine.size) return [];
+  const out: { name: string; shared: number; mine: number; theirs: number }[] = [];
+  for (const [id, r] of Object.entries(records)) {
+    if (id === me) continue;
+    let shared = 0;
+    let a = 0;
+    let b = 0;
+    for (const c of r.last) {
+      if (!c.q || !mine.has(c.q)) continue;
+      shared++;
+      a += mine.get(c.q)!;
+      b += c.pts;
+    }
+    if (shared) out.push({ name: name(id), shared, mine: a, theirs: b });
+  }
+  return out.sort((x, y) => y.shared - x.shared || Math.abs(y.mine - y.theirs) - Math.abs(x.mine - x.theirs));
 }
