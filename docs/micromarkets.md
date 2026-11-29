@@ -338,3 +338,8 @@ the round, and the next called question starts a new one. Claude's calls are nev
 the proper-scored calls without changing them: a 51% call still scores almost nothing by the Brier rule, so
 playing for survival and playing for points pull a little apart, which is the fun of it.
 
+**Your lean.** The same fit on one player's own calls is a calibration coach: `myCalls.lean` is `fitSharpen` over
+their scored calls (from five on). Over 1 means their calls came true more often than they said (timid), under 1
+less often (bold). The Results tab turns it into one concrete line: "Next time a 65% feels right, try 80%", the
+65% pushed through their own factor.
+

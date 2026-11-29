@@ -429,7 +429,8 @@ publicView additions:
   settled round `{text, outcome, crowd, market, n, mine: {p, pts} | null, ai: {p, pts} | null}`.
 - `callers`: the room's callers, best first `[{name, pts, n, brier, beat, streak, best, me}]` (the AI is
   `"Claude (AI)"`).
-- `myCalls`: `{pts, n, brier, beat, streak, best, bins: [{lo, hi, n, said, happened}], last}` or null.
+- `myCalls`: `{pts, n, brier, beat, streak, best, bins: [{lo, hi, n, said, happened}], last, rivals, lean}` or null.
+  `lean` is the sharpening factor fitted to this player's own calls (over 1: timid, under 1: bold), null under 5 calls.
 - `market.pm`: the pm-AMM state of a called moment in Market mode (`{L, z, openAt, endAt, fee, floor}`), so phones
   preview payouts with `lib/micro/pmamm.ts sharesFor(pm, side, dollars, now)`; null otherwise.
 - `me.limit = {cap, staked, pending}`.
