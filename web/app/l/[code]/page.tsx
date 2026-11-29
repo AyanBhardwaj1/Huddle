@@ -523,6 +523,9 @@ export default function PhonePage() {
         cashOut={cashOutEl}
       />
       {balanceCoins[0]}
+      {l.mode !== "calls" && me.deposited > 0 && l.phase !== "ended" && (
+        <RealityCheck code={code} joinedAt={me.joinedAt} staked={me.limit.staked} net={me.balance + me.withdrawn - me.deposited} onLimit={() => setMoneyOpen(true)} />
+      )}
       <ToastView toast={toast} />
     </div>
   );
@@ -587,6 +590,49 @@ function ToastView({ toast }: { toast: Toast | null }) {
           <span>{toast.text}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The hourly reality check (responsible play): on a money night, once an hour after joining, how long you have
+ * played, what you have staked and where you stand, with "Keep playing" and "Set a limit". Dismissed per hour on
+ * this phone.
+ */
+function RealityCheck({ code, joinedAt, staked, net, onLimit }: { code: string; joinedAt: number; staked: number; net: number; onLimit: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const hours = Math.floor((now - joinedAt) / 3_600_000);
+  const key = `huddle:reality:${code}`;
+  const [seen, setSeen] = useState(0);
+  useEffect(() => {
+    try {
+      setSeen(Number(localStorage.getItem(key) ?? 0));
+    } catch {
+      /* private mode */
+    }
+  }, [key]);
+  if (hours < 1 || seen >= hours) return null;
+  const dismiss = () => {
+    setSeen(hours);
+    try {
+      localStorage.setItem(key, String(hours));
+    } catch {
+      /* private mode */
+    }
+  };
+  return (
+    <div className="ph-reality hd-rise" role="status" aria-live="polite">
+      <p>
+        <b>{hours === 1 ? "An hour" : `${hours} hours`} in.</b> You’ve staked {usd(staked)} tonight and you’re {net >= 0 ? "up" : "down"} {usd(Math.abs(net))}.
+      </p>
+      <div className="ph-reality-row">
+        <button type="button" className="hd-btn hd-btn-secondary" onClick={dismiss}>Keep playing</button>
+        <button type="button" className="hd-btn hd-btn-secondary" onClick={() => { dismiss(); onLimit(); }}>Set a limit</button>
+      </div>
     </div>
   );
 }

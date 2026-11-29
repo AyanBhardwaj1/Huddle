@@ -1830,6 +1830,8 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           wallet: me.solanaAddress ? me.wallet ?? "own" : null,
           fauceted: !!me.fauceted,
           /** Spending cap for tonight (cents of stakes), what has been staked, and a raise waiting out its cooling-off. */
+          /** When this player joined: the phone's hourly reality check counts from it. */
+          joinedAt: me.joinedAt,
           limit: (() => {
             // The cap in force now (a raise whose wait is over has applied), without changing the stored player.
             const due = !!me.capPending && now >= me.capPending.at;
