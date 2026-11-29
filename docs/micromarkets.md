@@ -280,3 +280,36 @@ the room was asked), anchored to the score at the first read; pregame rules, wri
 re-anchored. Soccer extra time is not priced, so next goal, another goal and goal totals count regulation goals
 only. Moments with no rule (a comeback, a goal in the next ten minutes) are settled by the
 host.
+
+## 13. pm-AMM: a market maker for questions that expire (`lib/micro/pmamm.ts`)
+
+A called moment is open for a fixed window and then locks, so its price is a bounded martingale heading for 0 or
+1 at a known time. LMSR's depth is the same in the last second as in the first, and the last second is when the
+play may already be unfolding on the TV. The pm-AMM of [Paradigm (Moallemi and Robinson, 2024)](https://www.paradigm.xyz/2024/11/pm-amm)
+assumes Gaussian score dynamics: the YES price is $P=\Phi(z)$ for a score $z$ that moves like Brownian motion.
+The pool holds $x$ YES and $y$ NO tokens with invariant
+$$(y-x)\,\Phi\!\Big(\tfrac{y-x}{L}\Big)+L\,\phi\!\Big(\tfrac{y-x}{L}\Big)-y=0,$$
+so with $z=(y-x)/L$: $y=L\,(z\Phi(z)+\phi(z))$, $x=y-Lz=L\,(\phi(z)-z(1-\Phi(z)))$, and the pool is worth
+$V=Px+(1-P)y=L\,\phi(z)$. In the dynamic version $L_t=L\sqrt{(T-t)/T}$: liquidity shrinks with the square root of
+the time left, which spreads the pool's expected loss to better-informed traders (its loss-versus-rebalancing)
+evenly over the window instead of piling it up at the end. A trade of $c$ dollars on YES mints $c$ complete sets
+into the pool, and the pool pays out YES tokens until the invariant holds again ($z' = g^{-1}((y+c)/L)$ with
+$g(z)=z\Phi(z)+\phi(z)$, increasing); the trader receives them.
+
+Called moments in Market mode trade on it, with a 2% fee and the house's worst case sized to the usual $b\ln 2$
+(the house is the liquidity provider; it can lose at most the opening reserve of the winning side). The tests
+check the invariant, the marginal price $1/P$, $V=L\phi(z)$, the square-root schedule, the bound over 200 random
+sessions, and that the same 5 dollars with a tenth of the window left buys fewer shares. The formulas here follow
+from the stated model and are verified numerically; the post itself could not be fetched from this environment.
+
+## 14. Your call: a free side game scored by a proper rule (`lib/calls.ts`)
+
+Anyone in the room, bought in or watching, can state the chance of YES on the open question until the lock. When
+it settles the call scores $100\,(1-(p-o)^2/0.25)$ points: the Brier score as skill against a coin flip (50% scores
+0, a right 99% call +100, a confident 90% miss $-224$). The Brier rule is proper: the expected score
+$q\,s(p,1)+(1-q)\,s(p,0)$ is maximised at $p=q$, so stating your true belief is the best play and shading a call
+to look bold only costs (tested). The crowd's call is the logarithmic pool (mean log-odds) of everyone's calls,
+shown only after the lock so it cannot anchor anyone. Each player keeps a calibration record (five bins: how often
+their 60-80% calls came true) and a count of calls that beat the room's market price at the lock. Research on LLM
+and human forecasters (2025-2026) keeps finding that liquid markets are hard to beat near resolution; the game
+makes that visible: "beat the room's price" is the badge that counts.
