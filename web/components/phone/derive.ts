@@ -2,6 +2,7 @@
 import type { LobbyData } from "@/components/client";
 import { priceYes, sharesForSpend } from "@/lib/lmsr";
 import { sharesForSpend as lsShares } from "@/lib/micro/lslmsr";
+import { sharesFor as pmShares } from "@/lib/micro/pmamm";
 import { poolPotential, takerStakeFor } from "@/lib/modes";
 import { awayFirst, inOrder } from "@/lib/matchup";
 import { standings, worthOf as worth } from "@/lib/standings";
@@ -61,6 +62,11 @@ export function stakeReturn(m: Mkt, side: Side, cents: number): number | null {
     const py = priceYes(m.yesShares, m.noShares, m.b);
     const price = Math.max(0.03, side === "yes" ? py : 1 - py);
     return Number.isFinite(price) ? Math.floor(cents / price) : null;
+  }
+  if (mode === "market" && m.pm) {
+    // Called moments: the pm-AMM (its depth depends on the time left, so this is "about": it shrinks toward the lock).
+    const shares = pmShares(m.pm, side, cents / 100, Date.now());
+    return Number.isFinite(shares) ? Math.floor(shares * 100) : null;
   }
   if (mode === "market" && m.ls) {
     // Live-board questions: the liquidity-sensitive market maker (depth grows with the money).

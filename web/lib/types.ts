@@ -1,5 +1,6 @@
 import type { LegRule } from "./micro/derive";
 import type { CallRecord } from "./calls";
+import type { PmMarket } from "./micro/pmamm";
 import type { Side } from "./lmsr";
 import type { Persona } from "./announcer";
 import type { GeminiGameConfig, GeminiRef, GeminiSnapshot } from "./gemini";
@@ -170,6 +171,8 @@ export interface Market {
    * small spread. Live-board questions use it (nobody can guess how much a live moment will draw).
    */
   ls?: LsMarket;
+  /** Called moments in Market mode: a pm-AMM whose depth thins toward the lock (lib/micro/pmamm.ts). */
+  pm?: PmMarket;
   /** A live-board micromarket (/live, Live pick): the Gemini game and the derived moment it follows while open. */
   liveRef?: { event: string; micro: string; league: string; at: number };
   /** A question on a real game in progress: its score line ("Broncos 5, Steelers 14 (3:48 - 2nd)"), refreshed from the live board. */

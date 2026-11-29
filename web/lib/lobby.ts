@@ -23,6 +23,7 @@ import { chainView } from "./chain";
 import * as ladders from "./ladderLobby";
 import { ladderFromLive } from "./micro/ladder";
 import * as LS from "./micro/lslmsr";
+import * as PM from "./micro/pmamm";
 import { periodTag, settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
 import { calibration, callBoard, crowdCall, normCall, scoreCalls } from "./calls";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
@@ -1281,6 +1282,12 @@ export function openMoment(l: Lobby, kind: string, now: number): void {
     l.market.ladder = ladders.createLadderState(ladder, game.b ?? 10, mk.lockSecs);
     setDisplayPrice(l.market, ladders.activePrice(l.market.ladder));
     l.market.history = [yesPrice(l.market)];
+  } else if (lobbyMode(l) === "market") {
+    // A called moment: a pm-AMM whose depth thins toward the lock, so a last-second "sure thing" (the play is already
+    // unfolding on the TV) buys little. The house's worst case matches the usual b ln 2.
+    l.market.pm = PM.createPm(yesPrice(l.market), (game.b ?? 10) * Math.LN2, now, l.market.lockAt);
+    setDisplayPrice(l.market, PM.priceYes(l.market.pm));
+    l.market.history = [yesPrice(l.market)];
   }
   l.phase = "open";
   markOpen(l, now);
@@ -1385,6 +1392,11 @@ export function buy(l: Lobby, p: Player, side: Side, cents: number, now: number)
     st[side] += cents;
     shares = cents / 100; // pool "shares" = dollars staked
     setDisplayPrice(m, poolYesShare(pool, m.model ?? 0.5));
+  } else if (m.pm) {
+    const r = PM.buy(m.pm, side, cents / 100, now);
+    m.pm = r.market;
+    shares = r.shares;
+    setDisplayPrice(m, r.price);
   } else if (m.ls) {
     const r = LS.spend(m.ls, side === "yes" ? 0 : 1, cents / 100);
     m.ls = r.market;
@@ -1621,6 +1633,8 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           ladder: m.ladder ? ladders.ladderView(m.ladder, me?.id ?? null) : null,
           /** Liquidity-sensitive market maker state, so phones preview payouts exactly (lib/micro/lslmsr.ts). */
           ls: m.ls ? { alpha: m.ls.alpha, q: m.ls.q, q0: m.ls.q0 } : null,
+          /** Called moments: the pm-AMM's state, so phones preview payouts (depth depends on the time left). */
+          pm: m.pm ?? null,
           /** The real game's score while a live-board question runs ("Broncos 5, Steelers 14 (3:48 - 2nd)"). */
           score: m.scoreRef?.line || null,
           /** By period, away first ("Q1 0-14 · Q2 5-10 · Q3 0-0"), when ESPN gives linescores. */

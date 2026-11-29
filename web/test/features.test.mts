@@ -1074,3 +1074,29 @@ test("your call: free probability calls, scored with the Brier rule, crowd poole
   l = await lobby.mutate(code, (x, now) => lobby.voidMarket(x, "test", now));
   assert.equal(l.calls![l.order[0]]!.n, 2);
 });
+
+test("called moments trade on a pm-AMM: phones preview exactly, a late $5 buys less, money is conserved", async () => {
+  const { code, tokens } = await setup("football");
+  const { stakeReturn } = await import("../components/phone/derive.ts");
+  let l = await lobby.mutate(code, (x, now) => lobby.openMoment(x, "red_zone", now));
+  assert.ok(l.market!.pm, "a called moment in Market mode uses the pm-AMM");
+  const v = lobby.publicView(l, tokens[0], "http://x");
+  const preview = stakeReturn(v.market!, "yes", 500)!;
+  let early = 0;
+  l = await lobby.mutate(code, (x, now) => {
+    early = lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 500, now).shares;
+  });
+  assert.equal(preview, Math.floor(early * 100), "the chip's 'get $X' is what the share count pays");
+  // Back to the same price, then the same $5 with a tenth of the window left.
+  l = await lobby.mutate(code, (x, now) => void lobby.buy(x, lobby.requirePlayer(x, tokens[1]), "no", 500, now));
+  const window = l.market!.lockAt - l.market!.openedAt;
+  advance(Math.round(window * 0.9));
+  let late = 0;
+  l = await lobby.mutate(code, (x, now) => {
+    late = lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 500, now).shares;
+  });
+  assert.ok(late < early, `late $5 buys fewer YES shares (${late} vs ${early}): the price moves against it faster`);
+  advance(window);
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  assert.equal(totalMoney(l), deposited(l));
+});

@@ -16,6 +16,7 @@ import { LadderPanel } from "./LadderPanel";
 import { CallPanel } from "./CallPanel";
 import { kellyLmsr, kellyWith } from "@/lib/micro/kelly";
 import * as LS from "@/lib/micro/lslmsr";
+import * as PM from "@/lib/micro/pmamm";
 
 export interface Actions {
   busy: boolean;
@@ -449,7 +450,13 @@ function KellyHint({ side, m, balance }: { side: Side; m: Mkt; balance: number }
         sharesFor: (sd, d) => LS.sharesForSpend(ls, sd === "yes" ? 0 : 1, d),
         priceAfter: (sd, d) => LS.probabilities(LS.spend(ls, sd === "yes" ? 0 : 1, d).market)[0]!,
       }, 0.5)
-    : kellyLmsr(belief, balance / 100, m.yesShares, m.noShares, m.b, 0.5);
+    : m.pm
+      ? kellyWith(belief, balance / 100, {
+          priceYes: m.priceYes,
+          sharesFor: (sd, d) => PM.sharesFor(m.pm!, sd, d, Date.now()),
+          priceAfter: (sd, d) => PM.buy(m.pm!, sd, d, Date.now()).price,
+        }, 0.5)
+      : kellyLmsr(belief, balance / 100, m.yesShares, m.noShares, m.b, 0.5);
   const pct = Math.round(belief * 100);
   if (k.side !== side) {
     return (

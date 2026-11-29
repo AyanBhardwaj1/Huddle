@@ -827,3 +827,56 @@ test("soccer: the remaining-goals prior stays out of the early game, and extra t
   assert.equal(D.periodTag("MLB", 9, 10, "Final/10"), "10");
   assert.equal(D.periodTag("NHL", 4, 5, "Shootout"), "SO");
 });
+
+// ---------------------------------------------------------------- pm-AMM (pmamm.ts)
+import * as PM from "../lib/micro/pmamm.ts";
+
+test("pm-AMM: reserves satisfy the invariant, price is Phi(z), value is L phi(z)", () => {
+  const inv = (x: number, y: number, L: number) => (y - x) * PM.Phi((y - x) / L) + L * PM.phi((y - x) / L) - y;
+  for (const p of [0.05, 0.3, 0.5, 0.71, 0.95]) {
+    const m = PM.createPm(p, 7, 0, 30_000, 0);
+    const r = PM.reserves(m, 0);
+    assert.ok(Math.abs(inv(r.x, r.y, r.L)) < 1e-9, `invariant at ${p}`);
+    assert.ok(Math.abs(PM.priceYes(m) - p) < 1e-6);
+    const P = PM.priceYes(m);
+    assert.ok(Math.abs(P * r.x + (1 - P) * r.y - r.value) < 1e-6, "V = P x + (1-P) y = L phi(z)");
+    // Marginal price: a tiny YES buy pays about 1/P shares per dollar.
+    const tiny = PM.buy(m, "yes", 1e-4, 0);
+    assert.ok(Math.abs(tiny.shares / 1e-4 - 1 / p) / (1 / p) < 1e-3, `marginal price at ${p}`);
+    // After a trade the reserves still satisfy the invariant at the new z.
+    const big = PM.buy(m, "no", 3, 0);
+    const r2 = PM.reserves(big.market, 0);
+    assert.ok(Math.abs(inv(r2.x, r2.y, r2.L)) < 1e-9);
+    assert.ok(big.price < p, "buying NO lowers YES");
+  }
+});
+
+test("pm-AMM: depth thins toward the lock (sqrt of the time left), and the house loses at most the opening reserve", () => {
+  const m = PM.createPm(0.5, 7, 0, 30_000, 0);
+  const early = PM.buy(m, "yes", 5, 0).price;
+  const mid = PM.buy(m, "yes", 5, 22_500).price; // a quarter of the window left: half the liquidity
+  const late = PM.buy(m, "yes", 5, 29_000).price;
+  assert.ok(early < mid && mid < late, `the same $5 moves the price more later: ${early} ${mid} ${late}`);
+  assert.ok(Math.abs(PM.liquidityAt(m, 22_500) - m.L / 2) < 1e-9);
+  // Worst case for the house: random traders all buying the side that wins. Loss = shares paid - cash taken.
+  let worst = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    let s = seed;
+    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    let mk = PM.createPm(0.2 + 0.6 * rnd(), 7, 0, 30_000, 0);
+    const opening = Math.max(PM.reserves(mk, 0).x, PM.reserves(mk, 0).y);
+    let cash = 0;
+    let yes = 0;
+    for (let i = 0; i < 25; i++) {
+      const t = (i / 25) * 30_000;
+      const d = 0.5 + 6 * rnd();
+      const r = PM.buy(mk, "yes", d, t);
+      mk = r.market;
+      cash += d;
+      yes += r.shares;
+    }
+    worst = Math.max(worst, yes - cash);
+    assert.ok(yes - cash <= opening + 1e-9, `loss ${yes - cash} within the opening reserve ${opening}`);
+  }
+  assert.ok(worst > 0, "the bound is not vacuous");
+});
