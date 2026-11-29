@@ -537,8 +537,8 @@ export function ResultReveal({ m, compact = false }: { m: M; compact?: boolean }
                 </span>
               </p>
             )}
-            {/* Calls only: Last one standing settles here (the side column keeps it in the money modes). */}
-            {!voided && m.mode === "calls" && (m.calls?.round?.won || (m.calls?.round?.knocked?.length ?? 0) > 0) && (
+            {/* Last one standing settles here, in every mode (the side column has no room for it on a result). */}
+            {!voided && (m.calls?.round?.won || (m.calls?.round?.knocked?.length ?? 0) > 0) && (
               <p className="hd-pop tv-upset tv-survivor-note" style={delay(720)}>
                 <b>Last one standing</b>
                 {m.calls?.round?.won ? (
@@ -839,7 +839,7 @@ export function SurvivorCard({ l, m, phase, stage = false }: { l: { survivor?: S
  * "Your call" on the TV: how many have called the open question, the crowd's pooled call next to the room's price
  * once trading locks, and the sharpest callers (points = Brier skill vs a coin flip; lib/calls.ts).
  */
-export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pts: number; n: number; streak?: number }[] }; m: M | null; phase: string }) {
+export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pts: number; n: number; streak?: number }[]; survivor?: SurvivorView }; m: M | null; phase: string }) {
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   // Calls only gives the callers more rows.
   const rows = (l.callers ?? []).slice(0, (l as { mode?: string }).mode === "calls" ? 7 : 3);
@@ -861,6 +861,13 @@ export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pt
             <> · Claude <b className="hd-num">{pct((round?.ai?.p ?? calls?.ai?.p)!)}</b></>
           )}
           {m.mode !== "calls" && <>{" "}· Room <b className="hd-num">{pct(round?.market ?? m.yesCents / 100)}</b></>}
+        </p>
+      )}
+      {/* Money modes: Last one standing rides along as one line (Calls only gives it the stage). */}
+      {m?.mode !== "calls" && l.survivor?.live && phase !== "result" && (
+        <p className="tv-callers-line tv-callers-standing">
+          <b>Last one standing</b> · {l.survivor.alive.join(" · ")}
+          {l.survivor.aliveCount > l.survivor.alive.length ? ` +${l.survivor.aliveCount - l.survivor.alive.length}` : ""}
         </p>
       )}
       {rows.length > 0 && (

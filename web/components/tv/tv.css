@@ -688,3 +688,4 @@ body:has(.tvk) { background: #000; overflow: hidden; }
 .tv-survivor-strip { margin-top: 18px; display: flex; align-items: center; gap: 8px; font-size: 1.0625rem; color: var(--ink-2); }
 .tv-survivor-strip b { color: var(--gold); }
 .tv-survivor-strip svg { width: 1.1em; height: 1.1em; color: var(--gold); }
+.tv-callers-standing b { color: var(--gold); font-weight: 700; }

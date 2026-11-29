@@ -989,7 +989,10 @@ export function resolveMarket(l: Lobby, outcome: Side, now: number): void {
     const top = Object.entries(m.callRound?.calls ?? {}).filter(([id]) => id !== AI_ID).sort((a, b) => b[1].pts - a[1].pts)[0];
     const crown = m.callRound?.won ? ` ${l.players[m.callRound.won]?.name ?? "Someone"} is the last one standing.` : "";
     addEvent(l, "result", `${head} ${top && top[1].pts > 0 ? `Best call: ${l.players[top[0]]?.name ?? "?"} +${top[1].pts}.` : "Nobody leaned the right way."}${crown}`, top && top[1].pts > 0 ? "win" : "lose");
-  } else addEvent(l, "result", winners.length ? `${head} ${winners.map((w) => `${w.name} wins ${usd(w.cents)}`).join(", ")}` : `${head} No winners this time.`, winners.length ? "win" : "lose");
+  } else {
+    const crown = m.callRound?.won ? ` ${l.players[m.callRound.won]?.name ?? "Someone"} is the last one standing.` : "";
+    addEvent(l, "result", `${winners.length ? `${head} ${winners.map((w) => `${w.name} wins ${usd(w.cents)}`).join(", ")}` : `${head} No winners this time.`}${crown}`, winners.length ? "win" : "lose");
+  }
   const atLock = m.priceAtLock ?? yesPrice(m);
   if (modeOf(m) === "calls") {
     // No money tonight: the announcer names the best call instead of the biggest winner.
