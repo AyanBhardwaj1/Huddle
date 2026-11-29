@@ -40,6 +40,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ code: st
   const lines = [
     rec ? `${rec.n} call${rec.n === 1 ? "" : "s"} · best streak ${rec.best ?? 0}${l.mode === "calls" ? "" : ` · beat the room’s price ${rec.beat}×`}` : null,
     rank >= 0 ? `#${rank + 1} of ${board.length} callers` : null,
+    (() => {
+      // Last one standing: rounds this player won tonight.
+      const w = (l.survivor?.winners ?? []).filter((id) => id === pid).length;
+      return w ? `Last one standing ${w === 1 ? "once" : `${w} times`}` : null;
+    })(),
     money && rec ? `Money: ${usd(net)}` : null,
   ].filter(Boolean) as string[];
   const up = rec ? rec.pts >= 0 : net >= 0;
