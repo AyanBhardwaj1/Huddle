@@ -1693,6 +1693,12 @@ static RollState rHeroP;
 static Watch wHeroChart;
 
 // Thin countdown: "Closes in 12s" with a hairline progress bar (hot in the last 5 s).
+// The locked label: "Trading closed", or the server's own title when it is a no-money one ("Calls are in" in
+// Calls only). Older servers never send that title, so they keep "Trading closed".
+static const char *lockedLabel(const Screen &s) {
+  return strncmp(s.title, "Calls", 5) == 0 ? s.title : "Trading closed";
+}
+
 static void countdownBar(const Screen &s, int x, int y, int w, bool locked) {
   int32_t rem = remainingMs(), tot = lockTotalMs;
   bool manual = !locked && (!s.hasLock || tot <= 0);
@@ -1700,7 +1706,7 @@ static void countdownBar(const Screen &s, int x, int y, int w, bool locked) {
   if (!locked && !manual) mark(x - 4, y - 24, w + 8, 40);
   if (locked) {
     iconLock(x + 7, y - 8, 0.7f, P.ink);
-    text(F_B2, x + 22, y - 2, "Trading closed", P.ink);
+    text(F_B2, x + 22, y - 2, lockedLabel(s), P.ink);
     fill(x, y + 10, w, 3, P.ruleStrong);
     return;
   }
@@ -1864,7 +1870,7 @@ static void drawMarket(const Screen &s, const NetStatus &st, bool locked) {
   }
   if (enter(tQuestion, 0, 3, {16, 8, 400, 44})) {
     int x = miniBrand(20, 36);
-    const char *badge = locked ? "Trading closed" : s.title[0] ? s.title : "Market open";
+    const char *badge = locked ? lockedLabel(s) : s.title[0] ? s.title : "Market open";
     char sb[40];
     if (!strncmp(badge, "Question ", 9)) {
       snprintf(sb, sizeof(sb), "Q%s", badge + 9);
