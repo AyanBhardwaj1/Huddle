@@ -463,6 +463,65 @@ function CaptionPill({ caption }: { caption: { id: number; text: string; at: num
 
 /** board-reorder: rows glide to their new place; the leader is ink with a gold rank and a crown. */
 export function Leaderboard({ l, title = "Leaderboard" }: { l: Lobby; title?: string }) {
+  // Calls only has no money to rank: the board is the callers' points (and Last one standing).
+  if (l.mode === "calls") return <CallersBoard l={l} title={title} />;
+  return <MoneyBoard l={l} title={title} />;
+}
+
+/** Calls only: who is still standing this round, then the callers by points (Brier skill against a coin flip). */
+function CallersBoard({ l, title }: { l: Lobby; title: string }) {
+  const rows = l.callers ?? [];
+  const s = l.survivor;
+  return (
+    <section aria-labelledby="board-title" className="ph-stackgap">
+      {s && (s.live || s.lastWinner) && (
+        <div className="ph-survivor-board hd-rise">
+          <p className="ph-survivor-h">
+            <Icon name="crown" size={16} /> Last one standing
+            <span className="ph-hint"> · round {s.round}</span>
+          </p>
+          <p className="ph-survivor-names">
+            {s.live ? `${s.alive.join(" · ")}${s.aliveCount > s.alive.length ? ` +${s.aliveCount - s.alive.length}` : ""}` : `${s.lastWinner} won the last round`}
+          </p>
+          {s.live && <p className="ph-hint">{s.aliveCount} still in · {s.outCount} out</p>}
+        </div>
+      )}
+      <SectionTitle id="board-title" count={rows.length}>
+        {title}
+      </SectionTitle>
+      {rows.length ? (
+        <ol className="ph-board">
+          {rows.map((r, i) => (
+            <li key={`${r.name}-${i}`} className={cx("ph-row", i === 0 && r.pts > 0 && "lead", r.me && !(i === 0 && r.pts > 0) && "mine", "hd-rise")} style={d(Math.min(i, 8) * 50)}>
+              <span className={cx("hd-num ph-rank", i === 0 && r.pts > 0 && "gold")}>{i + 1}</span>
+              <Avatar name={r.name} size="2.5rem" />
+              <div className="ph-row-main">
+                <div className="ph-row-name">
+                  <span className="ph-trunc">{r.name}</span>
+                  {r.me && <span className="ph-you">You</span>}
+                </div>
+                <span className="ph-hint">
+                  {r.n} call{r.n === 1 ? "" : "s"}
+                  {(r.streak ?? 0) >= 2 ? ` · ${r.streak} in a row` : ""}
+                </span>
+              </div>
+              <span className="ph-row-right">
+                <span className={cx("hd-num ph-row-bal", r.pts < 0 && "is-down")}>
+                  {r.pts > 0 ? "+" : r.pts < 0 ? "−" : ""}
+                  {Math.abs(r.pts)} pts
+                </span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <Empty>No calls scored yet. Make a call on the open question: points land when it settles.</Empty>
+      )}
+    </section>
+  );
+}
+
+function MoneyBoard({ l, title }: { l: Lobby; title: string }) {
   const rows = ranked(l);
   const order = rows.map((p) => p.id).join(",");
   const list = useFlip<HTMLOListElement>(order);

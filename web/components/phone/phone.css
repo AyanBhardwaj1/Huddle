@@ -728,3 +728,8 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-rivals-v { color: var(--k-ink-muted); }
 .ph-rivals-v.up { color: var(--k-green); }
 .ph-rivals-v.down { color: var(--k-no); }
+/* Calls only board: Last one standing above the callers */
+.ph-survivor-board { padding: 14px 16px; border-radius: 16px; background: rgba(217, 179, 108, 0.08); border: 1px solid rgba(217, 179, 108, 0.25); }
+.ph-survivor-h { display: flex; align-items: center; gap: 6px; font-weight: 700; color: #D9B36C; }
+.ph-survivor-names { margin: 6px 0 2px; font-size: 1.125rem; font-weight: 700; color: #E9DFC9; }
+.ph-row-bal.is-down { color: #FF5148; }
