@@ -126,6 +126,16 @@ export function fitSharpen(hist: { p: number; o: 0 | 1 }[]): number {
   return Math.round((1 + ((best - 1) * n) / (n + SHARPEN_PRIOR)) * 100) / 100;
 }
 
+/** The room's factor so far from its settled entries (scorecard rows): the crowd's call where anyone called. */
+export function sharpenFromEntries(entries: { room: number; outcome: 0 | 1; crowd?: number | null; calls?: boolean }[]): number {
+  return fitSharpen(
+    entries.flatMap((e) => {
+      const c = typeof e.crowd === "number" ? e.crowd : e.calls ? e.room : null;
+      return c === null ? [] : [{ p: c, o: e.outcome }];
+    }),
+  );
+}
+
 /**
  * Calibration: calls in five bins (0-20%, ..., 80-100%), each with how often it happened. A well-calibrated caller's
  * 70-80% calls come true about 75% of the time.

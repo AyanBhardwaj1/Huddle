@@ -1302,6 +1302,11 @@ test("sharpened crowd in a lobby: learned from settled questions only; the sprea
   assert.ok(sharp.p > v.market!.calls.crowd!, "the sharpened call sits further from 50% than the crowd's");
   assert.deepEqual(v.market!.calls.spread!.map((c) => c.p), [0.6, 0.62]);
   assert.equal(lobby.sharpenFactor((await lobby.getLobby(code))!), sharp.d);
+  // The box's locked pill carries it too.
+  const { hwKioskFields } = await import("../lib/hw.ts");
+  const tip = hwKioskFields((await lobby.getLobby(code))!).tip;
+  assert.equal(tip?.label, "Crowd");
+  assert.match(tip?.text ?? "", new RegExp(`sharpened ${Math.round(sharp.p * 100)}%`));
 });
 
 test("last one standing: picks from calls, the all-out rule, a winner, a new round; the lobby view", async () => {

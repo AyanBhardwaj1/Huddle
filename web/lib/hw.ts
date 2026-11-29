@@ -5,7 +5,7 @@
 import { hashSeed, toSpeech } from "./announcer";
 import { openValues, standings } from "./standings";
 import type { Lobby, LobbyEvent, Market, Player, Side, SoundName } from "./types";
-import { crowdCall } from "./calls";
+import { crowdCall, extremize, sharpenFromEntries } from "./calls";
 import { AI_ID } from "./ai";
 
 export const CONFIRM_MS = 20_000;
@@ -356,7 +356,10 @@ export function hwKioskFields(l: Lobby | null, now: number = Date.now()): HwKios
     const ai = m.calls?.[AI_ID]?.p;
     if (crowd !== null) {
       const pc = (p: number) => `${Math.round(p * 100)}%`;
-      out.tip = { label: "Crowd", text: ai !== undefined ? `${pc(crowd)} · Claude ${pc(ai)}` : `${pc(crowd)} · ${people.length} call${people.length === 1 ? "" : "s"}` };
+      // The sharpened crowd, once the room has learned a factor tonight (lib/calls.ts).
+      const d = sharpenFromEntries(l.scoreEntries ?? []);
+      const sharp = d !== 1 ? ` · sharpened ${pc(extremize(crowd, d))}` : "";
+      out.tip = { label: "Crowd", text: ai !== undefined ? `${pc(crowd)}${sharp} · Claude ${pc(ai)}` : `${pc(crowd)}${sharp} · ${people.length} call${people.length === 1 ? "" : "s"}` };
     }
   }
   const f = s?.flash;

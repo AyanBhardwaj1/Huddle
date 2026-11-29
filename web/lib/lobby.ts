@@ -25,7 +25,7 @@ import { ladderFromLive } from "./micro/ladder";
 import * as LS from "./micro/lslmsr";
 import * as PM from "./micro/pmamm";
 import { periodTag, settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
-import { calibration, callBoard, crowdCall, extremize, fitSharpen, normCall, rivals, scoreCalls, stepSurvivor } from "./calls";
+import { calibration, callBoard, crowdCall, extremize, normCall, rivals, scoreCalls, sharpenFromEntries, stepSurvivor } from "./calls";
 import { AI_ID, AI_NAME, aiEnabled, askClaude, type AiCaller } from "./ai";
 import { after } from "next/server";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
@@ -867,12 +867,7 @@ function recordScore(l: Lobby, m: Market, outcome: Side): void {
 
 /** The room's sharpening factor so far tonight: learned from the settled questions anyone called (lib/calls.ts). */
 export function sharpenFactor(l: Lobby): number {
-  return fitSharpen(
-    (l.scoreEntries ?? []).flatMap((e) => {
-      const c = typeof e.crowd === "number" ? e.crowd : e.calls ? e.room : null;
-      return c === null ? [] : [{ p: c, o: e.outcome }];
-    }),
-  );
+  return sharpenFromEntries(l.scoreEntries ?? []);
 }
 
 /**
