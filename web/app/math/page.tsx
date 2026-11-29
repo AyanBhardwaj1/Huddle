@@ -14,7 +14,7 @@ import { meanRate, observe, pAnyIn, poissonAnyIn, rateInterval, ratePrior } from
 import { kellyFixed, kellyLmsr } from "@/lib/micro/kelly";
 import * as LS from "@/lib/micro/lslmsr";
 import * as PM from "@/lib/micro/pmamm";
-import { callPoints } from "@/lib/calls";
+import { callPoints, crowdCall, extremize, fitSharpen } from "@/lib/calls";
 import * as lmsr from "@/lib/lmsr";
 import { deriveInPlay, fitTotal, totalsMicros } from "@/lib/micro/derive";
 
@@ -52,6 +52,7 @@ export default function MathPage() {
               ["lab6-h", "The market’s whole distribution of points"],
               ["lab7-h", "Depth that runs out at the lock"],
               ["lab8-h", "Why an honest call scores best"],
+              ["lab9-h", "Sharpen the crowd"],
             ].map(([id, t], i) => (
               <li key={id}>
                 <a href={`#${id}`}>
@@ -69,6 +70,7 @@ export default function MathPage() {
         <TotalsLab />
         <ExpiryLab />
         <CallLab />
+        <SharpenLab />
         <footer className="mx-foot ph-hint">
           Every formula is derived in <code>docs/micromarkets.md</code> and checked by the test suite, including thousands of random trades against the house’s loss bound.
         </footer>
@@ -687,3 +689,85 @@ function Stat({ label, value, sub, gold }: { label: string; value: string; sub?:
   );
 }
 
+/** Seeded uniform generator (mulberry32), so the simulated night is the same on every render. */
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Lab 9: why a pooled crowd needs sharpening. Each question has eight pieces of evidence; the truth's log-odds is
+ * their sum, and the outcome is drawn from it. Each friend sees only some pieces and calls honestly from those, so
+ * every call (and their log pool) sits too close to 50%. The learned factor (lib/calls.ts fitSharpen) recovers it.
+ */
+function SharpenLab() {
+  const [friends, setFriends] = useState(5);
+  const [share, setShare] = useState(0.4);
+  const [d, setD] = useState(1);
+  const sim = useMemo(() => {
+    const r = rng(20261129);
+    const gauss = () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
+    const qs: { p: number; o: 0 | 1 }[] = [];
+    for (let q = 0; q < 240; q++) {
+      const ev = Array.from({ length: 8 }, () => gauss() * 0.45);
+      const z = ev.reduce((a, x) => a + x, 0);
+      const o = (r() < 1 / (1 + Math.exp(-z)) ? 1 : 0) as 0 | 1;
+      const calls = Array.from({ length: friends }, () => {
+        const seen = ev.reduce((a, x) => a + (r() < share ? x : 0), 0);
+        return 1 / (1 + Math.exp(-seen));
+      });
+      qs.push({ p: crowdCall(calls) ?? 0.5, o });
+    }
+    return qs;
+  }, [friends, share]);
+  const brierAt = (k: number) => sim.reduce((a, { p, o }) => a + (extremize(p, k) - o) ** 2, 0) / sim.length;
+  const learned = useMemo(() => fitSharpen(sim), [sim]);
+  const W = 520;
+  const Hh = 180;
+  const ks = Array.from({ length: 51 }, (_, i) => 0.5 + i * 0.05);
+  const ys = ks.map(brierAt);
+  const ymin = Math.min(...ys);
+  const ymax = Math.max(...ys);
+  const X = (k: number) => 20 + ((k - 0.5) / 2.5) * (W - 40);
+  const Y = (v: number) => Hh - 22 - ((ymax - v) / Math.max(1e-9, ymax - ymin)) * (Hh - 40);
+  const path = ks.map((k, i) => `${i ? "L" : "M"}${X(k).toFixed(1)},${Y(ys[i]!).toFixed(1)}`).join(" ");
+  const plain = brierAt(1);
+  return (
+    <section className="mx-lab hd-card" aria-labelledby="lab9-h">
+      <p className="mx-kicker">Lab 9 · Why the crowd needs sharpening</p>
+      <h2 id="lab9-h" className="mx-h2">Sharpen the crowd</h2>
+      <p className="mx-p">
+        Each question here has eight pieces of evidence, and each friend sees only some of them. Everyone calls honestly from what they saw, so every call, and the room’s pooled call, sits too close to 50%. Pushing the pool’s log-odds out by a factor d corrects it. In a real room, Huddle learns d from the questions already settled that night (Baron et al. 2014; Satopää et al. 2014).
+      </p>
+      <div className="mx-grid">
+        <div className="mx-controls">
+          <Slider id="sf" label="Friends calling" value={friends} min={2} max={12} step={1} onChange={setFriends} fmt={(v) => String(v)} />
+          <Slider id="ss" label="How much of the evidence each sees" value={share} min={0.15} max={1} step={0.05} onChange={setShare} fmt={(v) => pct(v)} />
+          <Slider id="sd" label="Sharpen by d" value={d} min={0.5} max={3} step={0.05} onChange={setD} fmt={(v) => `×${v.toFixed(2)}`} />
+        </div>
+        <div className="mx-board">
+          <svg className="mx-probit" viewBox={`0 0 ${W} ${Hh}`} role="img" aria-label={`Brier score of the pooled call over 240 questions: ${plain.toFixed(3)} as called, ${brierAt(d).toFixed(3)} sharpened by ${d.toFixed(2)}; the learned factor is ${learned.toFixed(2)}`}>
+            <path d={path} className="mx-fit" fill="none" />
+            <line x1={X(learned)} x2={X(learned)} y1={10} y2={Hh - 20} className="mx-axis" />
+            <circle cx={X(d)} cy={Y(brierAt(d))} r={5} className="mx-pt" />
+            <text x={22} y={Hh - 6} className="mx-ax-label">d 0.5 (pull in)</text>
+            <text x={W - 22} y={Hh - 6} textAnchor="end" className="mx-ax-label">3 (push out)</text>
+            <text x={X(learned) + 6} y={Hh - 30} className="mx-ax-label">learned ×{learned.toFixed(2)}</text>
+            <text x={22} y={20} className="mx-ax-label">better ↑ (lower Brier)</text>
+          </svg>
+          <div className="mx-stats">
+            <Stat label="Crowd as called (Brier)" value={plain.toFixed(3)} sub="lower is better" />
+            <Stat label={`Sharpened ×${d.toFixed(2)}`} value={brierAt(d).toFixed(3)} gold />
+            <Stat label="Learned factor" value={`×${learned.toFixed(2)}`} sub={`scores ${brierAt(learned).toFixed(3)}`} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

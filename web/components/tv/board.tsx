@@ -526,6 +526,11 @@ export function ResultReveal({ m, compact = false }: { m: M; compact?: boolean }
               </>
             )}
           </div>
+          {!voided && winShare > 0 && winShare < 0.3 && (m.mode !== "calls" || m.calls?.round?.crowd != null) && (
+            <p className="hd-pop tv-upset" style={delay(640)}>
+              <b>Upset</b> {m.mode === "calls" ? "The crowd" : "The room"} had it at {Math.round(winShare * 100)}%, a <span className="tv-nowrap">1-in-{winShare < 0.02 ? "50+" : Math.round(1 / winShare)}</span> shot
+            </p>
+          )}
         </div>
         {!voided && m.mode === "calls" && (
           <div className="hd-rise tv-reveal-cards" style={delay(760)}>
