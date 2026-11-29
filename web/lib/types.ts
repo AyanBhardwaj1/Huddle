@@ -196,6 +196,9 @@ export interface Market {
   /** "Your call" (lib/calls.ts): each player's stated probability for YES on the open question (or ladder leg). */
   calls?: Record<string, { p: number; at: number }>;
   /** The last settled call round on this market: who said what and their points (phones show "+64 pts"). */
+  /** Claude's call (lib/ai.ts): when it was asked (one request per question or leg) and its one-line reason. */
+  aiAsked?: { at: number; text: string };
+  aiWhy?: string;
   callRound?: { text: string; outcome: Side; crowd: number | null; market: number | null; calls: Record<string, { p: number; pts: number }> };
   /** Where the question came from. */
   source?:

@@ -19,6 +19,7 @@
     "node": ">=20.9.0"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@coinbase/cdp-sdk": "^1.62.0",
     "@fontsource-variable/geist": "^5.3.0",
     "@solana/spl-token": "^0.4.14",

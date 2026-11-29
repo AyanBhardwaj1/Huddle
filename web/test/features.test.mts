@@ -1130,3 +1130,45 @@ test("production: a self-set spending cap (lowering at once, raising after a coo
   await assert.rejects(readBody(new Request("http://x", { method: "POST", body: "x".repeat(40_000) })), /too large/);
   assert.deepEqual(await readBody(new Request("http://x", { method: "POST", body: "[1,2]" })), {});
 });
+
+test("Claude in the room: one AI call per question, hidden until the lock, scored like everyone, dropped if late", async () => {
+  const ai = await import("../lib/ai.ts");
+  assert.deepEqual(ai.parseCall('{"p": 0.634, "why": "Third and short, they convert most of these."}'), { p: 0.63, why: "Third and short, they convert most of these." });
+  assert.deepEqual(ai.parseCall("Sure! {\"p\": 72, \"why\": \"x\"}"), { p: 0.72, why: "x" });
+  assert.equal(ai.parseCall("no idea"), null);
+  assert.equal(ai.aiEnabled(), false, "no credential in tests: no AI seat");
+  assert.match(ai.describe({ question: "Do they convert?", game: "Football", market: 0.44, model: 0.5, window: 30 }), /Room's market price: 44% YES/);
+
+  const { code, tokens } = await setup("football");
+  await lobby.mutate(code, (x, now) => lobby.openMarket(x, now));
+  let asked = 0;
+  const fake = async (input: { question: string; market: number }) => {
+    asked++;
+    assert.ok(input.question.length > 3 && input.market > 0);
+    return { p: 0.8, why: "Short yardage." };
+  };
+  await lobby.maybeAskAi(code, fake);
+  await lobby.maybeAskAi(code, fake);
+  assert.equal(asked, 1, "one request per question");
+  let l = (await lobby.getLobby(code, { gemini: false }))!;
+  let v = lobby.publicView(l, tokens[0], "http://x");
+  assert.deepEqual(v.market!.calls.ai, { p: null, why: null }, "hidden while trading is open");
+  assert.equal(v.market!.calls.count, 0, "the AI is not counted as a person");
+  await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[0]), 0.6, now));
+  l = await lobby.mutate(code, (x, now) => lobby.lockMarket(x, now));
+  v = lobby.publicView(l, tokens[0], "http://x");
+  assert.deepEqual(v.market!.calls.ai, { p: 0.8, why: "Short yardage." });
+  assert.equal(v.market!.calls.crowd, 0.6, "the crowd is people only");
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  v = lobby.publicView(l, tokens[0], "http://x");
+  assert.deepEqual(v.market!.calls.round!.ai, { p: 0.8, pts: 84 });
+  assert.deepEqual(v.callers.map((c) => c.name), ["Claude (AI)", "Sam"]);
+  // A slow AI: the question locks before it answers; the call is dropped.
+  await lobby.mutate(code, (x, now) => lobby.openMarket(x, now));
+  await lobby.maybeAskAi(code, async () => {
+    await lobby.mutate(code, (x, now) => void lobby.lockMarket(x, now));
+    return { p: 0.3, why: "late" };
+  });
+  l = (await lobby.getLobby(code, { gemini: false }))!;
+  assert.equal(l.market!.calls?.ai, undefined);
+});

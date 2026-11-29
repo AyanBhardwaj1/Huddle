@@ -684,7 +684,11 @@ export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pt
       {phase === "open" && calls && calls.count > 0 && <p className="tv-callers-line">{calls.count} {calls.count === 1 ? "call" : "calls"} in. Free on every phone.</p>}
       {crowd !== null && m && (
         <p className="tv-callers-line">
-          Crowd <b className="hd-num">{pct(crowd)}</b> · Room <b className="hd-num">{pct(round?.market ?? m.yesCents / 100)}</b>
+          Crowd <b className="hd-num">{pct(crowd)}</b>
+          {(round?.ai?.p ?? (phase === "locked" ? calls?.ai?.p : null)) != null && (
+            <> · Claude <b className="hd-num">{pct((round?.ai?.p ?? calls?.ai?.p)!)}</b></>
+          )}
+          {" "}· Room <b className="hd-num">{pct(round?.market ?? m.yesCents / 100)}</b>
         </p>
       )}
       {rows.length > 0 && (

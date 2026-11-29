@@ -4,6 +4,7 @@ import { MONEY_MODE, REQUESTED_MONEY_MODE, moneyInfo, moneyProblems } from "@/li
 import { SOLANA_RPC_URL, redactRpc, solanaProblems, solanaReadiness } from "@/lib/solana";
 import { allGames, hasVideo } from "@/lib/games";
 import { ttsEnabled } from "@/lib/tts";
+import { AI_MODEL, aiEnabled } from "@/lib/ai";
 import { vaultProgramId, vaultReadiness, vaultRequested } from "@/lib/vault";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,8 @@ export async function GET() {
     storage: storageMode,
     money: moneyInfo(),
     kioskKey: !!process.env.KIOSK_KEY,
+    /** Claude in "Your call": on when an Anthropic credential is configured (HUDDLE_AI=off turns it off). */
+    ai: { enabled: aiEnabled(), model: aiEnabled() ? AI_MODEL : null },
     tts: { elevenlabs: tts, fallback: tts ? null : "webspeech" },
     solana: {
       requested: REQUESTED_MONEY_MODE === "solana",

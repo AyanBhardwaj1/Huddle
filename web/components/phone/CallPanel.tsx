@@ -25,12 +25,13 @@ export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: bool
   const me = l.myCalls;
 
   if (open) {
+    const aiIn = !!calls.ai;
     const changed = mine === null || Math.round(mine * 100) !== v;
     return (
       <section className="ph-call hd-rise" aria-labelledby="call-h">
         <header className="ph-call-head">
           <h2 id="call-h" className="ph-h3">Your call</h2>
-          <span className="ph-hint">Free · {calls.count ? `${calls.count} in` : "be the first"}</span>
+          <span className="ph-hint">Free · {calls.count ? `${calls.count} in` : "be the first"}{aiIn ? " · Claude has called it" : ""}</span>
         </header>
         <div className="ph-call-row">
           <input
@@ -76,10 +77,16 @@ export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: bool
               Crowd <b className="hd-num">{pct(calls.crowd)}</b>
             </span>
           )}
+          {calls.ai?.p != null && (
+            <span>
+              Claude <b className="hd-num">{pct(calls.ai.p)}</b>
+            </span>
+          )}
           <span>
             Room <b className="hd-num">{m.yesCents}%</b>
           </span>
         </p>
+        {calls.ai?.why && <p className="ph-hint">Claude: “{calls.ai.why}”</p>}
       </section>
     );
   }
@@ -95,6 +102,11 @@ export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: bool
             {round.crowd !== null && (
               <span>
                 Crowd said <b className="hd-num">{pct(round.crowd)}</b>
+              </span>
+            )}
+            {round.ai && (
+              <span>
+                Claude said <b className="hd-num">{pct(round.ai.p)}</b> ({signed(round.ai.pts)})
               </span>
             )}
           </p>

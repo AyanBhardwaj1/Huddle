@@ -26,6 +26,7 @@ import * as LS from "./micro/lslmsr";
 import * as PM from "./micro/pmamm";
 import { periodTag, settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
 import { calibration, callBoard, crowdCall, normCall, scoreCalls } from "./calls";
+import { AI_ID, AI_NAME, aiEnabled, askClaude, type AiCaller } from "./ai";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
 import { MARKET_MODES } from "./types";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
@@ -563,6 +564,10 @@ export async function getLobby(code: string, opts: { gemini?: boolean } = {}): P
       if (x.market?.questionId === key && (x.phase === "open" || x.phase === "locked")) applyLiveRef(x, live, now);
     }, g);
   }
+  // Claude's call on a newly opened question (fire and forget: a poll never waits on the AI).
+  if (opts.gemini !== false && l.phase === "open" && l.market && l.market.aiAsked?.text !== l.market.text && aiEnabled()) {
+    void maybeAskAi(code);
+  }
   if (stale || tick(l, Date.now(), true)) return mutate(code, () => {}, g);
   return l;
 }
@@ -863,6 +868,47 @@ export function setCall(l: Lobby, p: Player, prob: unknown, now: number): number
   return q;
 }
 
+/**
+ * Claude's call on the open question (lib/ai.ts): claimed once per question or ladder leg under the lobby lock, asked
+ * outside it, and stored only if the same question is still open. Never throws; a no-op when the AI is off.
+ */
+export async function maybeAskAi(code: string, caller: AiCaller = askClaude): Promise<void> {
+  if (caller === askClaude && !aiEnabled()) return;
+  try {
+    const l = await read(normCode(code));
+    const m0 = l?.market;
+    if (!l || !m0 || l.phase !== "open" || m0.aiAsked?.text === m0.text || modeOf(m0) === "h2h") return;
+    let claimed = false;
+    const key = m0.questionId;
+    const text = m0.text;
+    const l2 = await mutate(code, (x, now) => {
+      const m = x.market;
+      if (!m || x.phase !== "open" || m.questionId !== key || m.text !== text || m.aiAsked?.text === text) return;
+      m.aiAsked = { at: now, text };
+      claimed = true;
+    });
+    if (!claimed || !l2.market) return;
+    const m = l2.market;
+    const game = getGame(l2.gameId);
+    const src = m.source as { rationale?: string } | undefined;
+    const call = await caller({
+      question: m.text, game: game?.title ?? "a game", sport: game?.sport ?? null, score: m.scoreRef?.line || null,
+      market: yesPrice(m), model: typeof m.model === "number" ? m.model : null, note: src?.rationale ?? null,
+      window: Math.max(1, (m.lockAt - m.openedAt) / 1000),
+    });
+    if (!call) return;
+    await mutate(code, (x, now) => {
+      const mm = x.market;
+      // Too late (locked, settled, next leg): the call is dropped, like a phone's after the lock.
+      if (!mm || x.phase !== "open" || mm.questionId !== key || mm.text !== text) return;
+      (mm.calls ??= {})[AI_ID] = { p: call.p, at: now };
+      mm.aiWhy = call.why;
+    });
+  } catch (e) {
+    console.error("[ai call]", e instanceof Error ? e.message : e);
+  }
+}
+
 /** Score the calls on a settled question into the room's records, keep the round for the phones, clear them. */
 function scoreRoomCalls(l: Lobby, m: Market, outcome: Side): void {
   const calls = m.calls;
@@ -870,7 +916,7 @@ function scoreRoomCalls(l: Lobby, m: Market, outcome: Side): void {
   const market = m.priceAtLock ?? yesPrice(m);
   const pts = scoreCalls((l.calls ??= {}), calls, outcome === "yes" ? 1 : 0, market);
   m.callRound = {
-    text: m.text, outcome, market, crowd: crowdCall(Object.values(calls).map((c) => c.p)),
+    text: m.text, outcome, market, crowd: crowdCall(Object.entries(calls).filter(([id]) => id !== AI_ID).map(([, c]) => c.p)),
     calls: Object.fromEntries(Object.entries(calls).map(([id, c]) => [id, { p: c.p, pts: pts[id] ?? 0 }])),
   };
   delete m.calls;
@@ -1604,7 +1650,7 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
   const game = getGame(l.gameId);
   const me = findPlayer(l, token);
   const m = l.market;
-  const name = (id: string) => l.players[id]?.name ?? "?";
+  const name = (id: string) => (id === AI_ID ? AI_NAME : l.players[id]?.name ?? "?");
   const py = m ? lmsr.priceYes(m.yes, m.no, m.b) : 0.5;
   const run = l.replay;
   const parked = run?.parkedMarket ?? l.parkedClip ?? null;
@@ -1690,11 +1736,22 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
            * anchored by it) the crowd's pooled call. `round`: the last settled round, with your points.
            */
           calls: {
-            count: Object.keys(m.calls ?? {}).length,
+            count: Object.keys(m.calls ?? {}).filter((id) => id !== AI_ID).length,
             mine: me ? m.calls?.[me.id]?.p ?? null : null,
-            crowd: l.phase !== "open" ? crowdCall(Object.values(m.calls ?? {}).map((c) => c.p)) : null,
+            crowd: l.phase !== "open" ? crowdCall(Object.entries(m.calls ?? {}).filter(([id]) => id !== AI_ID).map(([, c]) => c.p)) : null,
+            /** Claude's call: hidden while trading is open (it would anchor the room), shown once it locks. */
+            ai: m.calls?.[AI_ID]
+              ? l.phase === "open"
+                ? { p: null, why: null }
+                : { p: m.calls[AI_ID]!.p, why: m.aiWhy ?? null }
+              : null,
             round: m.callRound
-              ? { text: m.callRound.text, outcome: m.callRound.outcome, crowd: m.callRound.crowd, market: m.callRound.market, n: Object.keys(m.callRound.calls).length, mine: me ? m.callRound.calls[me.id] ?? null : null }
+              ? {
+                  text: m.callRound.text, outcome: m.callRound.outcome, crowd: m.callRound.crowd, market: m.callRound.market,
+                  n: Object.keys(m.callRound.calls).filter((id) => id !== AI_ID).length,
+                  mine: me ? m.callRound.calls[me.id] ?? null : null,
+                  ai: m.callRound.calls[AI_ID] ?? null,
+                }
               : null,
           },
           ...marketExtras(l, m),
