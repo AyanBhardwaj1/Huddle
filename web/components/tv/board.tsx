@@ -275,6 +275,8 @@ export function MarketStage({ l, m, clock, compact = false, chart }: { l: L; m: 
       <div className="tv-in" style={delay(680)}>
         <Countdown clock={clock} locked={locked} />
       </div>
+      {/* Calls only: the stage has the room for Last one standing (the side column keeps it otherwise). */}
+      {!compact && m.mode === "calls" && <SurvivorCard l={l} m={m} phase={l.phase} stage />}
       {compact && m.mode !== "calls" && <ProsLegend m={m} compact />}
     </section>
   );
@@ -526,11 +528,24 @@ export function ResultReveal({ m, compact = false }: { m: M; compact?: boolean }
               </>
             )}
           </div>
-          {!voided && winShare > 0 && winShare < 0.3 && (m.mode !== "calls" || m.calls?.round?.crowd != null) && (
-            <p className="hd-pop tv-upset" style={delay(640)}>
-              <b>Upset</b> {m.mode === "calls" ? "The crowd" : "The room"} had it at {Math.round(winShare * 100)}%, a <span className="tv-nowrap">1-in-{winShare < 0.02 ? "50+" : Math.round(1 / winShare)}</span> shot
-            </p>
-          )}
+          <div className="tv-reveal-notes">
+            {!voided && winShare > 0 && winShare < 0.3 && (m.mode !== "calls" || m.calls?.round?.crowd != null) && (
+              <p className="hd-pop tv-upset" style={delay(640)}>
+                <b>Upset</b> {m.mode === "calls" ? "The crowd" : "The room"} had it at {Math.round(winShare * 100)}%, a <span className="tv-nowrap">1-in-{winShare < 0.02 ? "50+" : Math.round(1 / winShare)}</span> shot
+              </p>
+            )}
+            {/* Calls only: Last one standing settles here (the side column keeps it in the money modes). */}
+            {!voided && m.mode === "calls" && (m.calls?.round?.won || (m.calls?.round?.knocked?.length ?? 0) > 0) && (
+              <p className="hd-pop tv-upset tv-crown" style={delay(720)}>
+                <b>Last one standing</b>
+                {m.calls?.round?.won ? (
+                  <span><strong>{m.calls.round.won}</strong> wins the round</span>
+                ) : (
+                  <span>Out: {m.calls!.round!.knocked.join(", ")}</span>
+                )}
+              </p>
+            )}
+          </div>
         </div>
         {!voided && m.mode === "calls" && (
           <div className="hd-rise tv-reveal-cards" style={delay(760)}>
@@ -778,14 +793,14 @@ type SurvivorView = { round: number; live: boolean; alive: string[]; aliveCount:
  * Last one standing on the TV (lib/calls.ts stepSurvivor): who is still in this round, who the last question
  * knocked out, and the crown when one is left. Every call is a pick: over 50% is YES, under is NO.
  */
-export function SurvivorCard({ l, m, phase }: { l: { survivor?: SurvivorView }; m: M | null; phase: string }) {
+export function SurvivorCard({ l, m, phase, stage = false }: { l: { survivor?: SurvivorView }; m: M | null; phase: string; stage?: boolean }) {
   const s = l.survivor;
   if (!s) return null;
   const round = phase === "result" ? m?.calls?.round ?? null : null;
   const knocked = round?.knocked ?? [];
   const won = round?.won ?? null;
   return (
-    <section className="hd-rise tv-card tv-survivor" aria-labelledby="tv-survivor-h" style={delay(300)}>
+    <section className={`hd-rise tv-card tv-survivor${stage ? " is-stage" : ""}`} aria-labelledby="tv-survivor-h" style={delay(stage ? 760 : 300)}>
       <h2 id="tv-survivor-h" className="tv-card-title"><Icon name="trophy" /> Last one standing</h2>
       {won ? (
         <p className="hd-pop tv-survivor-won"><b>{won}</b> is the last one standing{s.round > 1 ? ` (round ${s.round})` : ""}.</p>
@@ -811,7 +826,8 @@ export function SurvivorCard({ l, m, phase }: { l: { survivor?: SurvivorView }; 
  */
 export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pts: number; n: number; streak?: number }[] }; m: M | null; phase: string }) {
   const pct = (p: number) => `${Math.round(p * 100)}%`;
-  const rows = (l.callers ?? []).slice(0, (l as { mode?: string }).mode === "calls" ? 7 : 3);
+  // Calls only gives the callers more rows, fewer when Last one standing shares the column.
+  const rows = (l.callers ?? []).slice(0, (l as { mode?: string }).mode === "calls" ? ((l as { survivor?: unknown }).survivor && phase === "result" ? 3 : 7) : 3);
   const calls = m?.calls;
   const round = phase === "result" ? calls?.round ?? null : null;
   const crowd = phase === "locked" ? calls?.crowd ?? null : round?.crowd ?? null;
