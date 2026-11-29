@@ -979,7 +979,9 @@ export function resolveMarket(l: Lobby, outcome: Side, now: number): void {
     const best = Object.entries(m.callRound?.calls ?? {}).sort((a, b) => b[1].pts - a[1].pts)[0];
     const who = best ? (best[0] === AI_ID ? AI_NAME : l.players[best[0]]?.name ?? "Someone") : null;
     const crowned = m.callRound?.won ? l.players[m.callRound.won]?.name ?? null : null;
-    const say = `It's ${outcome === "yes" ? "YES" : "NO"}! ${who && best ? `Best call: ${who} at ${Math.round(best[1].p * 100)}%, ${best[1].pts >= 0 ? "plus" : "minus"} ${Math.abs(best[1].pts)}.` : "Nobody made a call on that one."}${crowned ? ` ${crowned} is the last one standing!` : ""}`;
+    const crowd = m.callRound?.crowd ?? null;
+    const upset = crowd !== null && (outcome === "yes" ? crowd : 1 - crowd) < 0.3;
+    const say = `${upset ? `Upset! The crowd had that at ${Math.round((outcome === "yes" ? crowd! : 1 - crowd!) * 100)}%. ` : ""}It's ${outcome === "yes" ? "YES" : "NO"}! ${who && best ? `Best call: ${who} at ${Math.round(best[1].p * 100)}%, ${best[1].pts >= 0 ? "plus" : "minus"} ${Math.abs(best[1].pts)}.` : "Nobody made a call on that one."}${crowned ? ` ${crowned} is the last one standing!` : ""}`;
     pushCaption(l, say, toSpeech(say), "result", now);
   } else caption(l, { type: "result", outcome, winners, atLockPct: (outcome === "yes" ? atLock : 1 - atLock) * 100 }, now, m.questionId);
   if (l.replay && l.replay.startedAt === null && !l.replay.parked && m.source?.kind === "replay") {

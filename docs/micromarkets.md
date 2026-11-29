@@ -330,3 +330,11 @@ The scorecard's `sharp` line is prequential: each question is scored with the d 
 comparison with the plain pool has no hindsight. d < 1 is allowed: a room that keeps saying 90% on coin flips is
 pulled back in.
 
+**Last one standing.** `stepSurvivor` turns the night's calls into a survivor pool. A call over 50% picks YES and
+under 50% picks NO; exactly 50% picks nothing. A round starts on the first settled question at least two people
+called, with everyone who called it. Each settled question knocks out whoever is still in and picked wrong, picked
+nothing, or did not call, unless that would knock out everyone left, in which case nobody goes out. One left wins
+the round, and the next called question starts a new one. Claude's calls are never in it. The pool sits on top of
+the proper-scored calls without changing them: a 51% call still scores almost nothing by the Brier rule, so
+playing for survival and playing for points pull a little apart, which is the fun of it.
+

@@ -531,7 +531,10 @@ export function ResultReveal({ m, compact = false }: { m: M; compact?: boolean }
           <div className="tv-reveal-notes">
             {!voided && winShare > 0 && winShare < 0.3 && (m.mode !== "calls" || m.calls?.round?.crowd != null) && (
               <p className="hd-pop tv-upset" style={delay(640)}>
-                <b>Upset</b> {m.mode === "calls" ? "The crowd" : "The room"} had it at {Math.round(winShare * 100)}%, a <span className="tv-nowrap">1-in-{winShare < 0.02 ? "50+" : Math.round(1 / winShare)}</span> shot
+                <b>Upset</b>
+                <span>
+                  {m.mode === "calls" ? "The crowd" : "The room"} had it at {Math.round(winShare * 100)}%, a <span className="tv-nowrap">1-in-{winShare < 0.02 ? "50+" : Math.round(1 / winShare)}</span> shot
+                </span>
               </p>
             )}
             {/* Calls only: Last one standing settles here (the side column keeps it in the money modes). */}
