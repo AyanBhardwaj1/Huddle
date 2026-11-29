@@ -1212,3 +1212,19 @@ test("spending cap: refunds (a void, an unmatched offer) give the room back", as
   assert.equal(l.players[l.order[0]]!.staked, 0);
   assert.equal(totalMoney(l), deposited(l));
 });
+
+test("scorecard: the crowd's free calls sit next to the room's money price", async () => {
+  const { buildScorecard } = await import("../lib/scorecard.ts");
+  const card = buildScorecard([
+    { room: 0.6, model: 0.5, gemini: null, outcome: 1, crowd: 0.8 },
+    { room: 0.4, model: 0.5, gemini: null, outcome: 0, crowd: 0.2 },
+    { room: 0.5, model: 0.5, gemini: null, outcome: 1 },
+  ]);
+  assert.equal(card.crowd, 0.04);
+  assert.match(card.verdict, /free calls beat the money market over 2/);
+  const { code, tokens } = await setup("football");
+  await lobby.mutate(code, (x, now) => lobby.openMarket(x, now));
+  await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[0]), 0.9, now));
+  const l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  assert.ok(Math.abs(l.scoreEntries!.at(-1)!.crowd! - 0.9) < 1e-9);
+});

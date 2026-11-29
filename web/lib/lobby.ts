@@ -858,6 +858,8 @@ function recordScore(l: Lobby, m: Market, outcome: Side): void {
   const priced = !!l.gemini?.events.some((e) => e.contracts.some((c) => c.prob !== null));
   (l.scoreEntries ??= []).push({
     room, model: m.model ?? null, gemini: m.gemini?.prob ?? null, outcome: outcome === "yes" ? 1 : 0, ...(mapped ? { geminiUnpriced: !priced } : {}),
+    // The crowd's calls on this question (scored just before, in scoreRoomCalls).
+    ...(m.callRound && m.callRound.text === m.text && m.callRound.crowd !== null ? { crowd: m.callRound.crowd } : {}),
   });
 }
 

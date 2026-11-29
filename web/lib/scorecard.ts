@@ -15,12 +15,16 @@ export interface ScoreEntry {
   outcome: 0 | 1;
   /** The game has a Gemini market but Gemini never priced it (listed, never traded): nothing to compare. */
   geminiUnpriced?: boolean;
+  /** "Your call": the crowd's log-pooled call (lib/calls.ts), when anyone called; null or missing otherwise. */
+  crowd?: number | null;
 }
 
 export interface Scorecard {
   room: number | null;
   model: number | null;
   gemini: number | null;
+  /** The crowd's free calls, on the questions anyone called (null when nobody did). */
+  crowd?: number | null;
   n: number;
   verdict: string;
   /**
@@ -50,6 +54,9 @@ export function buildScorecard(entries: ScoreEntry[]): Scorecard {
   const room = brier(entries.map((e) => ({ p: e.room, o: e.outcome })));
   const model = brier(withModel.map((e) => ({ p: e.model as number, o: e.outcome })));
   const gemini = brier(withGemini.map((e) => ({ p: e.gemini as number, o: e.outcome })));
+  const withCrowd = entries.filter((e) => typeof e.crowd === "number");
+  const crowd = brier(withCrowd.map((e) => ({ p: e.crowd as number, o: e.outcome })));
+  const roomC = brier(withCrowd.map((e) => ({ p: e.room, o: e.outcome })));
   // Compare like with like: the room against the model on the questions the model priced.
   const roomM = brier(withModel.map((e) => ({ p: e.room, o: e.outcome })));
   const roomG = brier(withGemini.map((e) => ({ p: e.room, o: e.outcome })));
@@ -77,6 +84,15 @@ export function buildScorecard(entries: ScoreEntry[]): Scorecard {
   } else if (n && entries.some((e) => e.geminiUnpriced === false)) {
     verdict += ` Gemini priced none of the ${n} questions.`;
   }
+  // Wisdom of crowds vs the market: the free calls against the room's money price, on the questions anyone called.
+  if (withCrowd.length >= 2 && crowd !== null && roomC !== null) {
+    const c = withCrowd.length;
+    verdict += Math.abs(crowd - roomC) < 0.005
+      ? ` The free calls and the market were level over ${c}.`
+      : crowd < roomC
+        ? ` The free calls beat the money market over ${c}.`
+        : ` The money market beat the free calls over ${c}.`;
+  }
   const hist: Resolved[] = [];
   let sq = 0;
   let nb = 0;
@@ -91,7 +107,7 @@ export function buildScorecard(entries: ScoreEntry[]): Scorecard {
   }
   const w = hist.length ? hedgeWeights(hist, 3) : null;
   return {
-    room: r3(room), model: r3(model), gemini: r3(gemini), n: entries.length, verdict,
+    room: r3(room), model: r3(model), gemini: r3(gemini), crowd: r3(crowd), n: entries.length, verdict,
     blend: nb ? r3(sq / nb) : null,
     murphy: entries.length >= 5 ? (({ reliability, resolution, uncertainty }) => ({ reliability: r3(reliability)!, resolution: r3(resolution)!, uncertainty: r3(uncertainty)! }))(brierDecomposition(entries.map((e) => ({ p: e.room, o: e.outcome })), 5)) : null,
     weights: w ? { room: r3(w[0]!)!, model: r3(w[1]!)!, gemini: r3(w[2]!)! } : null,

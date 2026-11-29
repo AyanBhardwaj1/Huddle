@@ -807,13 +807,14 @@ export function CaptionBar({ text, id, speaking, source }: { text: string | null
 /** Brier bars: Room (brand), Model (ink), Gemini (hatched, ink ring). Shorter bar wins; the best gets a crown. */
 export function ScorecardPanel({ card, compact = false }: { card: Card; compact?: boolean }) {
   // A coin flip (0.25) sits at about 70% of the track; worse scores widen the scale so bars never clamp to a fake tie.
-  const worst = Math.max(0, ...[card.room, card.model, card.gemini].filter((v): v is number => typeof v === "number"));
+  const worst = Math.max(0, ...[card.room, card.model, card.gemini, card.crowd ?? null].filter((v): v is number => typeof v === "number"));
   const SCALE = Math.max(0.36, worst * 1.05);
   const bars = [
     { id: "room", label: "Room", v: card.room },
     { id: "model", label: "Model", v: card.model },
     { id: "gemini", label: "Gemini", v: card.gemini },
-  ] as const;
+    ...(typeof card.crowd === "number" ? [{ id: "crowd", label: "Calls", v: card.crowd } as const] : []),
+  ];
   const vals = bars.map((b) => b.v).filter((v): v is number => typeof v === "number");
   const best = vals.length > 1 ? Math.min(...vals) : null;
   return (

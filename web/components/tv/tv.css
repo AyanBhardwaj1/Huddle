@@ -648,3 +648,4 @@ body:has(.tvk) { background: #000; overflow: hidden; }
 .tv-callers-streak { font-size: 0.8125rem; font-weight: 700; color: var(--k-gold); }
 .tv-callers-pts.is-down { color: var(--k-no); }
 .tv-calls-prompt { margin-top: 0.75rem; padding: 0.875rem 1rem; border-radius: var(--k-r-tile, 14px); background: var(--k-canvas-deep); box-shadow: inset 0 0 0 1px var(--k-rule); font-size: 1.125rem; color: var(--ink-2); }
+.tv-bar-fill.crowd { background: var(--k-gold); }
