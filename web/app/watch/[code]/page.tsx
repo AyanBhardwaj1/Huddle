@@ -209,13 +209,15 @@ export default function WatchPage() {
       <>
         {m && showResult && m.mode !== "calls" ? (
           <section className="hd-rise tv-card tv-chart-card"><PriceChart key={marketKey} m={m} /></section>
-        ) : l.scorecard && l.scorecard.n > 0 ? (
+        ) : l.scorecard && l.scorecard.n > 0 && !(live && l.mode !== "calls" && (l.callers?.length ?? 0) > 0) ? (
           <section className="hd-rise tv-card"><ScorecardPanel card={l.scorecard} compact /></section>
         ) : null}
         {m && live && m.mode === "h2h" && <OffersCard m={m} />}
         {m && (live || showResult) && m.ladder && <LadderCard ladder={m.ladder} settles={!!m.scoreSettles} />}
         {l.game?.livePick && !(m && live && m.ladder) && <LiveNowCard max={m && live ? 2 : 4} />}
-        {l.mode !== "calls" && <Leaderboard players={players} max={m && live && m.mode === "h2h" ? 4 : showResult ? 5 : 7} />}
+        {/* While a question is live and the room has callers, the scorecard steps aside (it is back between
+            questions, on phones and at the end) so the money board and the callers both fit on the TV. */}
+        {l.mode !== "calls" && <Leaderboard players={players} max={m && live && m.mode === "h2h" ? 4 : (l.callers?.length ?? 0) > 0 ? 5 : showResult ? 5 : 7} />}
         <CallersCard l={l} m={m ?? null} phase={l.phase} />
         {/* The board layout puts Last one standing on the stage, the reveal and the callers card instead. */}
         {layout !== "board" && <SurvivorCard l={l} m={m ?? null} phase={l.phase} />}
