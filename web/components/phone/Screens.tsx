@@ -352,7 +352,8 @@ export function Header({ l, onMoney }: { l: Lobby; onMoney: () => void }) {
             </div>
           )}
         </div>
-        {l.mode === "calls" ? (
+        {/* Calls only, unless this player still has money in from before a mode switch (so they can cash out). */}
+        {l.mode === "calls" && me.balance <= 0 ? (
           <div className="ph-top-money">
             <div className="ph-balance ph-balance-static">
               <span className="ph-balance-col">

@@ -22,6 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
 
     const lobby = await getLobby(code, { gemini: false });
     if (!lobby) throw new ApiError(404, "Lobby not found");
+    if (lobby.mode === "calls") throw new ApiError(400, "Calls only tonight: no money needed");
     const mode = lobbyMoneyMode(lobby);
     if (mode === "demo") {
       let credited = 0;

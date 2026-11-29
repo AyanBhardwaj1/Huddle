@@ -852,14 +852,16 @@ function winnersOf(l: Lobby, m: Market, outcome: Side): { name: string; cents: n
 }
 
 function recordScore(l: Lobby, m: Market, outcome: Side): void {
-  const room = m.priceAtLock ?? yesPrice(m);
+  // Calls only: no market, so the room's forecast is its pooled calls (or the opening prior when nobody called).
+  const crowdNow = m.callRound && m.callRound.text === m.text ? m.callRound.crowd : null;
+  const room = modeOf(m) === "calls" ? crowdNow ?? m.priceAtLock ?? yesPrice(m) : m.priceAtLock ?? yesPrice(m);
   // Games with a Gemini market say whether Gemini priced it at all, so the verdict can tell "not comparable" apart.
   const mapped = !!geminiConfigFor(getGame(l.gameId));
   const priced = !!l.gemini?.events.some((e) => e.contracts.some((c) => c.prob !== null));
   (l.scoreEntries ??= []).push({
     room, model: m.model ?? null, gemini: m.gemini?.prob ?? null, outcome: outcome === "yes" ? 1 : 0, ...(mapped ? { geminiUnpriced: !priced } : {}),
     // The crowd's calls on this question (scored just before, in scoreRoomCalls).
-    ...(m.callRound && m.callRound.text === m.text && m.callRound.crowd !== null ? { crowd: m.callRound.crowd } : {}),
+    ...(crowdNow !== null && modeOf(m) !== "calls" ? { crowd: crowdNow } : {}),
   });
 }
 
@@ -920,7 +922,8 @@ export async function maybeAskAi(code: string, caller: AiCaller = askClaude): Pr
 function scoreRoomCalls(l: Lobby, m: Market, outcome: Side): void {
   const calls = m.calls;
   if (!calls || !Object.keys(calls).length) return;
-  const market = m.priceAtLock ?? yesPrice(m);
+  // Calls only has no trading, so its "price" is just the opening prior: no "beat the room's price" there.
+  const market = modeOf(m) === "calls" ? null : m.priceAtLock ?? yesPrice(m);
   const pts = scoreCalls((l.calls ??= {}), calls, outcome === "yes" ? 1 : 0, market);
   m.callRound = {
     text: m.text, outcome, market, crowd: crowdCall(Object.entries(calls).filter(([id]) => id !== AI_ID).map(([, c]) => c.p)),
@@ -1787,7 +1790,7 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
                   ranked: Object.entries(m.callRound.calls)
                     .map(([id, c]) => ({ name: name(id), p: c.p, pts: c.pts }))
                     .sort((a, b) => b.pts - a.pts)
-                    .slice(0, 8),
+                    .slice(0, 40),
                 }
               : null,
           },

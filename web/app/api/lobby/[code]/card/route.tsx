@@ -6,6 +6,7 @@ import { getLobby } from "@/lib/lobby";
 import { getGame } from "@/lib/games";
 import { callBoard } from "@/lib/calls";
 import { AI_ID, AI_NAME } from "@/lib/ai";
+import { rateLimit } from "@/lib/ratelimit";
 import { MARK_BODIES, MARK_GREEN, MARK_HEADS } from "@/components/huddle/Mark";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +18,16 @@ const RED = "#FF5148";
 
 export async function GET(req: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
+  // Each card is an image render: the host group's per-address limit keeps a loop from hammering it.
+  try {
+    await rateLimit(req, "host");
+  } catch {
+    return new Response("Slow down", { status: 429 });
+  }
   const pid = new URL(req.url).searchParams.get("p") ?? "";
   const l = await getLobby(code, { gemini: false }).catch(() => null);
-  const p = l?.players[pid];
+  // Own keys only ("__proto__" and friends are not players).
+  const p = l && Object.prototype.hasOwnProperty.call(l.players, pid) ? l.players[pid] : undefined;
   if (!l || !p) return new Response("Not found", { status: 404 });
   const game = getGame(l.gameId);
   const rec = l.calls?.[pid];

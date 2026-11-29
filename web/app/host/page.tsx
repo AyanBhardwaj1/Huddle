@@ -442,7 +442,7 @@ function JoinPanel({ s, joinUrl }: { s: KioskScreen; joinUrl: string }) {
               <li key={p.name}>
                 <span className="hs-av" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span>
                 <span className="hs-name">{p.name}</span>
-                <span className="hd-num hs-cash">{p.deposited > 0 ? `$${(p.deposited / 100).toFixed(2)}` : "no money yet"}</span>
+                <span className="hd-num hs-cash">{p.deposited === undefined ? "" : p.deposited > 0 ? `$${(p.deposited / 100).toFixed(2)}` : "no money yet"}</span>
               </li>
             ))}
           </ul>

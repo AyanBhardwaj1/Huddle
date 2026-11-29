@@ -64,6 +64,7 @@ export function pushCaption(l: Lobby, text: string, say: string, kind: string, n
 /** A phone parks a bet; the box shows it and an NFC tap on the box (/k/<kiosk>) or "Confirm here" places it. */
 export function placePending(l: Lobby, p: Player, side: Side, cents: number, now: number): HwPending {
   if (l.phase !== "open" || !l.market) throw new HwError("Trading is closed");
+  if (l.market.mode === "calls") throw new HwError("Calls only tonight: make your call instead");
   if (side !== "yes" && side !== "no") throw new HwError("Pick YES or NO");
   if (!Number.isInteger(cents) || cents < 25 || cents > 5000) throw new HwError("Pick between $0.25 and $50.00");
   if (p.balance < cents) throw new HwError("Not enough balance. Add money first.");

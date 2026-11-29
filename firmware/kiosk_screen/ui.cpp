@@ -2200,9 +2200,12 @@ static void drawEnded(const Screen &s, const NetStatus &st) {
       if (k) textFit(F_B3, HX + 80, 180, HW - 80, also, P.ink2);
     }
     char m[16];
-    fmtMoney(w0.cents, m, sizeof(m));
+    if (w0.label[0]) strlcpy(m, w0.label, sizeof(m));  // Calls only: "+148 pts"
+    else fmtMoney(w0.cents, m, sizeof(m));
     text(F_N2, HX - 2, 262, m, P.ink);
-    if (w0.has2 && w0.extra != 0) {
+    if (w0.label[0]) {
+      text(F_B2, HX, 297, "call points", P.muted);
+    } else if (w0.has2 && w0.extra != 0) {
       char pl[16];
       fmtMoney(w0.extra, pl, sizeof(pl), true);
       uint16_t c = w0.extra > 0 ? P.yes : P.no;
@@ -2248,9 +2251,10 @@ static void drawEnded(const Screen &s, const NetStatus &st) {
     textCenter(F_N4, LX + 12, ry + 32, rk, lead ? P.gold : P.muted);
     avatar(LX + 46, ry + rowH / 2, 15, p.name);
     char m[16];
-    fmtMoney(p.cents, m, sizeof(m));
+    if (p.label[0]) strlcpy(m, p.label, sizeof(m));
+    else fmtMoney(p.cents, m, sizeof(m));
     char pl[16] = "";
-    if (p.has2 && p.extra != 0) fmtMoney(p.extra, pl, sizeof(pl), true);
+    if (!p.label[0] && p.has2 && p.extra != 0) fmtMoney(p.extra, pl, sizeof(pl), true);
     int plw = pl[0] ? textW(F_B2, pl) + 14 : 0;
     int mw = textW(F_N4, m);
     textFit(F_B1, LX + 70, ry + 32, LW - 70 - mw - plw - 14, p.name, P.ink);

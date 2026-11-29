@@ -468,7 +468,7 @@ export default function PhonePage() {
                   <Waiting l={l} />
                 )}
                 <ParkedCard l={l} />
-                {me.balance <= 0 && !live && (
+                {me.balance <= 0 && !live && l.mode !== "calls" && (
                   <button className="hd-btn hd-btn-secondary hd-btn-block" onClick={() => setMoneyOpen(true)}>
                     <Icon name="plus" size={18} /> Add money to play
                   </button>
@@ -607,15 +607,16 @@ function RealityCheck({ code, joinedAt, staked, net, onLimit }: { code: string; 
   }, []);
   const hours = Math.floor((now - joinedAt) / 3_600_000);
   const key = `huddle:reality:${code}`;
-  const [seen, setSeen] = useState(0);
+  // null until this phone's dismissals are read, so the check never flashes on a reload.
+  const [seen, setSeen] = useState<number | null>(null);
   useEffect(() => {
     try {
       setSeen(Number(localStorage.getItem(key) ?? 0));
     } catch {
-      /* private mode */
+      setSeen(0); /* private mode */
     }
   }, [key]);
-  if (hours < 1 || seen >= hours) return null;
+  if (seen === null || hours < 1 || seen >= hours) return null;
   const dismiss = () => {
     setSeen(hours);
     try {

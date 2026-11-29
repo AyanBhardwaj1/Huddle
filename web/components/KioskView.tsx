@@ -489,7 +489,7 @@ function Select({ s, onTouch, fresh }: Ctx) {
 
 function Lobby({ s, onTouch, pending, fresh }: Ctx) {
   const roster = s.roster ?? (s.players ?? []).map((p) => ({ name: p, cents: 0, deposited: -1 }));
-  const pot = s.pot ?? roster.reduce((a, p) => a + Math.max(0, p.deposited), 0);
+  const pot = s.pot ?? roster.reduce((a, p) => a + Math.max(0, p.deposited ?? 0), 0);
   const calls = s.calls ?? s.buttons.filter((b) => b.id.startsWith("moment:")).map((b) => ({ ...b, enabled: true }));
   const start = s.buttons.find((b) => b.id === "start");
   const cancel = s.buttons.find((b) => b.id === "cancel");
@@ -550,7 +550,7 @@ function Lobby({ s, onTouch, pending, fresh }: Ctx) {
             </div>
           )}
           {roster.map((p, i) => {
-            const amt = p.deposited === 0 ? "adding..." : p.deposited > 0 ? money(p.cents) : "";
+            const amt = p.deposited === undefined ? "" : p.deposited === 0 ? "adding..." : p.deposited > 0 ? money(p.cents ?? 0) : "";
             return (
               <div key={p.name + i} className="hk-abs hk-row hk-lift hk-slide-r" style={{ left: 6 + (i % 2) * (colW + 10), top: Math.floor(i / 2) * 60, width: colW, height: 52 }}>
                 <Avatar name={p.name} cx={26} cy={26} r={17} />

@@ -1228,3 +1228,22 @@ test("scorecard: the crowd's free calls sit next to the room's money price", asy
   const l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
   assert.ok(Math.abs(l.scoreEntries!.at(-1)!.crowd! - 0.9) < 1e-9);
 });
+
+test("Calls only: no market means no 'beat the room', the scorecard's room is the crowd, the box shows names and calls", async () => {
+  const { code, kiosk, tokens } = await setup("football");
+  await lobby.mutate(code, (x) => lobby.setMode(x, "calls"));
+  let s = await kioskScreen(kiosk, "http://x");
+  await lobby.mutate(code, (x, now) => lobby.openMarket(x, now));
+  await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[0]), 0.9, now));
+  let l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  assert.equal(l.calls![l.order[0]]!.beat, 0, "no market price to beat");
+  const e = l.scoreEntries!.at(-1)!;
+  assert.ok(Math.abs(e.room - 0.9) < 1e-9 && e.crowd === undefined, "the room's forecast is its calls");
+  s = await kioskScreen(kiosk, "http://x");
+  assert.equal(s.screen, "result");
+  assert.match(s.traded ?? "", /Calls only/);
+  assert.equal(s.winners?.[0]?.label, "+96 pts");
+  l = await lobby.mutate(code, (x, now) => lobby.endSession(x, now));
+  s = await kioskScreen(kiosk, "http://x");
+  assert.equal(s.leaderboard?.[0]?.label, "+96 pts");
+});

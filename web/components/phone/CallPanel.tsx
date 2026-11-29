@@ -13,11 +13,13 @@ export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: bool
   const calls = m.calls;
   const open = l.phase === "open";
   const mine = calls?.mine ?? null;
-  const [v, setV] = useState<number>(Math.round((mine ?? m.yesCents / 100) * 100));
+  // Start at the room's price, or at 50% in Calls only (where that "price" is only the opening prior).
+  const start = m.mode === "calls" ? 50 : m.yesCents;
+  const [v, setV] = useState<number>(mine !== null ? Math.round(mine * 100) : start);
   const [saving, setSaving] = useState(false);
   // A new question (or ladder leg) starts the slider at the room's price.
   useEffect(() => {
-    if (mine === null) setV(m.yesCents);
+    if (mine === null) setV(start);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [m.text]);
   if (!calls) return null;
@@ -82,9 +84,11 @@ export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: bool
               Claude <b className="hd-num">{pct(calls.ai.p)}</b>
             </span>
           )}
-          <span>
-            Room <b className="hd-num">{m.yesCents}%</b>
-          </span>
+          {m.mode !== "calls" && (
+            <span>
+              Room <b className="hd-num">{m.yesCents}%</b>
+            </span>
+          )}
         </p>
         {calls.ai?.why && <p className="ph-hint">Claude: “{calls.ai.why}”</p>}
       </section>

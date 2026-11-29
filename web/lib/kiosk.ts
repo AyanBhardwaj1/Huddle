@@ -62,6 +62,7 @@ import { losersOf, openValues, standings } from "./standings";
 import type { Game, Lobby, MarketMode } from "./types";
 import { hwKioskFields, type HwKioskFields } from "./hw";
 import { AI_ID } from "./ai";
+import { callBoard } from "./calls";
 
 // ---------------------------------------------------------------- "Call it!" moments
 // The room slams these on the box when something happens on TV; each opens a quick market on that moment.
@@ -136,7 +137,7 @@ export interface KioskScreen extends HwKioskFields {
   score?: KioskScore;
   caption?: { id: number; text: string } | null;
   cards?: KioskCard[];
-  roster?: { name: string; cents: number; deposited: number }[];
+  roster?: { name: string; cents?: number; deposited?: number }[];
   pot?: number;
   calls?: { id: string; label: string; enabled: boolean }[];
   volume?: number;
@@ -152,7 +153,7 @@ export interface KioskScreen extends HwKioskFields {
   losers?: { name: string; cents: number; label?: string }[];
   lockYes?: number | null;
   /** Best first (lib/standings.ts). rank is shared on a tie; lead is true only for a sole leader. */
-  leaderboard?: { name: string; cents: number; pnl: number; rank?: number; lead?: boolean }[];
+  leaderboard?: { name: string; cents: number; pnl: number; rank?: number; lead?: boolean; label?: string }[];
   scorecard?: { room: number | null; model: number | null; gemini: number | null; n: number; verdict: string };
   /** Pages (market, locked, result): the odds graph, the odds board, standings. See the contract at the top. */
   chart?: KioskChart;
@@ -677,7 +678,8 @@ function extrasCore(l: Lobby | null): Partial<KioskScreen> {
   if (l.phase === "lobby") {
     return {
       ...base,
-      roster: players.map((p) => ({ name: kn(p.name), cents: p.balance, deposited: p.deposited })),
+      // Calls only: names alone (no "adding..." or amounts on a night without money).
+      roster: players.map((p) => (l.mode === "calls" ? { name: kn(p.name) } : { name: kn(p.name), cents: p.balance, deposited: p.deposited })),
       pot: players.reduce((a, p) => a + p.deposited, 0),
       calls: lobbyCalls(l, players.length ? callsOf(l) : []),
     };
@@ -730,8 +732,13 @@ function extrasCore(l: Lobby | null): Partial<KioskScreen> {
     };
   }
   const open = openValues(l);
-  const board = standings(players.map((p) => ({ ...p, open: open[p.id] ?? 0 })))
-    .map((p) => ({ name: kn(p.name), cents: p.worth, pnl: p.worth - p.deposited, rank: p.rank, lead: p.lead }));
+  const board = l.mode === "calls"
+    // Calls only: the callers board, points as the row's label (firmware with label support).
+    ? callBoard(l.calls ?? {}, (id) => (id === AI_ID ? "Claude" : l.players[id]?.name ?? "?")).map((r, i) => ({
+        name: kn(r.name), cents: 0, pnl: 0, rank: i + 1, lead: i === 0, label: `${r.pts > 0 ? "+" : ""}${r.pts} pts`,
+      }))
+    : standings(players.map((p) => ({ ...p, open: open[p.id] ?? 0 })))
+      .map((p) => ({ name: kn(p.name), cents: p.worth, pnl: p.worth - p.deposited, rank: p.rank, lead: p.lead }));
   const sc = buildScorecard(l.scoreEntries ?? []);
   return { ...base, leaderboard: board, scorecard: { room: sc.room, model: sc.model, gemini: sc.gemini, n: sc.n, verdict: k(sc.verdict) } };
 }
@@ -953,8 +960,10 @@ async function kioskScreenV1(kioskId: string, baseUrl: string, l: Lobby | null):
   return {
     screen: "ended", kiosk: kioskId, color: "gray", footer: footerL,
     title: "Session over",
-    subtitle: "Tap your phone on the box to collect your winnings",
-    lines: board.slice(0, 6).map((p) => k(`${p.rank}.  ${kn(p.name)}  ${usd(p.worth)}`)),
+    subtitle: l.mode === "calls" ? "Thanks for playing. Sharpest callers:" : "Tap your phone on the box to collect your winnings",
+    lines: l.mode === "calls"
+      ? callBoard(l.calls ?? {}, (id) => (id === AI_ID ? "Claude" : l.players[id]?.name ?? "?")).slice(0, 6).map((r, i) => k(`${i + 1}.  ${kn(r.name)}  ${r.pts > 0 ? "+" : ""}${r.pts} pts`))
+      : board.slice(0, 6).map((p) => k(`${p.rank}.  ${kn(p.name)}  ${usd(p.worth)}`)),
     buttons: [{ id: "new", label: "New game", style: "yes" }],
   };
 }
