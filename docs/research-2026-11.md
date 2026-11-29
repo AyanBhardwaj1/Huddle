@@ -90,6 +90,12 @@ the joint, not the product), the parlay slip on `/live`, live micro-moments that
   [which tools work](https://europeangaming.eu/portal/latest-news/2025/08/13/189190/which-responsible-gambling-tools-actually-work-in-2025/)).
   Micro-betting brings extra obligations ([SOFTSWISS](https://www.softswiss.com/?p=337086)).
 
+**Built (game formats):** **Last one standing**, the office survivor-pool format applied to every question of a
+night rather than one pick a week: each free call doubles as a pick, wrong or missing picks knock you out, the
+"everyone out at once means nobody is out" rule keeps a round alive, and the last one in is crowned on the TV, the
+phones, the share card and the box. It costs nothing and rides on the same proper-scored calls, so a player can
+play for survival and for calibration at once.
+
 **Built:** the room is the social layer (a TV, a box and friends' phones, not a public feed), plus streaks, a
 callers board and a share card; "Tonight's limit" (lower now, raise after ten minutes); Calls only for groups
 that want no money at all.
