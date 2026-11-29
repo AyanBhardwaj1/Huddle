@@ -13,8 +13,8 @@ export async function POST(req: Request) {
   const body = await readBody(req);
   const kiosk = normKiosk((body.kiosk as string) ?? new URL(req.url).searchParams.get("kiosk"));
   try {
-    await rateLimit(req, "host");
     checkKioskKey(req);
+    await rateLimit(req, "host");
     const id = String(body.id ?? "");
     const screen = await kioskTouch(kiosk, id, baseUrl(req));
     const mode = parseMode(body.mode);

@@ -9,7 +9,7 @@ import {
 } from "@/components/huddle";
 import {
   SIDE, lockClock, modeOf, momentLabel, myResult, offerPreview, offerTerms, other, perDollar, stakeReturn,
-  type Lobby, type MarketMode, type Mkt, type Side,
+  type Lobby, type MarketMode, type Mkt, type Side, serverClock, setServerClock,
 } from "./derive";
 import { InlineError, Money, cx, d } from "./ui";
 import { LadderPanel } from "./LadderPanel";
@@ -38,6 +38,8 @@ const ODDS = [1.5, 2, 3];
 type Flow = (from: Element | null) => void;
 
 export function MarketCard({ l, m, serverNow, actions }: { l: Lobby; m: Mkt; serverNow: number; actions: Actions }) {
+  // pm-AMM previews depend on the time left: price them on the server's clock, not this phone's.
+  setServerClock(serverNow);
   const mode = modeOf(m);
   const phase = l.phase;
   const cd = phase === "open" ? lockClock(m, serverNow) : null;
@@ -453,8 +455,8 @@ function KellyHint({ side, m, balance }: { side: Side; m: Mkt; balance: number }
     : m.pm
       ? kellyWith(belief, balance / 100, {
           priceYes: m.priceYes,
-          sharesFor: (sd, d) => PM.sharesFor(m.pm!, sd, d, Date.now()),
-          priceAfter: (sd, d) => PM.buy(m.pm!, sd, d, Date.now()).price,
+          sharesFor: (sd, d) => PM.sharesFor(m.pm!, sd, d, serverClock()),
+          priceAfter: (sd, d) => PM.buy(m.pm!, sd, d, serverClock()).price,
         }, 0.5)
       : kellyLmsr(belief, balance / 100, m.yesShares, m.noShares, m.b, 0.5);
   const pct = Math.round(belief * 100);

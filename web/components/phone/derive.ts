@@ -51,6 +51,13 @@ export function lockClock(m: Mkt, serverNow: number) {
 }
 
 /** What a stake returns if `side` wins (cents), or null when it cannot be priced. */
+/** The server's clock as this phone sees it (the market card sets the offset on every render). */
+let clockSkew = 0;
+export function setServerClock(serverNow: number): void {
+  if (Number.isFinite(serverNow)) clockSkew = serverNow - Date.now();
+}
+export const serverClock = () => Date.now() + clockSkew;
+
 export function stakeReturn(m: Mkt, side: Side, cents: number): number | null {
   const mode = modeOf(m);
   if (mode === "pool") {
@@ -65,7 +72,7 @@ export function stakeReturn(m: Mkt, side: Side, cents: number): number | null {
   }
   if (mode === "market" && m.pm) {
     // Called moments: the pm-AMM (its depth depends on the time left, so this is "about": it shrinks toward the lock).
-    const shares = pmShares(m.pm, side, cents / 100, Date.now());
+    const shares = pmShares(m.pm, side, cents / 100, serverClock());
     return Number.isFinite(shares) ? Math.floor(shares * 100) : null;
   }
   if (mode === "market" && m.ls) {

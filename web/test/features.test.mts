@@ -1195,3 +1195,20 @@ test("Calls only: a mode with no money; buying is refused, calls are the game", 
   assert.ok(MODE_CHOICES.includes("calls"));
   assert.ok(kioskScreen);
 });
+
+test("spending cap: refunds (a void, an unmatched offer) give the room back", async () => {
+  const { code, tokens } = await setup("football");
+  await lobby.mutate(code, (x, now) => lobby.openMarket(x, now));
+  await lobby.mutate(code, (x, now) => void lobby.setCap(lobby.requirePlayer(x, tokens[0]), 300, now));
+  await lobby.mutate(code, (x, now) => void lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 300, now));
+  let l = await lobby.mutate(code, (x, now) => lobby.voidMarket(x, "test", now));
+  assert.equal(l.players[l.order[0]]!.staked, 0, "a voided stake is refunded and no longer counts");
+  // Head to head: an offer nobody takes comes back at the lock.
+  await lobby.mutate(code, (x) => lobby.setMode(x, "h2h"));
+  await lobby.mutate(code, (x, now) => lobby.openMarket(x, now));
+  await lobby.mutate(code, (x, now) => void lobby.makeOffer(x, lobby.requirePlayer(x, tokens[0]), "yes", 300, 2, now));
+  await assert.rejects(lobby.mutate(code, (x, now) => void lobby.makeOffer(x, lobby.requirePlayer(x, tokens[0]), "yes", 100, 2, now)), /limit/);
+  l = await lobby.mutate(code, (x, now) => lobby.lockMarket(x, now));
+  assert.equal(l.players[l.order[0]]!.staked, 0);
+  assert.equal(totalMoney(l), deposited(l));
+});

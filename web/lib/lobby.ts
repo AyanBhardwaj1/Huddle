@@ -27,6 +27,7 @@ import * as PM from "./micro/pmamm";
 import { periodTag, settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
 import { calibration, callBoard, crowdCall, normCall, scoreCalls } from "./calls";
 import { AI_ID, AI_NAME, aiEnabled, askClaude, type AiCaller } from "./ai";
+import { after } from "next/server";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
 import { MARKET_MODES } from "./types";
 import { lobbyMoneyMode, moneyLocked, MONEY_OFFERED } from "./money";
@@ -565,8 +566,8 @@ export async function getLobby(code: string, opts: { gemini?: boolean } = {}): P
     }, g);
   }
   // Claude's call on a newly opened question (fire and forget: a poll never waits on the AI).
-  if (opts.gemini !== false && l.phase === "open" && l.market && l.market.aiAsked?.text !== l.market.text && aiEnabled()) {
-    void maybeAskAi(code);
+  if (opts.gemini !== false && l.phase === "open" && l.market && l.market.aiAsked?.text !== l.market.text && modeOf(l.market) !== "h2h" && aiEnabled()) {
+    background(() => maybeAskAi(code));
   }
   if (stale || tick(l, Date.now(), true)) return mutate(code, () => {}, g);
   return l;
@@ -784,7 +785,10 @@ function releaseOffers(l: Lobby, m: Market): void {
     o.open = false;
     const left = o.cents - o.filled;
     const p = l.players[o.by];
-    if (left > 0 && p) p.balance += left;
+    if (left > 0 && p) {
+      p.balance += left;
+      unstake(p, left);
+    }
   }
 }
 
@@ -822,6 +826,7 @@ function settle(l: Lobby, m: Market, outcome: Side | null, now: number): Record<
     if (cents > 0 && p) {
       p.balance += cents;
       paid += cents;
+      if (!outcome) unstake(p, cents); // a refund gives back room under the spending cap
     } else delete pay[pid];
   }
   l.housePnl += moneyIn - paid;
@@ -1107,6 +1112,19 @@ function linesOf(bug: NonNullable<Market["scoreRef"]>["bug"] | undefined): strin
   return ls.home.map((h, i) => `${periodTag(bug.league, i, ls.home.length, bug.display)} ${ls.away[i] ?? 0}-${h}`).join("  ·  ");
 }
 
+/**
+ * Run work after the response when the platform supports it (Next's after(): serverless keeps the function alive
+ * for it), else as a plain background promise (tests, scripts). Never throws.
+ */
+function background(fn: () => Promise<void>): void {
+  const run = () => fn().catch((e) => console.error("[background]", e instanceof Error ? e.message : e));
+  try {
+    after(run);
+  } catch {
+    void run();
+  }
+}
+
 /** Settlement rules from a request: one valid rule per leg, or none at all. */
 function legRules(raw: unknown, n: number): LegRule[] | undefined {
   if (!Array.isArray(raw) || raw.length !== n) return undefined;
@@ -1223,7 +1241,7 @@ export function buyLadder(l: Lobby, p: Player, target: string, cents: number, no
   if (l.phase !== "open" || !l.market) throw new ApiError(400, "Trading is closed");
   const m = l.market;
   if (!m.ladder) throw new ApiError(400, "This question has no ladder");
-  checkStake(p, cents);
+  checkStake(p, cents, now);
   const before = yesPrice(m);
   let r: ReturnType<typeof ladders.ladderBuy>;
   try {
@@ -1430,6 +1448,11 @@ function checkCap(p: Player, cents: number, now: number): void {
   if (cents > left) throw new ApiError(400, left > 0 ? `That passes the ${usd(cap)} limit you set for tonight: ${usd(left)} left` : `You've reached the ${usd(cap)} limit you set for tonight`);
 }
 
+/** A refunded stake no longer counts toward the spending cap. */
+function unstake(p: Player, cents: number): void {
+  p.staked = Math.max(0, (p.staked ?? 0) - cents);
+}
+
 /** Take a stake out of the balance and count it toward the spending cap. */
 function charge(p: Player, cents: number): void {
   p.balance -= cents;
@@ -1466,7 +1489,7 @@ export function buy(l: Lobby, p: Player, side: Side, cents: number, now: number)
     pos[side] += r.shares;
     return { shares: r.shares, priceAfter: yesPrice(m) };
   }
-  checkStake(p, cents);
+  checkStake(p, cents, now);
   const before = yesPrice(m);
   const volumeBefore = m.volume;
   let shares: number;
@@ -1518,7 +1541,7 @@ export function makeOffer(l: Lobby, p: Player, side: Side, cents: number, odds: 
   if (modeOf(m) !== "h2h") throw new ApiError(400, "Offers are only for head-to-head questions");
   if (side !== "yes" && side !== "no") throw new ApiError(400, "Pick YES or NO");
   if (!Number.isFinite(odds) || odds < MIN_ODDS || odds > MAX_ODDS) throw new ApiError(400, `Odds must be between ${MIN_ODDS} and ${MAX_ODDS}`);
-  checkStake(p, cents);
+  checkStake(p, cents, now);
   const offers = (m.offers ??= []);
   if (offers.filter((o) => o.open).length >= 30) throw new ApiError(400, "Too many open offers");
   const o: Offer = { id: rid(3), by: p.id, name: p.name, side, cents, filled: 0, odds: roundOdds(odds), open: true, at: now };
@@ -1539,13 +1562,13 @@ export function takeOffer(l: Lobby, p: Player, offerId: string, cents: number, n
   if (!Number.isInteger(cents) || cents < 1) throw new ApiError(400, "Enter an amount");
   // Partial takes: fill up to what the taker has (CONTRACT "Partial takes OK"); refuse only an empty balance.
   if (p.balance < 1) throw new ApiError(400, "Not enough balance. Add money first.");
-  checkCap(p, Math.min(cents, p.balance), now);
   let fill;
   try {
     fill = fillOffer(o, Math.min(cents, p.balance));
   } catch (e) {
     throw new ApiError(400, e instanceof Error ? e.message : "Could not take that offer");
   }
+  checkCap(p, fill.takerCents, now);
   const before = yesPrice(m);
   charge(p, fill.takerCents);
   o.filled = fill.newFilled;
@@ -1794,7 +1817,11 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
           wallet: me.solanaAddress ? me.wallet ?? "own" : null,
           fauceted: !!me.fauceted,
           /** Spending cap for tonight (cents of stakes), what has been staked, and a raise waiting out its cooling-off. */
-          limit: { cap: me.cap ?? null, staked: me.staked ?? 0, pending: me.capPending ?? null },
+          limit: (() => {
+            // The cap in force now (a raise whose wait is over has applied), without changing the stored player.
+            const due = !!me.capPending && now >= me.capPending.at;
+            return { cap: due ? me.capPending!.cap : me.cap ?? null, staked: me.staked ?? 0, pending: due ? null : me.capPending ?? null };
+          })(),
         }
       : null,
   };

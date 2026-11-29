@@ -7,12 +7,13 @@ import { kvGet, kvSet } from "./store";
 /** Actions per window, per route group and per caller (player token, else IP). */
 export const LIMITS: Record<string, { n: number; ms: number }> = {
   trade: { n: 30, ms: 10_000 }, // buys, ladder bets, offers, takes, calls
-  join: { n: 12, ms: 60_000 }, // joins from one address (a room of friends shares one Wi-Fi)
-  host: { n: 30, ms: 10_000 }, // custom questions, moments, kiosk touches
+  join: { n: 60, ms: 60_000 }, // joins from one address (a whole party shares one Wi-Fi)
+  host: { n: 60, ms: 10_000 }, // custom questions, moments, kiosk touches (counted after the kiosk key check)
 };
 
-function callerOf(req: Request): string {
-  const token = req.headers.get("x-player-token");
+function callerOf(req: Request, group: string): string {
+  // Joins and host actions carry no player yet: an unchecked token would let anyone pick a fresh bucket per request.
+  const token = group === "trade" ? req.headers.get("x-player-token") : null;
   if (token) return `t:${token.slice(0, 64)}`;
   const ip = req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   return `ip:${ip.slice(0, 64)}`;
@@ -22,7 +23,7 @@ function callerOf(req: Request): string {
 export async function rateLimit(req: Request, group: keyof typeof LIMITS, now: number = Date.now()): Promise<void> {
   const lim = LIMITS[group]!;
   const win = Math.floor(now / lim.ms);
-  const key = `rl:${group}:${callerOf(req)}:${win}`;
+  const key = `rl:${group}:${callerOf(req, group)}:${win}`;
   let n = 0;
   try {
     n = Number((await kvGet(key)) ?? 0) + 1;

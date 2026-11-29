@@ -13,8 +13,9 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     if (e instanceof ApiError) return json({ error: e.message }, e.status);
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[api]", msg);
-    // Internal details stay in the logs in production; development shows them to help debugging.
-    return json({ error: process.env.NODE_ENV === "production" ? "Something went wrong. Try again." : msg || "Server error" }, 500);
+    // Many money errors (Solana, Coinbase) are plain Errors written for the player, so the message is shown, trimmed;
+    // the full detail stays in the log.
+    return json({ error: (msg || "Server error").split("\n")[0]!.slice(0, 200) }, 500);
   }
 }
 
