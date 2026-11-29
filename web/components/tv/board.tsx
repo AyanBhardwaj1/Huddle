@@ -802,6 +802,16 @@ export function SurvivorCard({ l, m, phase, stage = false }: { l: { survivor?: S
   const round = phase === "result" ? m?.calls?.round ?? null : null;
   const knocked = round?.knocked ?? [];
   const won = round?.won ?? null;
+  // On the stage once the question locks, the spread of calls needs the room: Last one standing shrinks to a line.
+  if (stage && phase !== "open") {
+    if (!s.live) return null;
+    return (
+      <p className="tv-in tv-survivor-strip" style={delay(760)}>
+        <Icon name="trophy" /> <b>Last one standing</b> · {s.alive.join(" · ")}
+        {s.aliveCount > s.alive.length ? ` +${s.aliveCount - s.alive.length}` : ""}
+      </p>
+    );
+  }
   return (
     <section className={`hd-rise tv-card tv-survivor${stage ? " is-stage" : ""}`} aria-labelledby="tv-survivor-h" style={delay(stage ? 760 : 300)}>
       <h2 id="tv-survivor-h" className="tv-card-title"><Icon name="trophy" /> Last one standing</h2>

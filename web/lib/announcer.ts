@@ -106,6 +106,15 @@ function variants(ev: CaptionEvent, p: Persona): string[] {
     }
     case "lock": {
       const at = ev.mode === "h2h" || ev.mode === "pool" || ev.mode === "calls" ? "" : ` YES closed at ${pct(ev.yesPct)}.`;
+      // Calls only: nobody bet anything.
+      if (ev.mode === "calls") {
+        const c: ByPersona = {
+          nfl: ["Locked! Calls are in.", "Window's closed. Calls are in.", "That's the whistle. Locked!"],
+          soccer: ["Locked! Calls are in.", "That's it, locked!", "Calls are closed. Here we go!"],
+          calm: ["Locked.", "Calls are closed.", "That's locked. Let's see."],
+        };
+        return c[p];
+      }
       const t: ByPersona = {
         nfl: [`Locked! Bets are in.${at}`, `Window's closed.${at}`, `That's the whistle. Locked!${at}`],
         soccer: [`Locked! No more bets.${at}`, `That's it, locked!${at}`, `Bets are closed. Here we go!${at}`],
