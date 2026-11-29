@@ -1039,6 +1039,13 @@ test("your call: free probability calls, scored with the Brier rule, crowd poole
   assert.equal(calls.normCall(62), 0.62);
   assert.equal(calls.normCall("0.004"), 0.01);
   assert.equal(calls.normCall("x"), null);
+  // Streaks: calls in a row on the right side of 50%.
+  const recs: Record<string, import("../lib/calls.ts").CallRecord> = {};
+  calls.scoreCalls(recs, { a: { p: 0.7 } }, 1, 0.5);
+  calls.scoreCalls(recs, { a: { p: 0.2 } }, 0, 0.5);
+  assert.equal(recs.a!.streak, 2);
+  calls.scoreCalls(recs, { a: { p: 0.5 } }, 1, 0.5);
+  assert.deepEqual([recs.a!.streak, recs.a!.best], [0, 2], "a 50% call breaks the streak");
   // Proper: the expected score is highest at your true belief (here 70%).
   const exp = (q: number) => 0.7 * calls.callPoints(q, 1) + 0.3 * calls.callPoints(q, 0);
   assert.ok(exp(0.7) > exp(0.9) && exp(0.7) > exp(0.5));

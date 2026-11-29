@@ -21,6 +21,9 @@ export interface CallRecord {
   beat: number;
   /** Latest scored calls, newest last (at most CALL_HISTORY). */
   last: { p: number; o: 0 | 1; pts: number }[];
+  /** Calls in a row on the right side of 50% (a 50% call breaks it), and the best run tonight. */
+  streak?: number;
+  best?: number;
 }
 
 export const CALL_MIN = 0.01;
@@ -65,6 +68,10 @@ export function scoreCalls(
     r.brier += brier(p, outcome);
     if (market !== null && brier(p, outcome) < brier(market, outcome)) r.beat += 1;
     r.last.push({ p, o: outcome, pts });
+    // Streak: the call leaned the right way (over 50% and YES, or under 50% and NO).
+    const right = (p > 0.5 && outcome === 1) || (p < 0.5 && outcome === 0);
+    r.streak = right ? (r.streak ?? 0) + 1 : 0;
+    r.best = Math.max(r.best ?? 0, r.streak);
     if (r.last.length > CALL_HISTORY) r.last.splice(0, r.last.length - CALL_HISTORY);
     out[id] = pts;
   }
@@ -95,9 +102,9 @@ export function calibration(last: CallRecord["last"]): { lo: number; hi: number;
 }
 
 /** The room's callers, best first: points, then fewer calls (sharper per call), then name. */
-export function callBoard(records: Record<string, CallRecord>, name: (id: string) => string): { id: string; name: string; pts: number; n: number; brier: number; beat: number }[] {
+export function callBoard(records: Record<string, CallRecord>, name: (id: string) => string): { id: string; name: string; pts: number; n: number; brier: number; beat: number; streak: number; best: number }[] {
   return Object.entries(records)
     .filter(([, r]) => r.n > 0)
-    .map(([id, r]) => ({ id, name: name(id), pts: r.pts, n: r.n, brier: r.brier / r.n, beat: r.beat }))
+    .map(([id, r]) => ({ id, name: name(id), pts: r.pts, n: r.n, brier: r.brier / r.n, beat: r.beat, streak: r.streak ?? 0, best: r.best ?? 0 }))
     .sort((a, b) => b.pts - a.pts || a.n - b.n || a.name.localeCompare(b.name));
 }

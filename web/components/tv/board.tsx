@@ -671,7 +671,7 @@ export function Leaderboard({ players, max = 5 }: { players: Player[]; max?: num
  * "Your call" on the TV: how many have called the open question, the crowd's pooled call next to the room's price
  * once trading locks, and the sharpest callers (points = Brier skill vs a coin flip; lib/calls.ts).
  */
-export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pts: number; n: number }[] }; m: M | null; phase: string }) {
+export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pts: number; n: number; streak?: number }[] }; m: M | null; phase: string }) {
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   const rows = (l.callers ?? []).slice(0, 3);
   const calls = m?.calls;
@@ -697,6 +697,7 @@ export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pt
             <li key={r.name + i} className="tv-in" style={delay(280 + i * 60)}>
               <span className="tv-rank hd-num">{i + 1}</span>
               <span className="grow">{r.name}</span>
+              {(r.streak ?? 0) >= 2 && <span className="tv-callers-streak" title="Calls in a row on the right side">{r.streak} in a row</span>}
               <span className="hd-num tv-callers-pts">{r.pts > 0 ? "+" : ""}{r.pts}</span>
             </li>
           ))}

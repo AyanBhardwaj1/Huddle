@@ -114,6 +114,7 @@ export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: bool
         {me && (
           <p className="ph-hint">
             Tonight: {signed(me.pts)} pts over {me.n} call{me.n === 1 ? "" : "s"}
+            {me.streak >= 2 ? ` · ${me.streak} right in a row` : ""}
             {me.beat ? ` · beat the room's price ${me.beat}×` : ""}
           </p>
         )}

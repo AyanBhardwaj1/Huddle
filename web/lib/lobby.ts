@@ -1690,7 +1690,7 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
     myCalls: me && l.calls?.[me.id]?.n
       ? (() => {
           const r = l.calls![me.id]!;
-          return { pts: r.pts, n: r.n, brier: r.brier / r.n, beat: r.beat, bins: calibration(r.last), last: r.last.slice(-8) };
+          return { pts: r.pts, n: r.n, brier: r.brier / r.n, beat: r.beat, streak: r.streak ?? 0, best: r.best ?? 0, bins: calibration(r.last), last: r.last.slice(-8) };
         })()
       : null,
     qIndex: l.qIndex,
