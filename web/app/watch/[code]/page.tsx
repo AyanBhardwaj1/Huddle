@@ -206,7 +206,7 @@ export default function WatchPage() {
     else stage = <IdleStage key={`idle${l.qIndex}`} l={l} />;
     side = (
       <>
-        {m && showResult ? (
+        {m && showResult && m.mode !== "calls" ? (
           <section className="hd-rise tv-card tv-chart-card"><PriceChart key={marketKey} m={m} /></section>
         ) : l.scorecard && l.scorecard.n > 0 ? (
           <section className="hd-rise tv-card"><ScorecardPanel card={l.scorecard} compact /></section>

@@ -241,6 +241,10 @@ export function MarketStage({ l, m, clock, compact = false, chart }: { l: L; m: 
       </p>
       <h1 className="tvq tv-question"><Kinetic text={m.text} delay={120} stagger={40} /></h1>
       {m.scoreLines && <p className="tv-lines tv-in" style={delay(200)}>{m.scoreLines}</p>}
+      {m.mode === "calls" ? (
+        <CallsHero m={m} locked={locked} compact={compact} />
+      ) : (
+      <>
       <div className="tv-hero tv-in" style={delay(300)}>
         <p className="tv-hero-num">
           <span className="hd-num tv-hero-pct"><Pct p={m.yesCents / 100} flash={false} /></span>
@@ -255,6 +259,8 @@ export function MarketStage({ l, m, clock, compact = false, chart }: { l: L; m: 
       <div className="tv-market-chart tv-in" style={delay(420)}>
         {chart ?? <PriceChart m={m} bare />}
       </div>
+      </>
+      )}
       {m.mode === "calls" ? (
         <p className="tv-in tv-calls-prompt" style={delay(520)}>
           {locked ? "Calls are in." : "Make your call on your phone: what’s the chance?"}
@@ -269,8 +275,38 @@ export function MarketStage({ l, m, clock, compact = false, chart }: { l: L; m: 
       <div className="tv-in" style={delay(680)}>
         <Countdown clock={clock} locked={locked} />
       </div>
-      {compact && <ProsLegend m={m} compact />}
+      {compact && m.mode !== "calls" && <ProsLegend m={m} compact />}
     </section>
+  );
+}
+
+/**
+ * Calls only has no price, so the stage's big number is the room's own forecast: while open, only how many have
+ * called (the calls stay hidden so nobody anchors on them); once locked, the crowd's pooled call, and the sharpened
+ * crowd beside it when the room has learned a factor tonight (lib/calls.ts).
+ */
+function CallsHero({ m, locked, compact }: { m: M; locked: boolean; compact: boolean }) {
+  const calls = m.calls;
+  const crowd = locked ? calls?.crowd ?? null : null;
+  return (
+    <div className="tv-hero tv-in tv-calls-hero" style={delay(300)}>
+      {crowd !== null ? (
+        <p className="tv-hero-num">
+          <span className="hd-num tv-hero-pct"><Pct p={crowd} flash={false} /></span>
+          <span className="tv-hero-k">{compact ? "crowd" : "the crowd’s call"}</span>
+          {calls?.sharp && (
+            <span className="hd-num tv-hero-diff up" title="The crowd's call pushed by the factor the room learned from tonight's settled questions">
+              Sharpened {Math.round(calls.sharp.p * 100)}%
+            </span>
+          )}
+        </p>
+      ) : (
+        <p className="tv-hero-num">
+          <span className="hd-num tv-hero-pct">{locked ? "–" : calls?.count ?? 0}</span>
+          <span className="tv-hero-k">{locked ? "nobody called this one" : `${(calls?.count ?? 0) === 1 ? "call" : "calls"} in, hidden until the lock`}</span>
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -402,7 +438,8 @@ export function OffersCard({ m, compact = false, locked = false }: { m: M; compa
 export function ResultReveal({ m, compact = false }: { m: M; compact?: boolean }) {
   const voided = !!m.voided;
   const outcome = m.outcome ?? "yes";
-  const atLock = m.priceAtLock ?? m.yesCents / 100;
+  // Calls only has no price: the bar shows the crowd's pooled call instead (or an even split when nobody called).
+  const atLock = m.mode === "calls" ? m.calls?.round?.crowd ?? 0.5 : m.priceAtLock ?? m.yesCents / 100;
   const winShare = outcome === "yes" ? atLock : 1 - atLock;
   const pot = m.winners.reduce((a, w) => a + w.cents, 0);
   const losers = m.losers ?? [];
@@ -715,10 +752,13 @@ export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pt
       {crowd !== null && m && (
         <p className="tv-callers-line">
           Crowd <b className="hd-num">{pct(crowd)}</b>
+          {phase === "locked" && calls?.sharp && (
+            <> · Sharpened <b className="hd-num">{pct(calls.sharp.p)}</b> <span className="tv-callers-x">×{calls.sharp.d.toFixed(2)}</span></>
+          )}
           {(round?.ai?.p ?? (phase === "locked" ? calls?.ai?.p : null)) != null && (
             <> · Claude <b className="hd-num">{pct((round?.ai?.p ?? calls?.ai?.p)!)}</b></>
           )}
-          {" "}· Room <b className="hd-num">{pct(round?.market ?? m.yesCents / 100)}</b>
+          {m.mode !== "calls" && <>{" "}· Room <b className="hd-num">{pct(round?.market ?? m.yesCents / 100)}</b></>}
         </p>
       )}
       {rows.length > 0 && (

@@ -3,6 +3,7 @@
 // given to YES and outcome is 1 for YES, 0 for NO. Lower is better. Pure module.
 
 import { brierDecomposition, hedgeForecast, hedgeWeights, type Resolved } from "./micro/blend";
+import { extremize, fitSharpen } from "./calls";
 
 export interface ScoreEntry {
   /** Room: the YES price when trading locked. */
@@ -17,6 +18,8 @@ export interface ScoreEntry {
   geminiUnpriced?: boolean;
   /** "Your call": the crowd's log-pooled call (lib/calls.ts), when anyone called; null or missing otherwise. */
   crowd?: number | null;
+  /** Calls only: `room` is the crowd's pooled call itself (no market), so it also feeds the sharpened crowd. */
+  calls?: boolean;
 }
 
 export interface Scorecard {
@@ -39,6 +42,29 @@ export interface Scorecard {
    * Null under 5 questions, where it is mostly noise.
    */
   murphy?: { reliability: number; resolution: number; uncertainty: number } | null;
+  /**
+   * The sharpened crowd (lib/calls.ts extremize): before each called question, learn the factor d from the questions
+   * settled before it, push the pooled call by d, and score that. `plain` is the unsharpened pool on the same
+   * questions; `d` is the factor the night ends on. Null under 3 called questions.
+   */
+  sharp?: { brier: number; plain: number; d: number; n: number } | null;
+}
+
+/** Prequential (no hindsight) sharpening of the pooled calls over the night: see Scorecard.sharp. */
+export function sharpenNight(entries: ScoreEntry[]): Scorecard["sharp"] {
+  const hist: { p: number; o: 0 | 1 }[] = [];
+  let sharp = 0;
+  let plain = 0;
+  for (const e of entries) {
+    const c = typeof e.crowd === "number" ? e.crowd : e.calls ? e.room : null;
+    if (c === null) continue;
+    sharp += (extremize(c, fitSharpen(hist)) - e.outcome) ** 2;
+    plain += (Math.min(0.99, Math.max(0.01, c)) - e.outcome) ** 2;
+    hist.push({ p: c, o: e.outcome });
+  }
+  const n = hist.length;
+  if (n < 3) return null;
+  return { brier: r3(sharp / n)!, plain: r3(plain / n)!, d: fitSharpen(hist), n };
 }
 
 export function brier(pairs: { p: number; o: 0 | 1 }[]): number | null {
@@ -93,6 +119,13 @@ export function buildScorecard(entries: ScoreEntry[]): Scorecard {
         ? ` The free calls beat the money market over ${c}.`
         : ` The money market beat the free calls over ${c}.`;
   }
+  const sharp = sharpenNight(entries);
+  if (sharp && sharp.d !== 1 && Math.abs(sharp.brier - sharp.plain) >= 0.005) {
+    const how = sharp.d > 1 ? "underconfident" : "overconfident";
+    verdict += sharp.brier < sharp.plain
+      ? ` The crowd ran ${how}: sharpened as the night went (now ×${sharp.d.toFixed(2)}), its calls would have scored ${sharp.brier.toFixed(2)} instead of ${sharp.plain.toFixed(2)}.`
+      : ` Sharpening the crowd did not pay tonight (${sharp.brier.toFixed(2)} against ${sharp.plain.toFixed(2)} as called).`;
+  }
   const hist: Resolved[] = [];
   let sq = 0;
   let nb = 0;
@@ -110,6 +143,7 @@ export function buildScorecard(entries: ScoreEntry[]): Scorecard {
     room: r3(room), model: r3(model), gemini: r3(gemini), crowd: r3(crowd), n: entries.length, verdict,
     blend: nb ? r3(sq / nb) : null,
     murphy: entries.length >= 5 ? (({ reliability, resolution, uncertainty }) => ({ reliability: r3(reliability)!, resolution: r3(resolution)!, uncertainty: r3(uncertainty)! }))(brierDecomposition(entries.map((e) => ({ p: e.room, o: e.outcome })), 5)) : null,
+    sharp,
     weights: w ? { room: r3(w[0]!)!, model: r3(w[1]!)!, gemini: r3(w[2]!)! } : null,
   };
 }

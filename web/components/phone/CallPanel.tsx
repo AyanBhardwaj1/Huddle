@@ -79,6 +79,11 @@ export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: bool
               Crowd <b className="hd-num">{pct(calls.crowd)}</b>
             </span>
           )}
+          {calls.sharp && (
+            <span title={`The crowd pushed ×${calls.sharp.d.toFixed(2)}: the factor the room learned from tonight's settled questions`}>
+              Sharpened <b className="hd-num">{pct(calls.sharp.p)}</b>
+            </span>
+          )}
           {calls.ai?.p != null && (
             <span>
               Claude <b className="hd-num">{pct(calls.ai.p)}</b>

@@ -25,7 +25,7 @@ import { ladderFromLive } from "./micro/ladder";
 import * as LS from "./micro/lslmsr";
 import * as PM from "./micro/pmamm";
 import { periodTag, settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
-import { calibration, callBoard, crowdCall, normCall, rivals, scoreCalls } from "./calls";
+import { calibration, callBoard, crowdCall, extremize, fitSharpen, normCall, rivals, scoreCalls } from "./calls";
 import { AI_ID, AI_NAME, aiEnabled, askClaude, type AiCaller } from "./ai";
 import { after } from "next/server";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
@@ -861,8 +861,18 @@ function recordScore(l: Lobby, m: Market, outcome: Side): void {
   (l.scoreEntries ??= []).push({
     room, model: m.model ?? null, gemini: m.gemini?.prob ?? null, outcome: outcome === "yes" ? 1 : 0, ...(mapped ? { geminiUnpriced: !priced } : {}),
     // The crowd's calls on this question (scored just before, in scoreRoomCalls).
-    ...(crowdNow !== null && modeOf(m) !== "calls" ? { crowd: crowdNow } : {}),
+    ...(crowdNow !== null ? (modeOf(m) !== "calls" ? { crowd: crowdNow } : { calls: true }) : {}),
   });
+}
+
+/** The room's sharpening factor so far tonight: learned from the settled questions anyone called (lib/calls.ts). */
+export function sharpenFactor(l: Lobby): number {
+  return fitSharpen(
+    (l.scoreEntries ?? []).flatMap((e) => {
+      const c = typeof e.crowd === "number" ? e.crowd : e.calls ? e.room : null;
+      return c === null ? [] : [{ p: c, o: e.outcome }];
+    }),
+  );
 }
 
 /**
@@ -1780,6 +1790,16 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
             count: Object.keys(m.calls ?? {}).filter((id) => id !== AI_ID).length,
             mine: me ? m.calls?.[me.id]?.p ?? null : null,
             crowd: l.phase !== "open" ? crowdCall(Object.entries(m.calls ?? {}).filter(([id]) => id !== AI_ID).map(([, c]) => c.p)) : null,
+            /**
+             * The sharpened crowd, once locked: the pooled call pushed by the factor the room has learned from tonight's
+             * settled questions. Null until the room has a factor other than 1 (or no call).
+             */
+            sharp: (() => {
+              if (l.phase === "open") return null;
+              const c = crowdCall(Object.entries(m.calls ?? {}).filter(([id]) => id !== AI_ID).map(([, x]) => x.p));
+              const d = sharpenFactor(l);
+              return c === null || d === 1 ? null : { p: Math.round(extremize(c, d) * 1000) / 1000, d };
+            })(),
             /** Claude's call: hidden while trading is open (it would anchor the room), shown once it locks. */
             ai: m.calls?.[AI_ID]
               ? l.phase === "open"

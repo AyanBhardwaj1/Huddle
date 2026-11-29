@@ -880,3 +880,32 @@ test("pm-AMM: depth thins toward the lock (sqrt of the time left), and the house
   }
   assert.ok(worst > 0, "the bound is not vacuous");
 });
+
+test("sharpened crowd: extremize, a shrunk least-Brier factor, prequential scorecard line", async () => {
+  const { extremize, fitSharpen, SHARPEN_PRIOR } = await import("../lib/calls.ts");
+  const { buildScorecard, sharpenNight } = await import("../lib/scorecard.ts");
+  // d = 1 is the identity, d > 1 pushes away from 50%, 50% stays put, and it is symmetric.
+  assert.ok(Math.abs(extremize(0.7, 1) - 0.7) < 1e-12);
+  assert.ok(extremize(0.7, 2) > 0.8 && extremize(0.3, 2) < 0.2);
+  assert.ok(Math.abs(extremize(0.5, 2.5) - 0.5) < 1e-12);
+  assert.ok(Math.abs(extremize(0.7, 2) + extremize(0.3, 2) - 1) < 1e-12);
+  // Nothing to learn from under two questions.
+  assert.equal(fitSharpen([]), 1);
+  assert.equal(fitSharpen([{ p: 0.7, o: 1 }]), 1);
+  // An underconfident room (60% on things that keep happening) learns d > 1, shrunk toward 1 by the prior.
+  const under = Array.from({ length: 8 }, (_, i) => ({ p: i % 2 ? 0.6 : 0.4, o: (i % 2 ? 1 : 0) as 0 | 1 }));
+  const d = fitSharpen(under);
+  assert.ok(d > 1 && d <= 1 + (3 - 1) * 8 / (8 + SHARPEN_PRIOR) + 1e-9, `d=${d}`);
+  // An overconfident room (90% on coin flips) learns d < 1.
+  const over = Array.from({ length: 8 }, (_, i) => ({ p: 0.9, o: (i % 2) as 0 | 1 }));
+  assert.ok(fitSharpen(over) < 1);
+  // The scorecard sharpens without hindsight and says so when it helps.
+  const entries = under.map(({ p, o }) => ({ room: p, model: null, gemini: null, outcome: o, calls: true }));
+  const sh = sharpenNight(entries)!;
+  assert.equal(sh.n, 8);
+  assert.ok(sh.brier < sh.plain, JSON.stringify(sh));
+  const card = buildScorecard(entries);
+  assert.match(card.verdict, /underconfident/);
+  // Money mode entries without calls do not feed it.
+  assert.equal(sharpenNight(entries.map((e) => ({ ...e, calls: undefined }))), null);
+});

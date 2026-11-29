@@ -646,6 +646,7 @@ body:has(.tvk) { background: #000; overflow: hidden; }
 .tv-callers-list li { display: flex; align-items: center; gap: 0.625rem; font-size: 1rem; }
 .tv-callers-pts { color: var(--k-green); font-weight: 700; }
 .tv-callers-streak { font-size: 0.8125rem; font-weight: 700; color: var(--k-gold); }
+.tv-callers-x { font-size: 0.8125rem; color: var(--muted); }
 .tv-callers-pts.is-down { color: var(--k-no); }
 .tv-calls-prompt { margin-top: 0.75rem; padding: 0.875rem 1rem; border-radius: var(--k-r-tile, 14px); background: var(--k-canvas-deep); box-shadow: inset 0 0 0 1px var(--k-rule); font-size: 1.125rem; color: var(--ink-2); }
 .tv-bar-fill.crowd { background: var(--k-gold); }

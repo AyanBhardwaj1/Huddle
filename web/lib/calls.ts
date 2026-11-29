@@ -89,6 +89,42 @@ export function crowdCall(ps: number[]): number | null {
 }
 
 /**
+ * Extremizing ("sharpening") a pooled forecast: push its log-odds out by a factor d. Averaging people who each see
+ * part of the evidence leaves the pool underconfident, and d > 1 corrects it (Satopaa et al. 2014; Baron et al.
+ * 2014, the Good Judgment Project's aggregation). d = 1 leaves it alone; d < 1 pulls an overconfident room back in.
+ */
+export function extremize(p: number, d: number): number {
+  const q = Math.min(0.99, Math.max(0.01, p));
+  return 1 / (1 + Math.exp(-d * Math.log(q / (1 - q))));
+}
+
+/** The room's sharpening factor, learned only from questions already settled tonight (never from the one open). */
+export const SHARPEN_MIN = 0.5;
+export const SHARPEN_MAX = 3;
+/** Prior weight, in questions, toward d = 1: a couple of lucky calls do not make the room sharpen hard. */
+export const SHARPEN_PRIOR = 4;
+
+/**
+ * Fit d by least Brier over the settled (pooled call, outcome) pairs, on a 0.05 grid from 0.5 to 3, then shrink it
+ * toward 1 with SHARPEN_PRIOR questions' weight. Under two questions there is nothing to learn from: d = 1.
+ */
+export function fitSharpen(hist: { p: number; o: 0 | 1 }[]): number {
+  if (hist.length < 2) return 1;
+  let best = 1;
+  let bestLoss = Infinity;
+  for (let i = 0; i <= (SHARPEN_MAX - SHARPEN_MIN) / 0.05 + 1e-9; i++) {
+    const d = SHARPEN_MIN + i * 0.05;
+    const loss = hist.reduce((a, { p, o }) => a + (extremize(p, d) - o) ** 2, 0);
+    if (loss < bestLoss - 1e-12) {
+      bestLoss = loss;
+      best = d;
+    }
+  }
+  const n = hist.length;
+  return Math.round((1 + ((best - 1) * n) / (n + SHARPEN_PRIOR)) * 100) / 100;
+}
+
+/**
  * Calibration: calls in five bins (0-20%, ..., 80-100%), each with how often it happened. A well-calibrated caller's
  * 70-80% calls come true about 75% of the time.
  */
