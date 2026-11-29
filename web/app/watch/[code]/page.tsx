@@ -18,7 +18,6 @@ import {
   LeaderRail,
   Leaderboard,
   CallersCard,
-  SurvivorCard,
   LobbyStage,
   MarketStage,
   OffersCard,
@@ -219,8 +218,7 @@ export default function WatchPage() {
             questions, on phones and at the end) so the money board and the callers both fit on the TV. */}
         {l.mode !== "calls" && <Leaderboard players={players} max={m && live && m.mode === "h2h" ? 4 : (l.callers?.length ?? 0) > 0 ? 5 : showResult ? 5 : 7} />}
         <CallersCard l={l} m={m ?? null} phase={l.phase} />
-        {/* The board layout puts Last one standing on the stage, the reveal and the callers card instead. */}
-        {layout !== "board" && <SurvivorCard l={l} m={m ?? null} phase={l.phase} />}
+        {/* Last one standing lives on the stage (Calls only), the reveal and the callers card. */}
       </>
     );
   } else if (layout === "video") {
