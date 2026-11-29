@@ -691,3 +691,8 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-call-line b { color: var(--k-ink); }
 .ph-call-line b.is-up { color: var(--k-green); }
 .ph-call-line b.is-down { color: var(--k-no); }
+
+/* Tonight's limit (MoneySheet) */
+.ph-limit-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ph-link-btn { margin-top: 8px; padding: 6px 0; border: 0; background: none; color: var(--k-green); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 44px; }
+.ph-link-btn:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }

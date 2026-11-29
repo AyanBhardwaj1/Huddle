@@ -961,6 +961,38 @@ function SolDone({ done }: { done: { cents: number; explorer: string; pending: b
   );
 }
 
+/** Tonight's spending limit: a cap on stakes. Lowering applies at once; raising waits ten minutes. */
+function LimitControl({ limit, busy, onLimit }: { limit: { cap: number | null; staked: number; pending: { cap: number | null; at: number } | null }; busy: boolean; onLimit: (cents: number | null) => Promise<boolean> }) {
+  const [editing, setEditing] = useState(false);
+  const left = limit.cap === null ? null : Math.max(0, limit.cap - limit.staked);
+  const mins = limit.pending ? Math.max(1, Math.ceil((limit.pending.at - Date.now()) / 60_000)) : 0;
+  return (
+    <section className="ph-limit ph-mt16" aria-labelledby="limit-h">
+      <h3 id="limit-h" className="ph-h3">Tonight’s limit</h3>
+      <p className="ph-hint">
+        {limit.cap === null ? "No limit set. " : `${usd(limit.staked)} of ${usd(limit.cap)} used, ${usd(left!)} left. `}
+        {limit.pending ? `${limit.pending.cap === null ? "Removing it" : `Raising it to ${usd(limit.pending.cap)}`} in ${mins} min.` : "Lowering applies now; raising waits ten minutes."}
+      </p>
+      {editing || limit.cap === null ? (
+        <div className="ph-limit-row" role="group" aria-label="Pick a limit">
+          {[500, 1000, 2000, 5000].map((c) => (
+            <button key={c} type="button" className="ph-chip hd-press" disabled={busy} onClick={async () => { if (await onLimit(c)) setEditing(false); }}>
+              {usd(c)}
+            </button>
+          ))}
+          {limit.cap !== null && (
+            <button type="button" className="ph-chip hd-press" disabled={busy} onClick={async () => { if (await onLimit(null)) setEditing(false); }}>
+              No limit
+            </button>
+          )}
+        </div>
+      ) : (
+        <button type="button" className="ph-link-btn" onClick={() => setEditing(true)}>Change limit</button>
+      )}
+    </section>
+  );
+}
+
 export function MoneySheet({
   l,
   open,
@@ -972,6 +1004,7 @@ export function MoneySheet({
   checkButton,
   onInstant,
   instantDone,
+  onLimit,
 }: {
   l: Lobby;
   open: boolean;
@@ -984,6 +1017,8 @@ export function MoneySheet({
   /** Solana lobbies: "Pay instantly" from the embedded devnet wallet (the primary action). */
   onInstant?: (cents: number, el: HTMLElement) => void;
   instantDone?: { cents: number; explorer: string; pending: boolean; at: number } | null;
+  /** Set (or clear with null) tonight's spending limit. */
+  onLimit?: (cents: number | null) => Promise<boolean>;
 }) {
   const me = l.me!;
   const [withWallet, setWithWallet] = useState(false);
@@ -1032,6 +1067,7 @@ export function MoneySheet({
             {cashOut}
           </>
         )}
+        {onLimit && l.phase !== "ended" && <LimitControl limit={me.limit} busy={busy} onLimit={onLimit} />}
       </div>
     </Sheet>
   );

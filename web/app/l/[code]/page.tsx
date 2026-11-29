@@ -511,6 +511,12 @@ export default function PhonePage() {
             : undefined
         }
         instantDone={instantDone}
+        onLimit={async (cents) =>
+          !!(await run(
+            () => api<{ cap: number | null; pending: { cap: number | null } | null }>(`/api/lobby/${code}/limit`, { body: { cents }, token }),
+            (r) => (r.pending ? `Your new limit starts in ten minutes. ${r.cap === null ? "" : `Until then: ${usd(r.cap)}.`}` : r.cap === null ? "No limit tonight." : `Limit set: ${usd(r.cap)} tonight.`),
+          ))
+        }
         payment={payment}
         checkButton={checkButton}
         cashOut={cashOutEl}
