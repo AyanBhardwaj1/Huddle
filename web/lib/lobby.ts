@@ -287,7 +287,7 @@ function newMarket(l: Lobby, now: number, o: {
 
 function announceOpen(l: Lobby, m: Market, now: number, moment?: MomentKind): void {
   // A host-called moment ("Call it!") gets the siren; every other market opens with the whoosh.
-  addEvent(l, "start", moment ? `${moment.call} ${m.text}` : `Trading open: ${m.text}`, moment ? "siren" : "start");
+  addEvent(l, "start", moment ? `${moment.call} ${m.text}` : `${modeOf(m) === "calls" ? "Calls open" : "Trading open"}: ${m.text}`, moment ? "siren" : "start");
   caption(l, {
     type: "start", call: moment?.call ?? null, text: m.text, yesPct: yesPrice(m) * 100, modelPct: m.model == null ? null : m.model * 100,
     gemini: m.gemini ? { label: m.gemini.label, pct: m.gemini.prob * 100 } : null,
@@ -766,7 +766,7 @@ export function lockMarket(l: Lobby, now: number = Date.now()): void {
   m.priceAtLock = yesPrice(m);
   noteTrail(m, now, true);
   if (modeOf(m) === "h2h") releaseOffers(l, m);
-  addEvent(l, "lock", "Trading closed. Watch the play!", "lock");
+  addEvent(l, "lock", modeOf(m) === "calls" ? "Calls are in. Watch the play!" : "Trading closed. Watch the play!", "lock");
   caption(l, { type: "lock", yesPct: m.priceAtLock * 100, mode: modeOf(m) }, now, m.questionId);
   // A settle-at-end question (e.g. "Will Argentina reach the final?") steps aside so the live questions can run.
   const q = !l.replay && m.source?.kind === "clip" ? getGame(l.gameId)?.questions[m.qIndex] : undefined;
@@ -972,7 +972,12 @@ export function resolveMarket(l: Lobby, outcome: Side, now: number): void {
   const winners = winnersOf(l, m, outcome);
   const head = outcome === "yes" ? "YES!" : "NO!";
   // Somebody won: fanfare. Nobody did: the room goes "aww".
-  addEvent(l, "result", winners.length ? `${head} ${winners.map((w) => `${w.name} wins ${usd(w.cents)}`).join(", ")}` : `${head} No winners this time.`, winners.length ? "win" : "lose");
+  if (modeOf(m) === "calls") {
+    // No money in Calls only: the feed names the best call, and Last one standing's winner.
+    const top = Object.entries(m.callRound?.calls ?? {}).filter(([id]) => id !== AI_ID).sort((a, b) => b[1].pts - a[1].pts)[0];
+    const crown = m.callRound?.won ? ` ${l.players[m.callRound.won]?.name ?? "Someone"} is the last one standing.` : "";
+    addEvent(l, "result", `${head} ${top && top[1].pts > 0 ? `Best call: ${l.players[top[0]]?.name ?? "?"} +${top[1].pts}.` : "Nobody leaned the right way."}${crown}`, top && top[1].pts > 0 ? "win" : "lose");
+  } else addEvent(l, "result", winners.length ? `${head} ${winners.map((w) => `${w.name} wins ${usd(w.cents)}`).join(", ")}` : `${head} No winners this time.`, winners.length ? "win" : "lose");
   const atLock = m.priceAtLock ?? yesPrice(m);
   if (modeOf(m) === "calls") {
     // No money tonight: the announcer names the best call instead of the biggest winner.
@@ -1404,7 +1409,7 @@ export function voidMarket(l: Lobby, reason: string | null, now: number): void {
   l.qIndex = m.qIndex + 1;
   // Back to the lobby screen (the kiosk's result screen needs an outcome); the next question opens by itself.
   l.phase = "lobby";
-  addEvent(l, "result", "That one's off: everyone gets their money back.", "tap");
+  addEvent(l, "result", modeOf(m) === "calls" ? "That one's off: no calls scored." : "That one's off: everyone gets their money back.", "tap");
   caption(l, { type: "void", reason }, now, m.questionId);
 }
 
