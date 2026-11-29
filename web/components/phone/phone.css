@@ -690,6 +690,7 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-hint.ph-survivor { margin-top: 8px; color: #E9DFC9; padding: 8px 10px; border-radius: 10px; background: rgba(217, 179, 108, 0.1); }
 .ph-hint.ph-survivor.is-out { background: rgba(255, 255, 255, 0.04); }
 .ph-hint.ph-survivor.is-risk { background: rgba(255, 81, 72, 0.12); }
+.ph-hint.ph-survivor.is-won { background: rgba(31, 214, 127, 0.14); color: #1FD67F; font-weight: 600; }
 .ph-call-line { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.9375rem; color: var(--k-ink-muted); }
 .ph-call-line b { color: var(--k-ink); }
 .ph-call-line b.is-up { color: var(--k-green); }

@@ -128,6 +128,7 @@ export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: bool
             {me.beat ? ` · beat the room's price ${me.beat}×` : ""}
           </p>
         )}
+        <SurvivorResult l={l} won={round.won ?? null} knocked={round.knocked ?? []} />
       </section>
     );
   }
@@ -149,3 +150,16 @@ function SurvivorLine({ l, v }: { l: Lobby; v: number }) {
     </p>
   );
 }
+
+/** After a result: whether that question crowned you, knocked you out, or left you standing. */
+function SurvivorResult({ l, won, knocked }: { l: Lobby; won: string | null; knocked: string[] }) {
+  const s = l.survivor;
+  const mine = l.me?.name;
+  if (!s || !mine) return null;
+  if (won === mine) return <p className="ph-hint ph-survivor is-won">You’re the last one standing. Round {s.round} is yours.</p>;
+  if (won) return <p className="ph-hint ph-survivor is-out">{won} is the last one standing. A new round starts on the next question.</p>;
+  if (knocked.includes(mine)) return <p className="ph-hint ph-survivor is-out">That one knocked you out of Last one standing. Back in next round.</p>;
+  if (s.live && s.me?.in) return <p className="ph-hint ph-survivor">Still standing, {s.aliveCount} left.</p>;
+  return null;
+}
+
