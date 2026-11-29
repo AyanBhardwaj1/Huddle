@@ -640,10 +640,10 @@ function lobbyCalls(l: Lobby, calls: { id: string; label: string; enabled: boole
 }
 
 /** Box labels for the trading modes (Latin-1, at most 16 characters). */
-export const MODE_LABEL: Record<MarketMode, string> = { pool: "Pool", market: "Market", mirror: "Gemini odds", h2h: "Head to head" };
+export const MODE_LABEL: Record<MarketMode, string> = { pool: "Pool", market: "Market", mirror: "Gemini odds", h2h: "Head to head", calls: "Calls only" };
 /** The order the box offers them in; the first is the suggested one. */
-export const MODE_CHOICES: MarketMode[] = ["pool", "market", "mirror", "h2h"];
-const MODE_PICK_TEXT = "Pool: one pot, winners split it.  Market: prices move with every bet.  Gemini odds: bet at Gemini's live prices.  Head to head: dare a friend.";
+export const MODE_CHOICES: MarketMode[] = ["pool", "market", "mirror", "h2h", "calls"];
+const MODE_PICK_TEXT = "Pool: one pot, winners split it.  Market: prices move with every bet.  Gemini odds: bet at Gemini's live prices.  Head to head: dare a friend.  Calls only: no money, just call the chances.";
 
 /** One line under the question on the box, per mode. */
 function modeLine(m: { mode?: MarketMode }): string {
@@ -651,6 +651,7 @@ function modeLine(m: { mode?: MarketMode }): string {
     case "pool": return "Pool: everyone's stake goes in one pot and the winners split it";
     case "mirror": return "Gemini odds: you get Gemini's live price. A winning share pays $1";
     case "h2h": return "Head to head: post an offer on your phone or take a friend's";
+    case "calls": return "Calls only: say the chance on your phone. Honest calls score best";
     default: return "Buy YES or NO on your phone. A winning share pays $1";
   }
 }

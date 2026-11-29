@@ -214,7 +214,7 @@ export default function WatchPage() {
         {m && live && m.mode === "h2h" && <OffersCard m={m} />}
         {m && (live || showResult) && m.ladder && <LadderCard ladder={m.ladder} settles={!!m.scoreSettles} />}
         {l.game?.livePick && !(m && live && m.ladder) && <LiveNowCard max={m && live ? 2 : 4} />}
-        <Leaderboard players={players} max={m && live && m.mode === "h2h" ? 4 : showResult ? 5 : 7} />
+        {l.mode !== "calls" && <Leaderboard players={players} max={m && live && m.mode === "h2h" ? 4 : showResult ? 5 : 7} />}
         <CallersCard l={l} m={m ?? null} phase={l.phase} />
       </>
     );

@@ -31,7 +31,7 @@ test("the box asks how to play right after a game is picked, then shows the lobb
   let s = await kioskTouch(kiosk, "game:football", "http://x");
   assert.equal(s.screen, "message");
   assert.equal(s.title, "How do you want to play?");
-  assert.deepEqual(s.buttons.map((b) => b.id), ["mode:pool", "mode:market", "mode:mirror", "mode:h2h"]);
+  assert.deepEqual(s.buttons.map((b) => b.id), ["mode:pool", "mode:market", "mode:mirror", "mode:h2h", "mode:calls"]);
   assert.ok(s.buttons.every((b) => b.label.length <= 16));
   s = await kioskTouch(kiosk, "mode:pool", "http://x");
   assert.equal(s.screen, "lobby");

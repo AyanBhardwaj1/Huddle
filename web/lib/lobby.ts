@@ -1458,6 +1458,7 @@ export function buy(l: Lobby, p: Player, side: Side, cents: number, now: number)
   if (l.phase !== "open" || !l.market) throw new ApiError(400, "Trading is closed");
   if (side !== "yes" && side !== "no") throw new ApiError(400, "Pick YES or NO");
   const m = l.market;
+  if (modeOf(m) === "calls") throw new ApiError(400, "Calls only tonight: no money. Make your call instead");
   if (modeOf(m) === "h2h") throw new ApiError(400, "This question is head-to-head: make an offer or take one");
   if (m.ladder) {
     const r = buyLadder(l, p, `leg:${m.ladder.active}:${side}`, cents, now);

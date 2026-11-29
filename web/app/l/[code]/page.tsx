@@ -364,7 +364,8 @@ export default function PhonePage() {
     );
 
   // ---------------------------------------------------------------- buy-in
-  const needsBuyIn = me.deposited === 0 && !skipped && l.phase !== "ended";
+  // A calls-only night has no money at all: straight to the game.
+  const needsBuyIn = me.deposited === 0 && !skipped && l.phase !== "ended" && l.mode !== "calls";
   if (needsBuyIn || buyInDone) {
     return (
       <>

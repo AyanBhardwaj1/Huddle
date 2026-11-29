@@ -31,7 +31,7 @@ export interface Actions {
   addMoney(): void;
 }
 
-const MODE_LABEL: Record<MarketMode, string> = { market: "Market", pool: "Pool", h2h: "Head-to-head", mirror: "Gemini odds" };
+const MODE_LABEL: Record<MarketMode, string> = { market: "Market", pool: "Pool", h2h: "Head-to-head", mirror: "Gemini odds", calls: "Calls only" };
 const ODDS = [1.5, 2, 3];
 
 /** Fire coins from the element that was tapped to the split bar (the pot). */
@@ -114,7 +114,7 @@ export function MarketCard({ l, m, serverNow, actions }: { l: Lobby; m: Mkt; ser
       </div>
 
       <div className={cx("ph-trade", fresh && "hd-rise")} style={step(4)}>
-        {settled ? null : mode === "h2h" ? (
+        {settled || mode === "calls" ? null : mode === "h2h" ? (
           <OfferBook l={l} m={m} live={live} actions={actions} flow={flow} />
         ) : (
           <Tiles m={m} live={live} locked={locked} actions={actions} flow={flow} />

@@ -34,7 +34,7 @@ export type Player = L["players"][number];
 export type Score = NonNullable<NonNullable<L["game"]>["score"]>;
 export type Card = NonNullable<L["scorecard"]>;
 
-const MODE_LABEL = { market: "Market", pool: "Pool", h2h: "Head to head", mirror: "Gemini odds" } as const;
+const MODE_LABEL = { market: "Market", pool: "Pool", h2h: "Head to head", mirror: "Gemini odds", calls: "Calls only" } as const;
 
 export const joinHost = (url: string) => url.replace(/^https?:\/\//, "");
 
@@ -673,7 +673,7 @@ export function Leaderboard({ players, max = 5 }: { players: Player[]; max?: num
  */
 export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pts: number; n: number; streak?: number }[] }; m: M | null; phase: string }) {
   const pct = (p: number) => `${Math.round(p * 100)}%`;
-  const rows = (l.callers ?? []).slice(0, 3);
+  const rows = (l.callers ?? []).slice(0, (l as { mode?: string }).mode === "calls" ? 7 : 3);
   const calls = m?.calls;
   const round = phase === "result" ? calls?.round ?? null : null;
   const crowd = phase === "locked" ? calls?.crowd ?? null : round?.crowd ?? null;

@@ -11,7 +11,7 @@ export type Side = "yes" | "no";
 export type Lobby = LobbyData;
 export type Mkt = NonNullable<LobbyData["market"]>;
 export type Me = NonNullable<LobbyData["me"]>;
-export type MarketMode = "market" | "pool" | "h2h" | "mirror";
+export type MarketMode = "market" | "pool" | "h2h" | "mirror" | "calls";
 
 export const SIDE: Record<Side, string> = { yes: "Yes", no: "No" };
 export const other = (s: Side): Side => (s === "yes" ? "no" : "yes");

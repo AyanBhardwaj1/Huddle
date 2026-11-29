@@ -1179,3 +1179,19 @@ test("Claude in the room: one AI call per question, hidden until the lock, score
   l = (await lobby.getLobby(code, { gemini: false }))!;
   assert.equal(l.market!.calls?.ai, undefined);
 });
+
+test("Calls only: a mode with no money; buying is refused, calls are the game", async () => {
+  const { code, tokens } = await setup("football");
+  await lobby.mutate(code, (x) => lobby.setMode(x, "calls"));
+  let l = await lobby.mutate(code, (x, now) => lobby.openMarket(x, now));
+  assert.equal(l.market!.mode, "calls");
+  await assert.rejects(lobby.mutate(code, (x, now) => void lobby.buy(x, lobby.requirePlayer(x, tokens[0]), "yes", 100, now)), /Calls only tonight/);
+  await lobby.mutate(code, (x, now) => lobby.setCall(x, lobby.requirePlayer(x, tokens[0]), 0.7, now));
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  assert.equal(l.calls![l.order[0]]!.pts, 64);
+  assert.equal(totalMoney(l), deposited(l));
+  const { kioskScreen } = await import("../lib/kiosk.ts");
+  const { MODE_CHOICES } = await import("../lib/kiosk.ts");
+  assert.ok(MODE_CHOICES.includes("calls"));
+  assert.ok(kioskScreen);
+});

@@ -17,8 +17,8 @@ export type { Side, Persona, GeminiRef, ScoreEntry, MatchedPair };
  * everything staked), h2h = offers between players, mirror = friends bet at Gemini Prediction Markets' live price
  * (fixed odds at the moment you buy; a winning share pays $1).
  */
-export type MarketMode = "market" | "pool" | "h2h" | "mirror";
-export const MARKET_MODES: MarketMode[] = ["market", "pool", "h2h", "mirror"];
+export type MarketMode = "market" | "pool" | "h2h" | "mirror" | "calls";
+export const MARKET_MODES: MarketMode[] = ["market", "pool", "h2h", "mirror", "calls"];
 
 /** Lobby phases. The kiosk screen, phone page and watch page are all views of this one field. */
 export type Phase = "lobby" | "open" | "locked" | "result" | "ended";
