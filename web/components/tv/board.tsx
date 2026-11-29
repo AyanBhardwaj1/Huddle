@@ -802,6 +802,8 @@ export function SurvivorCard({ l, m, phase, stage = false }: { l: { survivor?: S
   const round = phase === "result" ? m?.calls?.round ?? null : null;
   const knocked = round?.knocked ?? [];
   const won = round?.won ?? null;
+  // Between rounds, with nothing to report, the side column keeps its room for the scorecard and the callers.
+  if (!stage && !s.live && !won && knocked.length === 0) return null;
   // On the stage once the question locks, the spread of calls needs the room: Last one standing shrinks to a line.
   if (stage && phase !== "open") {
     if (!s.live) return null;

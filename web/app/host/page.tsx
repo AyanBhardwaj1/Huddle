@@ -335,7 +335,7 @@ const MODES: Record<string, { title: string; line: string }> = {
   "mode:pool": { title: "Pool", line: "Everyone’s stake goes in one pot; the winners split it." },
   "mode:mirror": { title: "Gemini odds", line: "Bet at Gemini’s live price. A winning share pays\u00a0$1." },
   "mode:h2h": { title: "Head to head", line: "Post an offer at your odds, or take a friend’s." },
-  "mode:calls": { title: "Calls only", line: "No money at all. Everyone calls the chances; honest calls score best." },
+  "mode:calls": { title: "Calls only", line: "No money at all. Everyone calls the chances; honest calls score best, and a wrong side knocks you out of Last one standing." },
 };
 
 function ModePicker({ s, pending, onTouch }: { s: KioskScreen; pending: string | null; onTouch: (id: string) => void }) {
