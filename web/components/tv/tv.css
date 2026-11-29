@@ -670,7 +670,9 @@ body:has(.tvk) { background: #000; overflow: hidden; }
 .tv-spread-dot { position: absolute; top: 28px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
 .tv-spread-dot i { width: 16px; height: 16px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 3px #111; }
 .tv-spread-dot.is-ai i { background: #B9A8FF; }
-.tv-spread-dot em { font-style: normal; font-size: 0.875rem; font-weight: 600; margin-top: calc(26px + var(--row, 0) * 22px); white-space: nowrap; }
+.tv-spread-dot em { position: absolute; top: calc(42px + var(--row, 0) * 22px); left: 50%; transform: translateX(-50%); font-style: normal; font-size: 0.875rem; font-weight: 600; white-space: nowrap; }
+.tv-spread-dot.is-right em { left: auto; right: -6px; transform: none; }
+.tv-spread-dot.is-left em { left: -6px; transform: none; }
 .tv-nowrap { white-space: nowrap; }
 /* Last one standing */
 .tv-survivor-names { margin-top: 6px; font-size: 1.125rem; font-weight: 600; color: var(--ink); line-height: 1.4; }

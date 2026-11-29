@@ -110,12 +110,14 @@ export const SHARPEN_PRIOR = 4;
  */
 export function fitSharpen(hist: { p: number; o: 0 | 1 }[]): number {
   if (hist.length < 2) return 1;
+  // Start from d = 1 and move only for a strictly better fit, so a flat loss (say every call at 50%) stays at 1.
+  const lossAt = (d: number) => hist.reduce((a, { p, o }) => a + (extremize(p, d) - o) ** 2, 0);
   let best = 1;
-  let bestLoss = Infinity;
+  let bestLoss = lossAt(1);
   for (let i = 0; i <= (SHARPEN_MAX - SHARPEN_MIN) / 0.05 + 1e-9; i++) {
     const d = SHARPEN_MIN + i * 0.05;
-    const loss = hist.reduce((a, { p, o }) => a + (extremize(p, d) - o) ** 2, 0);
-    if (loss < bestLoss - 1e-12) {
+    const loss = lossAt(d);
+    if (loss < bestLoss - 1e-9) {
       bestLoss = loss;
       best = d;
     }

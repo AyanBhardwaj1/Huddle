@@ -1351,6 +1351,15 @@ test("last one standing: picks from calls, the all-out rule, a winner, a new rou
   assert.equal(v.survivor!.myWins, 1);
   // The box's summary line says so (plain text: older firmware shows it too).
   const traded = (await kioskScreen(kiosk, "http://x")).traded ?? "";
-  assert.match(traded, /Sam last standing/);
-  assert.ok(traded.length <= 39, "fits the firmware's 40-byte field");
+  assert.match(traded, /Sam wins/);
+  assert.ok(new TextEncoder().encode(traded).length <= 39, "fits the firmware's 40-byte field");
+  assert.equal(v.market!.calls.round!.meWon, true, "the phone learns it won by id, not by name");
+  // Long or accented names never overflow the box's 40-byte field, and the cut never splits a character.
+  const { fitBytes } = await import("../lib/kiosk.ts");
+  for (const t of ["13 calls  ·  Christopher Ab wins", "13 calls  ·  Zoë-Éléonore Ç wins", "3 calls  ·  2 standing"]) {
+    const f = fitBytes(t);
+    assert.ok(new TextEncoder().encode(f).length <= 39, f);
+    assert.ok(!f.includes("\uFFFD"));
+  }
+  assert.equal(fitBytes("3 calls  ·  2 standing"), "3 calls  ·  2 standing");
 });

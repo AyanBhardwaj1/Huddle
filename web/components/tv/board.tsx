@@ -335,7 +335,7 @@ function CallSpread({ spread, crowd, sharp }: { spread: { name: string; p: numbe
         <span className="tv-spread-mark is-crowd" style={{ left: `${crowd * 100}%` }}><b>Crowd</b></span>
         {sharp !== null && <span className="tv-spread-mark is-sharp" style={{ left: `${sharp * 100}%` }}><b>Sharpened</b></span>}
         {spread.map((c, i) => (
-          <span key={c.name + i} className={`tv-spread-dot tv-in${c.ai ? " is-ai" : ""}`} style={{ left: `${c.p * 100}%`, ["--row" as string]: rows[i], ...delay(500 + i * 40) } as CSSProperties}>
+          <span key={c.name + i} className={`tv-spread-dot tv-in${c.ai ? " is-ai" : ""}${c.p > 0.85 ? " is-right" : c.p < 0.15 ? " is-left" : ""}`} style={{ left: `${c.p * 100}%`, ["--row" as string]: rows[i], ...delay(500 + i * 40) } as CSSProperties}>
             <i />
             <em>{c.name}</em>
           </span>
@@ -829,8 +829,8 @@ export function SurvivorCard({ l, m, phase, stage = false }: { l: { survivor?: S
  */
 export function CallersCard({ l, m, phase }: { l: { callers?: { name: string; pts: number; n: number; streak?: number }[] }; m: M | null; phase: string }) {
   const pct = (p: number) => `${Math.round(p * 100)}%`;
-  // Calls only gives the callers more rows, fewer when Last one standing shares the column.
-  const rows = (l.callers ?? []).slice(0, (l as { mode?: string }).mode === "calls" ? ((l as { survivor?: unknown }).survivor && phase === "result" ? 3 : 7) : 3);
+  // Calls only gives the callers more rows.
+  const rows = (l.callers ?? []).slice(0, (l as { mode?: string }).mode === "calls" ? 7 : 3);
   const calls = m?.calls;
   const round = phase === "result" ? calls?.round ?? null : null;
   const crowd = phase === "locked" ? calls?.crowd ?? null : round?.crowd ?? null;

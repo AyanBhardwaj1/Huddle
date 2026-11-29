@@ -892,6 +892,8 @@ test("sharpened crowd: extremize, a shrunk least-Brier factor, prequential score
   // Nothing to learn from under two questions.
   assert.equal(fitSharpen([]), 1);
   assert.equal(fitSharpen([{ p: 0.7, o: 1 }]), 1);
+  // A flat loss (every pooled call at 50%) is no evidence either way: d stays at 1.
+  assert.equal(fitSharpen([{ p: 0.5, o: 1 }, { p: 0.5, o: 0 }, { p: 0.5, o: 1 }]), 1);
   // An underconfident room (60% on things that keep happening) learns d > 1, shrunk toward 1 by the prior.
   const under = Array.from({ length: 8 }, (_, i) => ({ p: i % 2 ? 0.6 : 0.4, o: (i % 2 ? 1 : 0) as 0 | 1 }));
   const d = fitSharpen(under);

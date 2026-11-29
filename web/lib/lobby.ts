@@ -929,9 +929,16 @@ export async function maybeAskAi(code: string, caller: AiCaller = askClaude): Pr
 }
 
 /** Score the calls on a settled question into the room's records, keep the round for the phones, clear them. */
-function scoreRoomCalls(l: Lobby, m: Market, outcome: Side): void {
+function scoreRoomCalls(l: Lobby, m: Market, outcome: Side, opts: { survivor?: boolean } = {}): void {
   const calls = m.calls;
-  if (!calls || !Object.keys(calls).length) return;
+  if (!calls || !Object.keys(calls).length) {
+    // Nobody called (say a ladder's last leg): an earlier leg's knockouts and crown are not this question's.
+    if (m.callRound) {
+      m.callRound.knocked = [];
+      m.callRound.won = null;
+    }
+    return;
+  }
   // Calls only has no trading, so its "price" is just the opening prior: no "beat the room's price" there.
   const market = modeOf(m) === "calls" ? null : m.priceAtLock ?? yesPrice(m);
   // A ladder's legs share a questionId: the leg's text tells them apart.
@@ -940,7 +947,12 @@ function scoreRoomCalls(l: Lobby, m: Market, outcome: Side): void {
     text: m.text, outcome, market, crowd: crowdCall(Object.entries(calls).filter(([id]) => id !== AI_ID).map(([, c]) => c.p)),
     calls: Object.fromEntries(Object.entries(calls).map(([id, c]) => [id, { p: c.p, pts: pts[id] ?? 0 }])),
   };
-  // Last one standing: who this question knocked out, and whether it crowned someone.
+  // Last one standing: who this question knocked out, and whether it crowned someone. Only questions settled live,
+  // in order, count: a parked question settling at the whistle would step the pool late and out of order.
+  if (opts.survivor === false) {
+    delete m.calls;
+    return;
+  }
   const before = l.survivor;
   const after = stepSurvivor(before, calls, outcome === "yes" ? 1 : 0, AI_ID);
   const sameRound = before && before.round === after.round;
@@ -1424,7 +1436,7 @@ function settleParked(l: Lobby, outcome: Side | null, reason: string | null, now
   }
   l.parkedClip = null;
   settle(l, m, outcome, now);
-  if (outcome) scoreRoomCalls(l, m, outcome);
+  if (outcome) scoreRoomCalls(l, m, outcome, { survivor: false });
   else delete m.calls;
   if (!outcome) {
     m.voided = true;
@@ -1856,6 +1868,9 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
                   /** Last one standing: names this question knocked out, and the round's winner if it crowned one. */
                   knocked: (m.callRound.knocked ?? []).map(name).slice(0, 20),
                   won: m.callRound.won ? name(m.callRound.won) : null,
+                  /** This phone's part in it, by id (names are only unique case-insensitively). */
+                  meKnocked: !!me && (m.callRound.knocked ?? []).includes(me.id),
+                  meWon: !!me && m.callRound.won === me.id,
                   /** The round's calls, best first (names, not tokens): the TV's "Called it" / "Cooked" in Calls only. */
                   ranked: Object.entries(m.callRound.calls)
                     .map(([id, c]) => ({ name: name(id), p: c.p, pts: c.pts }))

@@ -646,9 +646,21 @@ function lobbyCalls(l: Lobby, calls: { id: string; label: string; enabled: boole
 /** Last one standing on the box's summary line (plain text, so older firmware shows it too). */
 function survivorTail(l: Lobby, m: NonNullable<Lobby["market"]>, short = false): string {
   const won = m.callRound?.won;
-  if (won) return `  ·  ${kn(l.players[won]?.name ?? "?")} ${short ? "last standing" : "last one standing"}`;
+  if (won) return `  ·  ${kn(l.players[won]?.name ?? "?")} ${short ? "wins" : "is the last one standing"}`;
   const s = l.survivor;
-  return s && s.alive.length ? `  ·  ${s.alive.length} still standing` : "";
+  return s && s.alive.length ? `  ·  ${s.alive.length} ${short ? "standing" : "still standing"}` : "";
+}
+
+/** The box's `traded` field is a 40-byte UTF-8 buffer: cut at a character boundary so it never splits one. */
+export function fitBytes(text: string, max = 39): string {
+  const enc = new TextEncoder();
+  if (enc.encode(text).length <= max) return text;
+  let out = "";
+  for (const ch of text) {
+    if (enc.encode(out + ch + "…").length > max) break;
+    out += ch;
+  }
+  return out.trimEnd() + "…";
 }
 
 export const MODE_LABEL: Record<MarketMode, string> = { pool: "Pool", market: "Market", mirror: "Gemini odds", h2h: "Head to head", calls: "Calls only" };
@@ -719,7 +731,7 @@ function extrasCore(l: Lobby | null): Partial<KioskScreen> {
       winners: all.filter((r) => r.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 8).map(row),
       losers: all.filter((r) => r.pts < 0).sort((a, b) => a.pts - b.pts).slice(0, 8).map(row),
       // The box's line holds 39 characters: with Last one standing on it, the mode name makes room.
-      traded: k(`${survivorTail(l, m, true) ? "" : "Calls only  ·  "}${all.length} ${all.length === 1 ? "call" : "calls"}${survivorTail(l, m, true)}`),
+      traded: fitBytes(k(`${survivorTail(l, m, true) ? "" : "Calls only  ·  "}${all.length} ${all.length === 1 ? "call" : "calls"}${survivorTail(l, m, true)}`)),
       // No price in Calls only: the box's "final chance" and lock bar show the crowd's pooled call instead.
       lockYes: typeof m.callRound?.crowd === "number" ? lmsr.toCents(m.callRound.crowd) : null,
       calls: callsOf(l),
