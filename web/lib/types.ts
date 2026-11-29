@@ -1,5 +1,5 @@
 import type { LegRule } from "./micro/derive";
-import type { CallRecord } from "./calls";
+import type { CallRecord, Survivor } from "./calls";
 import type { PmMarket } from "./micro/pmamm";
 import type { Side } from "./lmsr";
 import type { Persona } from "./announcer";
@@ -199,7 +199,7 @@ export interface Market {
   /** Claude's call (lib/ai.ts): when it was asked (one request per question or leg) and its one-line reason. */
   aiAsked?: { at: number; text: string };
   aiWhy?: string;
-  callRound?: { text: string; outcome: Side; crowd: number | null; market: number | null; calls: Record<string, { p: number; pts: number }> };
+  callRound?: { text: string; outcome: Side; crowd: number | null; market: number | null; calls: Record<string, { p: number; pts: number }>; knocked?: string[]; won?: string | null };
   /** Where the question came from. */
   source?:
     | { kind: "replay"; templateId: string; key: string; rationale: string; moment?: string }
@@ -304,6 +304,8 @@ export interface Lobby {
   captions?: Caption[];
   /** "Your call" records per player (lib/calls.ts): points, Brier, calibration. */
   calls?: Record<string, CallRecord>;
+  /** Last one standing over the night's calls (lib/calls.ts stepSurvivor). */
+  survivor?: Survivor;
   /** Resolved questions for the room / model / Gemini scorecard. */
   scoreEntries?: ScoreEntry[];
   /** Replay games: the running game clock and question engine state. */

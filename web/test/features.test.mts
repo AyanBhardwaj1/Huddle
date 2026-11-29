@@ -1302,3 +1302,49 @@ test("sharpened crowd in a lobby: learned from settled questions only; the sprea
   assert.deepEqual(v.market!.calls.spread!.map((c) => c.p), [0.6, 0.62]);
   assert.equal(lobby.sharpenFactor((await lobby.getLobby(code))!), sharp.d);
 });
+
+test("last one standing: picks from calls, the all-out rule, a winner, a new round; the lobby view", async () => {
+  const { stepSurvivor } = await import("../lib/calls.ts");
+  const c = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, p]) => [k, { p }]));
+  // One caller is no contest.
+  assert.equal(stepSurvivor(undefined, c({ a: 0.7 }), 1, "ai").round, 0);
+  // Round 1: a, b, c and Claude call; Claude is not in it. b picks wrong, c picks nothing (50%).
+  let s = stepSurvivor(undefined, c({ a: 0.7, b: 0.3, c: 0.5, ai: 0.9 }), 1, "ai");
+  assert.deepEqual([s.round, s.alive, s.out, s.n], [1, ["a"], { b: 1, c: 1 }, 1].map((x, i) => (i === 1 ? [] : x)));
+  assert.deepEqual(s.winners, ["a"], "one left wins the round at once");
+  // Round 2 starts on the next called question, with everyone who called it: d alone is right and wins it.
+  s = stepSurvivor(s, c({ a: 0.2, b: 0.4, d: 0.9 }), 1, "ai");
+  assert.deepEqual([s.round, s.alive, s.out, s.winners], [2, [], { a: 1, b: 1 }, ["a", "d"]]);
+  s = stepSurvivor(undefined, c({ a: 0.2, b: 0.4 }), 1, "ai");
+  assert.deepEqual(s.alive.sort(), ["a", "b"], "everyone wrong at once: they all survive");
+  // Not calling while still in is out.
+  s = stepSurvivor(s, c({ a: 0.8 }), 1, "ai");
+  assert.deepEqual([s.alive, s.out, s.winners], [[], { b: 2 }, ["a"]]);
+
+  // In a lobby: three players, three questions.
+  const { code, tokens } = await setup("football");
+  await lobby.mutate(code, (x, now) => {
+    tokens.push(lobby.join(x, "Jo", now).token);
+  });
+  const call = (ps: (number | null)[]) =>
+    lobby.mutate(code, (x, now) => ps.forEach((p, i) => p !== null && lobby.setCall(x, lobby.requirePlayer(x, tokens[i]!), p, now)));
+  await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Question one", prior: 0.5, lockSecs: 60 }, now));
+  await call([0.8, 0.7, 0.2]);
+  await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  let v = lobby.publicView((await lobby.getLobby(code))!, tokens[2], "http://x");
+  assert.equal(v.survivor!.aliveCount, 2);
+  assert.deepEqual(v.survivor!.me, { in: false, on: 1 });
+  assert.equal(v.market!.calls.round!.knocked.length, 1);
+  await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Question two", prior: 0.5, lockSecs: 60 }, now));
+  await call([0.9, 0.6, null]);
+  await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "no", now));
+  v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
+  assert.equal(v.survivor!.aliveCount, 2, "both standing were wrong: both survive");
+  await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Question three", prior: 0.5, lockSecs: 60 }, now));
+  await call([0.9, 0.4, null]);
+  await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
+  assert.equal(v.survivor!.live, false);
+  assert.equal(v.market!.calls.round!.won, v.me!.name);
+  assert.equal(v.survivor!.myWins, 1);
+});

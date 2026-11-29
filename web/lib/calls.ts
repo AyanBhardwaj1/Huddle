@@ -170,3 +170,52 @@ export function rivals(records: Record<string, CallRecord>, me: string, name: (i
   }
   return out.sort((x, y) => y.shared - x.shared || Math.abs(y.mine - y.theirs) - Math.abs(x.mine - x.theirs));
 }
+
+/**
+ * Last one standing (a survivor pool over the night's questions). Every call is also a pick: over 50% picks YES,
+ * under 50% picks NO, exactly 50% picks nothing. A round starts on the first settled question anyone called, with
+ * everyone who called it (at least two). Each settled question then knocks out whoever was still standing and picked wrong, picked
+ * nothing, or did not call. If that would knock out everyone left, nobody goes out (the usual survivor rule). When
+ * one is left they win the round, and the next called question starts a new one. Claude's calls are not in it.
+ */
+export interface Survivor {
+  /** Round number, from 1. */
+  round: number;
+  /** Still standing in this round (player ids). Empty between rounds. */
+  alive: string[];
+  /** Knocked out this round: player id -> the round's question number it happened on (1 = the round's first). */
+  out: Record<string, number>;
+  /** Questions settled in this round. */
+  n: number;
+  /** Past round winners, latest last (player ids). */
+  winners: string[];
+}
+
+export function stepSurvivor(s: Survivor | undefined, calls: Record<string, { p: number }>, outcome: 0 | 1, aiId: string): Survivor {
+  const st: Survivor = s ? { ...s, alive: [...s.alive], out: { ...s.out }, winners: [...s.winners] } : { round: 0, alive: [], out: {}, n: 0, winners: [] };
+  const right = (id: string) => {
+    const c = calls[id];
+    return !!c && (outcome === 1 ? c.p > 0.5 : c.p < 0.5);
+  };
+  if (!st.alive.length) {
+    // A new round: everyone who called this question is in it.
+    // It takes two to make it a contest.
+    const callers = Object.keys(calls).filter((id) => id !== aiId);
+    if (callers.length < 2) return st;
+    st.round += 1;
+    st.alive = callers;
+    st.out = {};
+    st.n = 0;
+  }
+  st.n += 1;
+  const survivors = st.alive.filter(right);
+  // Everyone left would go out at once: they all survive this one.
+  if (survivors.length === 0) return st;
+  for (const id of st.alive) if (!survivors.includes(id)) st.out[id] = st.n;
+  st.alive = survivors;
+  if (survivors.length === 1) {
+    st.winners.push(survivors[0]!);
+    st.alive = [];
+  }
+  return st;
+}

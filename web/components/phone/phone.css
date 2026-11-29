@@ -687,6 +687,9 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-call-go.is-set { background: var(--k-well); color: var(--k-ink-muted); opacity: 1; }
 .ph-call-go:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
 .ph-call-rule { margin-top: 8px; }
+.ph-survivor { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(217, 179, 108, 0.1); color: var(--ink-2, #CFC6B2); }
+.ph-survivor.is-out { background: rgba(255, 255, 255, 0.04); }
+.ph-survivor.is-risk { background: rgba(255, 81, 72, 0.12); }
 .ph-call-line { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.9375rem; color: var(--k-ink-muted); }
 .ph-call-line b { color: var(--k-ink); }
 .ph-call-line b.is-up { color: var(--k-green); }

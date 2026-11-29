@@ -61,6 +61,7 @@ export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: bool
           {saving ? "Saving…" : mine !== null && !changed ? `Locked in at ${pct(mine)}` : mine !== null ? `Change to ${v}%` : `Call it at ${v}%`}
         </button>
         <p className="ph-hint ph-call-rule">Say what you really think: honest calls score best. 50% scores 0, a sure thing you get right +100.</p>
+        <SurvivorLine l={l} v={v} />
       </section>
     );
   }
@@ -131,4 +132,20 @@ export function CallPanel({ l, m, busy, onCall }: { l: Lobby; m: Mkt; busy: bool
     );
   }
   return null;
+}
+
+/**
+ * Last one standing on the phone: whether you are still in this round, and which side your slider picks (over 50%
+ * is YES, under is NO, exactly 50% picks nothing and puts you out if it settles).
+ */
+function SurvivorLine({ l, v }: { l: Lobby; v: number }) {
+  const s = l.survivor;
+  if (!s?.live || !s.me) return null;
+  if (!s.me.in) return <p className="ph-hint ph-survivor is-out">Out of round {s.round} on its question {s.me.on}. Back in when the next round starts.</p>;
+  const pick = v > 50 ? "Yes" : v < 50 ? "No" : null;
+  return (
+    <p className={cx("ph-hint ph-survivor", !pick && "is-risk")}>
+      Still standing, {s.aliveCount} left. {pick ? `This call picks ${pick}.` : "50% picks nothing: you’d be out."}
+    </p>
+  );
 }

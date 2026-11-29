@@ -25,7 +25,7 @@ import { ladderFromLive } from "./micro/ladder";
 import * as LS from "./micro/lslmsr";
 import * as PM from "./micro/pmamm";
 import { periodTag, settleLiveLeg, whereLine, type LegRule } from "./micro/derive";
-import { calibration, callBoard, crowdCall, extremize, fitSharpen, normCall, rivals, scoreCalls } from "./calls";
+import { calibration, callBoard, crowdCall, extremize, fitSharpen, normCall, rivals, scoreCalls, stepSurvivor } from "./calls";
 import { AI_ID, AI_NAME, aiEnabled, askClaude, type AiCaller } from "./ai";
 import { after } from "next/server";
 import type { Game, Lobby, LobbyEvent, Market, MarketMode, Offer, Player, Side, WithdrawalRecord } from "./types";
@@ -940,6 +940,13 @@ function scoreRoomCalls(l: Lobby, m: Market, outcome: Side): void {
     text: m.text, outcome, market, crowd: crowdCall(Object.entries(calls).filter(([id]) => id !== AI_ID).map(([, c]) => c.p)),
     calls: Object.fromEntries(Object.entries(calls).map(([id, c]) => [id, { p: c.p, pts: pts[id] ?? 0 }])),
   };
+  // Last one standing: who this question knocked out, and whether it crowned someone.
+  const before = l.survivor;
+  const after = stepSurvivor(before, calls, outcome === "yes" ? 1 : 0, AI_ID);
+  const sameRound = before && before.round === after.round;
+  m.callRound.knocked = Object.keys(after.out).filter((id) => !sameRound || !(id in (before?.out ?? {})));
+  m.callRound.won = after.winners.length > (before?.winners.length ?? 0) ? after.winners.at(-1)! : null;
+  l.survivor = after;
   delete m.calls;
 }
 
@@ -1732,6 +1739,24 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
     moments: momentsFor(l).map((x) => ({ ...x, enabled: l.phase === "lobby" || l.phase === "result" })),
     /** "Your call" standings: best callers first (points = Brier skill vs a coin flip; lib/calls.ts). */
     callers: callBoard(l.calls ?? {}, name).slice(0, 10).map(({ id, ...x }) => ({ ...x, me: !!me && id === me.id })),
+    /**
+     * Last one standing (lib/calls.ts stepSurvivor): the round, who is still in (names), how many are out, this
+     * phone's status ("in", "out" with the round's question it went out on, or null when not in this round), and
+     * the last round's winner. Null before any round starts.
+     */
+    survivor: l.survivor
+      ? {
+          round: l.survivor.round,
+          live: l.survivor.alive.length > 0,
+          alive: l.survivor.alive.map(name).slice(0, 20),
+          aliveCount: l.survivor.alive.length,
+          outCount: Object.keys(l.survivor.out).length,
+          n: l.survivor.n,
+          me: !me ? null : l.survivor.alive.includes(me.id) ? { in: true as const } : me.id in l.survivor.out ? { in: false as const, on: l.survivor.out[me.id]! } : null,
+          lastWinner: l.survivor.winners.length ? name(l.survivor.winners.at(-1)!) : null,
+          myWins: me ? l.survivor.winners.filter((id) => id === me.id).length : 0,
+        }
+      : null,
     /** This phone's call record and calibration (null before its first scored call). */
     myCalls: me && l.calls?.[me.id]?.n
       ? (() => {
@@ -1820,6 +1845,9 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
                   n: Object.keys(m.callRound.calls).filter((id) => id !== AI_ID).length,
                   mine: me ? m.callRound.calls[me.id] ?? null : null,
                   ai: m.callRound.calls[AI_ID] ?? null,
+                  /** Last one standing: names this question knocked out, and the round's winner if it crowned one. */
+                  knocked: (m.callRound.knocked ?? []).map(name).slice(0, 20),
+                  won: m.callRound.won ? name(m.callRound.won) : null,
                   /** The round's calls, best first (names, not tokens): the TV's "Called it" / "Cooked" in Calls only. */
                   ranked: Object.entries(m.callRound.calls)
                     .map(([id, c]) => ({ name: name(id), p: c.p, pts: c.pts }))

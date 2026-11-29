@@ -772,6 +772,39 @@ export function Leaderboard({ players, max = 5 }: { players: Player[]; max?: num
   );
 }
 
+type SurvivorView = { round: number; live: boolean; alive: string[]; aliveCount: number; outCount: number; n: number; lastWinner: string | null } | null | undefined;
+
+/**
+ * Last one standing on the TV (lib/calls.ts stepSurvivor): who is still in this round, who the last question
+ * knocked out, and the crown when one is left. Every call is a pick: over 50% is YES, under is NO.
+ */
+export function SurvivorCard({ l, m, phase }: { l: { survivor?: SurvivorView }; m: M | null; phase: string }) {
+  const s = l.survivor;
+  if (!s) return null;
+  const round = phase === "result" ? m?.calls?.round ?? null : null;
+  const knocked = round?.knocked ?? [];
+  const won = round?.won ?? null;
+  return (
+    <section className="hd-rise tv-card tv-survivor" aria-labelledby="tv-survivor-h" style={delay(300)}>
+      <h2 id="tv-survivor-h" className="tv-card-title"><Icon name="trophy" /> Last one standing</h2>
+      {won ? (
+        <p className="hd-pop tv-survivor-won"><b>{won}</b> is the last one standing{s.round > 1 ? ` (round ${s.round})` : ""}.</p>
+      ) : s.live ? (
+        <>
+          <p className="tv-callers-line">
+            Round {s.round} · <b className="hd-num">{s.aliveCount}</b> still in · {s.outCount} out
+          </p>
+          <p className="tv-survivor-names">{s.alive.join(" · ")}</p>
+        </>
+      ) : (
+        <p className="tv-callers-line">{s.lastWinner ? `${s.lastWinner} won the last round. ` : ""}The next called question starts round {s.round + 1}.</p>
+      )}
+      {knocked.length > 0 && <p className="hd-fade tv-survivor-out">Out on that one: {knocked.join(", ")}</p>}
+      {phase === "open" && s.live && <p className="tv-survivor-hint">Every call is a pick: over 50% is Yes, under is No. Skip one and you’re out.</p>}
+    </section>
+  );
+}
+
 /**
  * "Your call" on the TV: how many have called the open question, the crowd's pooled call next to the room's price
  * once trading locks, and the sharpest callers (points = Brier skill vs a coin flip; lib/calls.ts).
