@@ -1363,3 +1363,24 @@ test("last one standing: picks from calls, the all-out rule, a winner, a new rou
   }
   assert.equal(fitBytes("3 calls  ·  2 standing"), "3 calls  ·  2 standing");
 });
+
+test("last one standing on a ladder: an uncalled last leg does not repeat the first leg's crown", async () => {
+  const { code, tokens } = await setup("football");
+  await lobby.mutate(code, (x, now) => lobby.openMoment(x, "moment:third_down", now));
+  // Leg 1: Sam right, Alex wrong: Sam is crowned on the spot.
+  await lobby.mutate(code, (x, now) => {
+    lobby.setCall(x, lobby.requirePlayer(x, tokens[0]!), 0.8, now);
+    lobby.setCall(x, lobby.requirePlayer(x, tokens[1]!), 0.3, now);
+  });
+  advance(21_000);
+  let l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "yes", now));
+  assert.equal(l.phase, "open", "the ladder moves on to its next leg");
+  assert.equal(l.survivor!.winners.length, 1);
+  // Leg 2: nobody calls. Its result must not show leg 1's crown or knockouts again.
+  advance(21_000);
+  l = await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, "no", now));
+  const v = lobby.publicView(l, tokens[0], "http://x");
+  assert.equal(v.market!.calls.round?.won ?? null, null);
+  assert.deepEqual(v.market!.calls.round?.knocked ?? [], []);
+  assert.equal(l.survivor!.winners.length, 1, "the uncalled leg changed nothing");
+});
