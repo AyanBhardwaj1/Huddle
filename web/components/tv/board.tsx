@@ -1026,7 +1026,10 @@ export function ScorecardPanel({ card, compact = false }: { card: Card; compact?
 
 const PODIUM_ORDER = [1, 0, 2];
 
-function Podium({ rows }: { rows: Ranked[] }) {
+/** A podium row: money standings or, in Calls only, call points. */
+type PodRow = { id: string; name: string; rank: number; lead?: boolean; amount: ReactNode; plain: string };
+
+function Podium({ rows }: { rows: PodRow[] }) {
   // A tie at the top has no winner: no crown, no shine, the shared rank on both blocks.
   const lead = !!rows[0]?.lead;
   return (
@@ -1042,7 +1045,7 @@ function Podium({ rows }: { rows: Ranked[] }) {
               {idx === 0 && lead && <span className="hd-float tv-crown big"><Icon name="crown" title="Winner" /></span>}
               <Avatar name={p.name} size={idx === 0 ? "3rem" : "2.4rem"} />
               <span className={`tv-podium-name ${idx === 0 && lead ? "hd-shine" : ""}`} style={delay(at + 900)}>{p.name}</span>
-              <span className="hd-num tv-podium-bal"><Roll text={money(worth(p))} value={worth(p)} flash={false} duration={1100} /></span>
+              <span className="hd-num tv-podium-bal">{p.amount}</span>
             </div>
             <div className="tv-podium-block-clip">
               <div className="hd-rise tv-podium-block" style={delay(at)}><span className="hd-num">{p.rank}</span></div>
@@ -1054,33 +1057,52 @@ function Podium({ rows }: { rows: Ranked[] }) {
   );
 }
 
+/** Calls only: the callers by points, ranked with ties shared, as podium rows. */
+function callerRows(callers: { name: string; pts: number }[]): PodRow[] {
+  const pts = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)} pts`;
+  let rank = 0;
+  return callers.map((c, i) => {
+    if (i === 0 || c.pts !== callers[i - 1]!.pts) rank = i + 1;
+    return { id: `${c.name}-${i}`, name: c.name, rank, lead: i === 0 && c.pts > 0 && (callers[1]?.pts ?? -Infinity) < c.pts, amount: pts(c.pts), plain: pts(c.pts) };
+  });
+}
+
 /** End of game: the podium, the rest of the table, "Who's smarter?" and every question's answer. */
 export function EndStage({ l, standings }: { l: L; standings: Ranked[] }) {
   const card = l.scorecard;
+  // Calls only has no balances: the podium is the callers' points.
+  const calls = l.mode === "calls";
+  const rows: PodRow[] = calls
+    ? callerRows(l.callers ?? [])
+    : standings.map((p) => ({ id: p.id, name: p.name, rank: p.rank, lead: p.lead, amount: <Roll text={money(worth(p))} value={worth(p)} flash={false} duration={1100} />, plain: money(worth(p)) }));
+  const crowned = l.survivor?.lastWinner ?? null;
   return (
     <div className="tv-end">
       <section className="tv-end-left" aria-label="Final standings">
         <h1 className="tvq tv-end-h"><Kinetic text="That’s the game. Here’s how the room did." delay={100} /></h1>
-        <p className="hd-rise tv-end-sub" style={delay(300)}>Cash out on your phone. Final balances below.</p>
-        <div className="tv-end-podium"><Podium rows={standings} /></div>
-        {standings.length > 3 && (
+        <p className="hd-rise tv-end-sub" style={delay(300)}>
+          {calls ? "No money tonight. Final call points below." : "Cash out on your phone. Final balances below."}
+          {crowned ? ` Last one standing: ${crowned}.` : ""}
+        </p>
+        <div className="tv-end-podium"><Podium rows={rows} /></div>
+        {rows.length > 3 && (
           <ol className="tv-end-rest" start={4}>
-            {standings.slice(3, 7).map((p, i) => (
+            {rows.slice(3, 7).map((p, i) => (
               <li key={p.id} className="hd-rise" style={delay(1000 + i * 90)}>
                 <span className="hd-num tv-rank">{p.rank}</span>
                 <Avatar name={p.name} size="1.75rem" />
                 <span className="grow">{p.name}</span>
-                <span className="hd-num">{money(worth(p))}</span>
+                <span className="hd-num">{p.plain}</span>
               </li>
             ))}
-            {standings.length > 7 && (
+            {rows.length > 7 && (
               <li className="hd-rise tv-end-more" style={delay(1000 + 4 * 90)}>
-                <span className="grow">+{standings.length - 7} more on the phones&rsquo; board</span>
+                <span className="grow">+{rows.length - 7} more on the phones&rsquo; board</span>
               </li>
             )}
           </ol>
         )}
-        {standings.length === 0 && <p className="tv-empty">Nobody played this time.</p>}
+        {rows.length === 0 && <p className="tv-empty">{calls ? "Nobody made a call this time." : "Nobody played this time."}</p>}
       </section>
       <section className="hd-slide-r tv-stage-card tv-end-right" style={delay(150)} aria-label="Scorecard and results">
         {card && <ScorecardPanel card={card} />}

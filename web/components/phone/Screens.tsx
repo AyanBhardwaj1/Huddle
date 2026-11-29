@@ -848,6 +848,53 @@ export function ScorecardBlock({ l }: { l: Lobby }) {
 // ------------------------------------------------------------------ end of game
 
 export function EndOfGame({ l, cashOut, cashed }: { l: Lobby; cashOut: ReactNode; cashed: { cents: number; explorer?: string } | null }) {
+  // Calls only (and nothing left in from before a mode switch): the night is points, not money.
+  if (l.mode === "calls" && !cashed && (l.me?.balance ?? 0) <= 0 && (l.me?.withdrawn ?? 0) <= 0) return <CallsEnd l={l} />;
+  return <MoneyEnd l={l} cashOut={cashOut} cashed={cashed} />;
+}
+
+/** The end of a Calls only night: your call points, where you finished among the callers, Last one standing. */
+function CallsEnd({ l }: { l: Lobby }) {
+  const mine = l.myCalls;
+  const pts = mine?.pts ?? 0;
+  const board = l.callers ?? [];
+  const at = board.findIndex((r) => r.me);
+  const rank = at >= 0 ? board.findIndex((r) => r.pts === board[at]!.pts) + 1 : 0;
+  const tied = at >= 0 && board.filter((r) => r.pts === board[at]!.pts).length > 1;
+  const crowned = !!l.survivor && (l.survivor.myWins ?? 0) > 0;
+  const verdict = !mine ? "You watched this one." : rank === 1 && !tied && pts > 0 ? "You called it best." : pts > 0 ? "Sharp night." : pts < 0 ? "Cooked tonight." : "Dead even.";
+  return (
+    <div className="ph-stackgap">
+      <section className="ph-ft hd-card" aria-labelledby="ft-title">
+        <p id="ft-title" className="ph-kicker ph-center">Full time</p>
+        <div className="ph-ft-rule" />
+        <div className={cx("hd-num hd-zoom ph-night", pts > 0 ? "up hd-shine" : pts < 0 ? "down" : "")} style={d(300)} data-testid="my-night">
+          {pts > 0 ? "+" : pts < 0 ? "−" : ""}
+          {Math.abs(pts)} pts
+        </div>
+        <Kinetic as="p" text={verdict} className="hd-q ph-ft-verdict" delay={500} stagger={60} />
+        {rank > 0 && (
+          <p className="hd-rise ph-hint ph-center" style={d(800)}>
+            You finished {tied ? "tied " : ""}{ordinal(rank)} of {board.length} callers
+            {mine ? ` · ${mine.n} call${mine.n === 1 ? "" : "s"} · best streak ${mine.best}` : ""}
+          </p>
+        )}
+        {crowned && (
+          <p className="hd-rise ph-hint ph-survivor is-won ph-center" style={d(900)}>
+            Last one standing {l.survivor!.myWins === 1 ? "once" : `${l.survivor!.myWins} times`} tonight.
+          </p>
+        )}
+        {rank === 1 && !tied && pts > 0 ? <Burst count={40} seed={11} y="45%" spread={16} delay={600} /> : pts > 0 ? <Burst count={14} seed={5} y="45%" spread={10} delay={600} /> : null}
+      </section>
+      <section className="hd-card ph-cash" aria-labelledby="cash-title">
+        <h2 id="cash-title" className="ph-h2">No money tonight</h2>
+        <p className="ph-lead">Calls only: nothing to cash out. Thanks for playing.</p>
+      </section>
+    </div>
+  );
+}
+
+function MoneyEnd({ l, cashOut, cashed }: { l: Lobby; cashOut: ReactNode; cashed: { cents: number; explorer?: string } | null }) {
   const me = l.me!;
   const profit = profitOf(l);
   // Only players who bought in are ranked: a watcher with $0 is not "2nd of 12".
