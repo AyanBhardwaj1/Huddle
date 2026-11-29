@@ -38,7 +38,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ code: st
   const usd = (c: number) => `${c < 0 ? "−" : c > 0 ? "+" : ""}$${(Math.abs(c) / 100).toFixed(2)}`;
   const big = rec ? `${rec.pts > 0 ? "+" : rec.pts < 0 ? "−" : ""}${Math.abs(rec.pts)} pts` : money ? usd(net) : "Joined the huddle";
   const lines = [
-    rec ? `${rec.n} call${rec.n === 1 ? "" : "s"} · best streak ${rec.best ?? 0} · beat the room’s price ${rec.beat}×` : null,
+    rec ? `${rec.n} call${rec.n === 1 ? "" : "s"} · best streak ${rec.best ?? 0}${l.mode === "calls" ? "" : ` · beat the room’s price ${rec.beat}×`}` : null,
     rank >= 0 ? `#${rank + 1} of ${board.length} callers` : null,
     money && rec ? `Money: ${usd(net)}` : null,
   ].filter(Boolean) as string[];

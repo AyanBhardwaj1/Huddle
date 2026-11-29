@@ -577,7 +577,7 @@ function AllNights({ code, mine }: { code: string; mine: NonNullable<Lobby["myCa
   );
 }
 
-function CalibrationCard({ mine }: { mine: NonNullable<Lobby["myCalls"]> }) {
+function CalibrationCard({ mine, market = true }: { mine: NonNullable<Lobby["myCalls"]>; market?: boolean }) {
   const bins = mine.bins.filter((b) => b.n > 0);
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   return (
@@ -590,7 +590,7 @@ function CalibrationCard({ mine }: { mine: NonNullable<Lobby["myCalls"]> }) {
         </span>
       </header>
       <p className="ph-hint">
-        {mine.n} call{mine.n === 1 ? "" : "s"} · best streak {mine.best} · beat the room’s price {mine.beat}× · Brier {mine.brier.toFixed(2)} (0 is perfect, 0.25 a coin flip)
+        {mine.n} call{mine.n === 1 ? "" : "s"} · best streak {mine.best}{market ? ` · beat the room’s price ${mine.beat}×` : ""} · Brier {mine.brier.toFixed(2)} (0 is perfect, 0.25 a coin flip)
       </p>
       {bins.length > 0 && (
         <ul className="ph-calib-bins" aria-label="How often your calls came true">
@@ -641,7 +641,7 @@ export function ResultsTab({ l, trail = {} }: { l: Lobby; trail?: Trail }) {
   const who = (text: string) => players.find((p) => text.startsWith(p.name + " "));
   return (
     <div className="ph-stackgap">
-      {l.myCalls && <CalibrationCard mine={l.myCalls} />}
+      {l.myCalls && <CalibrationCard mine={l.myCalls} market={l.mode !== "calls"} />}
       {l.myCalls && <AllNights code={l.code} mine={l.myCalls} />}
       {l.me && (l.myCalls || l.results.length > 0) && <ShareNight code={l.code} playerId={l.me.id} />}
       {calls.length > 0 && (
