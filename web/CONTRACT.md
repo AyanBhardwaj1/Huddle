@@ -463,7 +463,8 @@ all-nights line; nothing about it reaches the server.
 
 **Sharpened crowd.** `market.calls.sharp = {p, d}` once a question locks: the crowd's call with its log-odds scaled by
 `d`, the factor the room learned from tonight's settled questions (`lib/calls.ts fitSharpen`); null while open, when
-nobody called, or while `d` is 1. `scorecard.sharp = {brier, plain, d, n}` scores it over the night without hindsight
+nobody called, or while `d` is 1. The box's locked pill reads "58% · sharpened 66% · 3 calls" once `d` is not 1, and
+an open Calls-only question with a live round reads `{label: "Standing", text: "2 left · 1 in · skip and you're out"}`. `scorecard.sharp = {brier, plain, d, n}` scores it over the night without hindsight
 (null under 3 called questions), and the verdict says whether the room ran under- or overconfident.
 
 **Where the room landed.** `market.calls.spread`: once locked, every call `[{name, p, ai}]` sorted by `p` (at most
