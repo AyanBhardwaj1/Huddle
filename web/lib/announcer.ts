@@ -100,6 +100,8 @@ function variants(ev: CaptionEvent, p: Persona): string[] {
       if (gem) facts.push(gem);
       // A called moment leads with the call: "Penalty called! Will Ronaldo score this penalty? ..."
       if (ev.call) return [[ev.call, q, ...facts.filter(Boolean), closer[p]].join(" ")];
+      // Calls only: no "Market's open!" or "Bets are open": the question, the ask and the clock.
+      if (ev.mode === "calls") return [[q, ...facts.filter(Boolean), lock ? `${lock} seconds.` : ""].filter(Boolean).join(" ")];
       return head[p].map((h) => [h, ...facts.filter(Boolean), closer[p]].join(" "));
     }
     case "lock": {
