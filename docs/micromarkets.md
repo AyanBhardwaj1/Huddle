@@ -321,3 +321,12 @@ moved. In the money modes the scorecard puts the crowd's free calls next to the 
 anyone called, so a party can see, on its own questions, whether a free log-pooled crowd or a market with stakes
 called the night better (the literature has examples both ways; liquidity and incentives usually favour the market).
 Head-to-head lines compare two friends only on the questions both called, the fair way to compare forecasters.
+
+**The sharpened crowd.** The log pool of a room's calls is usually underconfident: each friend sees part of the
+evidence and averaging pulls toward 50%. `extremize(p, d)` scales the pool's log-odds by d. `fitSharpen` picks d on
+a 0.05 grid from 0.5 to 3 by least Brier over the questions already settled tonight, then shrinks it toward 1 as
+`1 + (d* - 1) n / (n + 4)`, so two lucky calls cannot make the room sharpen hard, and under two questions d = 1.
+The scorecard's `sharp` line is prequential: each question is scored with the d learned before it, so the
+comparison with the plain pool has no hindsight. d < 1 is allowed: a room that keeps saying 90% on coin flips is
+pulled back in.
+

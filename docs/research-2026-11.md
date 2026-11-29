@@ -51,6 +51,23 @@ nothing is faked.
 calibration, streaks, "beat the room's price", a log-pooled crowd call shown after the lock, a TV board, a share
 card, and **Calls only**, a fifth mode with no money at all. `/math` lab 8 shows why honest calls score best.
 
+## 3b. Aggregating a room: extremizing the crowd
+
+- Averaged probability forecasts are systematically too close to 50%: random error is squeezed at the ends of the
+  scale, and each forecaster sees only part of the evidence. Pushing the aggregate toward 0 or 1 fixes much of it
+  ([Baron, Mellers, Tetlock, Stone, Ungar 2014, *Decision Analysis*](https://faculty.wharton.upenn.edu/wp-content/uploads/2015/07/2015---two-reasons-to-make-aggregated-probability-forecasts_1.pdf)).
+- The logit form: extremize the mean log-odds by one factor, fit from data, a single interpretable parameter that
+  resists overfitting ([Satopaa et al. 2014, *IJF*](https://ideas.repec.org/a/eee/intfor/v30y2014i2p344-356.html));
+  how much to extremize follows from how diverse the forecasters' information is
+  ([Satopaa, Pemantle, Ungar, arXiv 1406.2148](https://arxiv.org/pdf/1406.2148v2)). It is not always > 1: some
+  ensembles should be anti-extremized ([arXiv 1705.02391](https://arxiv.org/pdf/1705.02391)).
+
+**Built:** the **sharpened crowd** (`lib/calls.ts` `extremize`, `fitSharpen`): the room's pooled call pushed by a
+factor d learned by least Brier from tonight's settled questions only, on 0.5 to 3, shrunk toward 1 with four
+questions' weight. It shows beside the crowd once a question locks (phone and TV), and the scorecard scores it
+prequentially, with no hindsight, and says whether the room ran under- or overconfident. Calls only also puts
+"where the room landed" on the TV: every call on a 0-100% line, hidden until the lock so nobody anchors.
+
 ## 4. Parlays, combos and in-play micro-markets
 
 - Multi-leg products took off in 2026: [Kalshi Combos](https://rotogrinders.com/articles/kalshi-fully-launches-combos-feature-for-parlay-style-prediction-markets-4177461)
