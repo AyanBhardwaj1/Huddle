@@ -536,7 +536,7 @@ export function ResultReveal({ m, compact = false }: { m: M; compact?: boolean }
             )}
             {/* Calls only: Last one standing settles here (the side column keeps it in the money modes). */}
             {!voided && m.mode === "calls" && (m.calls?.round?.won || (m.calls?.round?.knocked?.length ?? 0) > 0) && (
-              <p className="hd-pop tv-upset tv-crown" style={delay(720)}>
+              <p className="hd-pop tv-upset tv-survivor-note" style={delay(720)}>
                 <b>Last one standing</b>
                 {m.calls?.round?.won ? (
                   <span><strong>{m.calls.round.won}</strong> wins the round</span>
