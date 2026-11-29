@@ -696,3 +696,17 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-limit-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .ph-link-btn { margin-top: 8px; padding: 6px 0; border: 0; background: none; color: var(--k-green); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 44px; }
 .ph-link-btn:focus-visible { outline: 2px solid var(--k-green); outline-offset: 2px; }
+
+/* Your calls: calibration (Results tab) */
+.ph-calib { padding: 16px; }
+.ph-calib-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ph-calib-pts { font-size: 1.25rem; }
+.ph-calib-pts.up { color: var(--k-green); }
+.ph-calib-pts.down { color: var(--k-no); }
+.ph-calib-bins { display: grid; gap: 8px; margin: 12px 0 6px; padding: 0; list-style: none; }
+.ph-calib-bins li { display: grid; grid-template-columns: 5.5ch minmax(0, 1fr) 7.5ch; align-items: center; gap: 10px; font-size: 0.8125rem; color: var(--k-ink-muted); }
+.ph-calib-track { position: relative; height: 10px; border-radius: 999px; background: var(--k-well); overflow: visible; }
+.ph-calib-fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--k-green-deep); }
+.ph-calib-said { position: absolute; top: -3px; width: 2px; height: 16px; margin-left: -1px; background: var(--k-ink); border-radius: 1px; }
+.ph-calib-v { text-align: right; color: var(--k-ink); }
+.ph-calib-n { color: var(--k-ink-muted); font-weight: 400; }

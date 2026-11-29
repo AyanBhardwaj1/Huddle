@@ -492,6 +492,46 @@ export function Leaderboard({ l, title = "Leaderboard" }: { l: Lobby; title?: st
 
 // ------------------------------------------------------------------ results + scorecard
 
+/**
+ * "Your call" record: points, streak, and calibration. Each band shows how often your calls in it came true next to
+ * what you said on average; a well-calibrated caller's bars sit on the line.
+ */
+function CalibrationCard({ mine }: { mine: NonNullable<Lobby["myCalls"]> }) {
+  const bins = mine.bins.filter((b) => b.n > 0);
+  const pct = (p: number) => `${Math.round(p * 100)}%`;
+  return (
+    <section className="ph-calib hd-card hd-rise" aria-labelledby="calib-h">
+      <header className="ph-calib-head">
+        <h2 id="calib-h" className="ph-h3">Your calls</h2>
+        <span className={cx("hd-num ph-calib-pts", mine.pts >= 0 ? "up" : "down")}>
+          {mine.pts > 0 ? "+" : mine.pts < 0 ? "−" : ""}
+          {Math.abs(mine.pts)} pts
+        </span>
+      </header>
+      <p className="ph-hint">
+        {mine.n} call{mine.n === 1 ? "" : "s"} · best streak {mine.best} · beat the room’s price {mine.beat}× · Brier {mine.brier.toFixed(2)} (0 is perfect, 0.25 a coin flip)
+      </p>
+      {bins.length > 0 && (
+        <ul className="ph-calib-bins" aria-label="How often your calls came true">
+          {bins.map((b) => (
+            <li key={b.lo}>
+              <span className="ph-calib-band">{Math.round(b.lo * 100)}–{Math.round(b.hi * 100)}%</span>
+              <span className="ph-calib-track" aria-hidden="true">
+                <span className="ph-calib-fill" style={{ width: `${(b.happened * 100).toFixed(1)}%` }} />
+                <span className="ph-calib-said" style={{ left: `${(b.said * 100).toFixed(1)}%` }} />
+              </span>
+              <span className="ph-calib-v hd-num">
+                {pct(b.happened)} <span className="ph-calib-n">of {b.n}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {bins.length > 0 && <p className="ph-hint">Bar: how often they came true. Mark: what you said on average.</p>}
+    </section>
+  );
+}
+
 export function ResultsTab({ l, trail = {} }: { l: Lobby; trail?: Trail }) {
   const list = [...l.results].reverse();
   const calls = [...l.results].map((r) => trail[r.text]).filter((t): t is TrailEntry => !!t && t.kind !== "none");
@@ -501,6 +541,7 @@ export function ResultsTab({ l, trail = {} }: { l: Lobby; trail?: Trail }) {
   const who = (text: string) => players.find((p) => text.startsWith(p.name + " "));
   return (
     <div className="ph-stackgap">
+      {l.myCalls && <CalibrationCard mine={l.myCalls} />}
       {calls.length > 0 && (
         <section className="ph-rsum hd-card hd-rise" aria-label="Your night">
           <div className="ph-rsum-col">
