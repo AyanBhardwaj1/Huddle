@@ -645,7 +645,7 @@ function lobbyCalls(l: Lobby, calls: { id: string; label: string; enabled: boole
 export const MODE_LABEL: Record<MarketMode, string> = { pool: "Pool", market: "Market", mirror: "Gemini odds", h2h: "Head to head", calls: "Calls only" };
 /** The order the box offers them in; the first is the suggested one. */
 export const MODE_CHOICES: MarketMode[] = ["pool", "market", "mirror", "h2h", "calls"];
-const MODE_PICK_TEXT = "Pool: one pot, winners split it.  Market: prices move with every bet.  Gemini odds: bet at Gemini's live prices.  Head to head: dare a friend.  Calls only: no money, just call the chances.";
+const MODE_PICK_TEXT = "Pool: winners split a pot.  Market: prices move with bets.  Gemini odds: Gemini's live price.  Head to head: dare a friend.  Calls only: no money.";
 
 /** One line under the question on the box, per mode. */
 function modeLine(m: { mode?: MarketMode }): string {
