@@ -510,6 +510,35 @@ export function Leaderboard({ l, title = "Leaderboard" }: { l: Lobby; title?: st
 
 // ------------------------------------------------------------------ results + scorecard
 
+/** "Share my night": the player's card as an image (the phone's share sheet when it takes files, else a new tab). */
+function ShareNight({ code, playerId }: { code: string; playerId: string }) {
+  const [busy, setBusy] = useState(false);
+  const url = `/api/lobby/${code}/card?p=${encodeURIComponent(playerId)}`;
+  return (
+    <button
+      type="button"
+      className="hd-btn hd-btn-secondary hd-btn-block"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const blob = await (await fetch(url)).blob();
+          const file = new File([blob], "huddle-night.png", { type: "image/png" });
+          const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean };
+          if (nav.share && nav.canShare?.({ files: [file] })) await nav.share({ files: [file], title: "My Huddle night" });
+          else window.open(url, "_blank", "noopener");
+        } catch {
+          /* the share sheet was closed */
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? "Making your card…" : "Share my night"}
+    </button>
+  );
+}
+
 /**
  * "Your call" record: points, streak, and calibration. Each band shows how often your calls in it came true next to
  * what you said on average; a well-calibrated caller's bars sit on the line.
@@ -560,6 +589,7 @@ export function ResultsTab({ l, trail = {} }: { l: Lobby; trail?: Trail }) {
   return (
     <div className="ph-stackgap">
       {l.myCalls && <CalibrationCard mine={l.myCalls} />}
+      {l.me && (l.myCalls || l.results.length > 0) && <ShareNight code={l.code} playerId={l.me.id} />}
       {calls.length > 0 && (
         <section className="ph-rsum hd-card hd-rise" aria-label="Your night">
           <div className="ph-rsum-col">
