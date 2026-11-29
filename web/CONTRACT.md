@@ -430,9 +430,11 @@ publicView additions:
   preview payouts with `lib/micro/pmamm.ts sharesFor(pm, side, dollars, now)`; null otherwise.
 - `me.limit = {cap, staked, pending}`.
 
-**Errors.** Write routes are rate limited (trades and calls 30 per 10 s per player, joins 12 per minute per address,
-host actions 30 per 10 s): HTTP 429 `{error: "Slow down a little: ..."}`. Bodies over 32 KB: 413. In production a 500
-says "Something went wrong. Try again." (the detail is in the server log).
+**Errors.** Write routes are rate limited (trades and calls 30 per 10 s per player token, joins 60 per minute per
+address, host actions 60 per 10 s per address, kiosk touches counted only after the kiosk key check): HTTP 429
+`{error: "Slow down a little: ..."}`. Bodies over 32 KB: 413. A 500 carries the error's first line, at most 200
+characters (the full detail is in the server log). Refunds (voids, unmatched offers) give back room under a
+player's spending cap.
 
 **Headers.** Every response: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
 `X-Frame-Options: SAMEORIGIN` + `Content-Security-Policy: frame-ancestors 'self'`, HSTS, and a Permissions-Policy
