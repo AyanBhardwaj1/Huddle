@@ -1321,8 +1321,9 @@ test("last one standing: picks from calls, the all-out rule, a winner, a new rou
   s = stepSurvivor(s, c({ a: 0.8 }), 1, "ai");
   assert.deepEqual([s.alive, s.out, s.winners], [[], { b: 2 }, ["a"]]);
 
-  // In a lobby: three players, three questions.
-  const { code, tokens } = await setup("football");
+  // In a Calls only lobby: three players, three questions.
+  const { code, kiosk, tokens } = await setup("football");
+  await lobby.mutate(code, (x) => lobby.setMode(x, "calls"));
   await lobby.mutate(code, (x, now) => {
     tokens.push(lobby.join(x, "Jo", now).token);
   });
@@ -1347,4 +1348,6 @@ test("last one standing: picks from calls, the all-out rule, a winner, a new rou
   assert.equal(v.survivor!.live, false);
   assert.equal(v.market!.calls.round!.won, v.me!.name);
   assert.equal(v.survivor!.myWins, 1);
+  // The box's summary line says so (plain text: older firmware shows it too).
+  assert.match((await kioskScreen(kiosk, "http://x")).traded ?? "", /Sam last one standing/);
 });

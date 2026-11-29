@@ -643,6 +643,14 @@ function lobbyCalls(l: Lobby, calls: { id: string; label: string; enabled: boole
 }
 
 /** Box labels for the trading modes (Latin-1, at most 16 characters). */
+/** Last one standing on the box's summary line (plain text, so older firmware shows it too). */
+function survivorTail(l: Lobby, m: NonNullable<Lobby["market"]>): string {
+  const won = m.callRound?.won;
+  if (won) return `  ·  ${kn(l.players[won]?.name ?? "?")} last one standing`;
+  const s = l.survivor;
+  return s && s.alive.length ? `  ·  ${s.alive.length} still standing` : "";
+}
+
 export const MODE_LABEL: Record<MarketMode, string> = { pool: "Pool", market: "Market", mirror: "Gemini odds", h2h: "Head to head", calls: "Calls only" };
 /** The order the box offers them in; the first is the suggested one. */
 export const MODE_CHOICES: MarketMode[] = ["pool", "market", "mirror", "h2h", "calls"];
@@ -710,7 +718,7 @@ function extrasCore(l: Lobby | null): Partial<KioskScreen> {
       ...base,
       winners: all.filter((r) => r.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 8).map(row),
       losers: all.filter((r) => r.pts < 0).sort((a, b) => a.pts - b.pts).slice(0, 8).map(row),
-      traded: k(`Calls only  ·  ${all.length} ${all.length === 1 ? "call" : "calls"}`),
+      traded: k(`Calls only  ·  ${all.length} ${all.length === 1 ? "call" : "calls"}${survivorTail(l, m)}`),
       lockYes: typeof m.priceAtLock === "number" ? lmsr.toCents(m.priceAtLock) : null,
       calls: callsOf(l),
       ...pageOf(l, Date.now()),
@@ -939,7 +947,7 @@ async function kioskScreenV1(kioskId: string, baseUrl: string, l: Lobby | null):
       screen: "result", kiosk: kioskId, color: m.outcome === "yes" ? "green" : "gray", footer: footerL,
       title: m.outcome === "yes" ? "It was YES" : "It was NO",
       subtitle: m.mode === "calls"
-        ? `Calls only  ·  ${Object.keys(m.callRound?.calls ?? {}).length} calls scored`
+        ? k(`Calls only  ·  ${Object.keys(m.callRound?.calls ?? {}).length} calls scored${survivorTail(l, m)}`)
         : `${winners.length ? `${winners.length} ${winners.length === 1 ? "winner" : "winners"}` : "No winners"}  ·  ${usd(m.volume)} ${m.mode === "pool" ? "in the pot  ·  winners split it" : m.mode === "h2h" ? "matched" : "traded  ·  winning shares pay $1"}`,
       result: m.outcome === "yes" ? "YES" : "NO",
       question: k(m.text),
