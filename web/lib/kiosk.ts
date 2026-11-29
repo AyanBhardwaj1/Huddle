@@ -62,7 +62,7 @@ import { losersOf, openValues, standings } from "./standings";
 import type { Game, Lobby, MarketMode } from "./types";
 import { hwKioskFields, type HwKioskFields } from "./hw";
 import { AI_ID } from "./ai";
-import { callBoard } from "./calls";
+import { callBoard, crowdCall } from "./calls";
 
 // ---------------------------------------------------------------- "Call it!" moments
 // The room slams these on the box when something happens on TV; each opens a quick market on that moment.
@@ -706,9 +706,16 @@ function extrasCore(l: Lobby | null): Partial<KioskScreen> {
   }
   if ((l.phase === "open" || l.phase === "locked") && m) {
     const g = m.gemini;
+    // Calls only: no volume (the box then shows `traded` in the header instead), and once locked the headline
+    // chance and the price tiles are the crowd's pooled call, not an untraded opening price.
+    const callsOnly = m.mode === "calls";
+    const people = Object.entries(m.calls ?? {}).filter(([id]) => id !== AI_ID).map(([, c]) => c.p);
+    const crowd = callsOnly && l.phase === "locked" ? crowdCall(people) : null;
+    const crowdCents = crowd !== null ? lmsr.toCents(crowd) : null;
     return {
       ...base,
-      volume: m.volume,
+      ...(callsOnly ? { traded: k(`Calls only  ·  ${people.length} ${people.length === 1 ? "call" : "calls"}`) } : { volume: m.volume }),
+      ...(crowdCents !== null ? { yes: crowdCents, no: 100 - crowdCents } : {}),
       lockInMs: Math.max(0, m.lockAt - Date.now()),
       lockTotal: Math.max(0, Math.round((m.lockAt - m.openedAt) / 1000)),
       model: typeof m.model === "number" ? Math.round(m.model * 100) : null,

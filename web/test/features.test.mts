@@ -1278,7 +1278,7 @@ test("head to head: your points against each friend on the questions you both ca
 });
 
 test("sharpened crowd in a lobby: learned from settled questions only; the spread of calls stays hidden until the lock", async () => {
-  const { code, tokens } = await setup("football");
+  const { code, kiosk, tokens } = await setup("football");
   await lobby.mutate(code, (x) => lobby.setMode(x, "calls"));
   const callAll = (ps: number[]) =>
     lobby.mutate(code, (x, now) => {
@@ -1306,7 +1306,12 @@ test("sharpened crowd in a lobby: learned from settled questions only; the sprea
   const { hwKioskFields } = await import("../lib/hw.ts");
   const tip = hwKioskFields((await lobby.getLobby(code))!).tip;
   assert.equal(tip?.label, "Crowd");
-  assert.match(tip?.text ?? "", new RegExp(`sharpened ${Math.round(sharp.p * 100)}%`));
+  assert.match(tip?.text ?? "", new RegExp(`sharp ${Math.round(sharp.p * 100)}%`));
+  // And the locked headline is the crowd's call, with no money volume in Calls only.
+  const scr = await kioskScreen(kiosk, "http://x");
+  assert.equal(scr.yes, Math.round(v.market!.calls.crowd! * 100));
+  assert.equal((scr as { volume?: number }).volume, undefined);
+  assert.match(scr.traded ?? "", /Calls only/);
 });
 
 test("last one standing: picks from calls, the all-out rule, a winner, a new round; the lobby view", async () => {
