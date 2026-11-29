@@ -627,7 +627,7 @@ function RealityCheck({ code, joinedAt, staked, net, onLimit }: { code: string; 
   return (
     <div className="ph-reality hd-rise" role="status" aria-live="polite">
       <p>
-        <b>{hours === 1 ? "An hour" : `${hours} hours`} in.</b> You’ve staked {usd(staked)} tonight and you’re {net >= 0 ? "up" : "down"} {usd(Math.abs(net))}.
+        <b>{hours === 1 ? "An hour" : `${hours} hours`} in.</b> You’ve staked {usd(staked)} tonight and you’re {net === 0 ? "even" : `${net > 0 ? "up" : "down"} ${usd(Math.abs(net))}`}.
       </p>
       <div className="ph-reality-row">
         <button type="button" className="hd-btn hd-btn-secondary" onClick={dismiss}>Keep playing</button>
