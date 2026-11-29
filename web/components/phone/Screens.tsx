@@ -352,6 +352,23 @@ export function Header({ l, onMoney }: { l: Lobby; onMoney: () => void }) {
             </div>
           )}
         </div>
+        {l.mode === "calls" ? (
+          <div className="ph-top-money">
+            <div className="ph-balance ph-balance-static">
+              <span className="ph-balance-col">
+                <span className="ph-k">Your call points</span>
+                <span className={cx("hd-num ph-balance-v", (l.myCalls?.pts ?? 0) < 0 && "down")}>
+                  {(l.myCalls?.pts ?? 0) > 0 ? "+" : (l.myCalls?.pts ?? 0) < 0 ? "−" : ""}
+                  {Math.abs(l.myCalls?.pts ?? 0)}
+                </span>
+              </span>
+            </div>
+            <div className="ph-tonight">
+              <span className="ph-k">Calls only</span>
+              <span className="hd-num ph-pnl">{l.myCalls?.streak ? `${l.myCalls.streak} in a row` : "No money"}</span>
+            </div>
+          </div>
+        ) : (
         <div className="ph-top-money">
           <button onClick={onMoney} className="ph-balance" aria-label={`Your balance ${usd(me.balance)}. Add money or cash out`} data-testid="balance">
             <span className="ph-balance-col">
@@ -370,6 +387,7 @@ export function Header({ l, onMoney }: { l: Lobby; onMoney: () => void }) {
             </span>
           </div>
         </div>
+        )}
       </div>
     </header>
   );

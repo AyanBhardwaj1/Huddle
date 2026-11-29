@@ -711,3 +711,4 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-calib-v { text-align: right; color: var(--k-ink); }
 .ph-calib-n { color: var(--k-ink-muted); font-weight: 400; }
 .ph-calib-band { white-space: nowrap; }
+.ph-balance-static { cursor: default; } .ph-balance-v.down { color: var(--k-no); }
