@@ -704,9 +704,10 @@ html:has(.ph-screen) { background: var(--k-canvas); }
 .ph-calib-pts.up { color: var(--k-green); }
 .ph-calib-pts.down { color: var(--k-no); }
 .ph-calib-bins { display: grid; gap: 8px; margin: 12px 0 6px; padding: 0; list-style: none; }
-.ph-calib-bins li { display: grid; grid-template-columns: 5.5ch minmax(0, 1fr) 7.5ch; align-items: center; gap: 10px; font-size: 0.8125rem; color: var(--k-ink-muted); }
+.ph-calib-bins li { display: grid; grid-template-columns: 7.5ch minmax(0, 1fr) 7.5ch; align-items: center; gap: 10px; font-size: 0.8125rem; color: var(--k-ink-muted); }
 .ph-calib-track { position: relative; height: 10px; border-radius: 999px; background: var(--k-well); overflow: visible; }
 .ph-calib-fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--k-green-deep); }
 .ph-calib-said { position: absolute; top: -3px; width: 2px; height: 16px; margin-left: -1px; background: var(--k-ink); border-radius: 1px; }
 .ph-calib-v { text-align: right; color: var(--k-ink); }
 .ph-calib-n { color: var(--k-ink-muted); font-weight: 400; }
+.ph-calib-band { white-space: nowrap; }

@@ -111,9 +111,12 @@ export function MarketCard({ l, m, serverNow, actions }: { l: Lobby; m: Mkt; ser
         )}
       </header>
 
-      <div ref={split} className={cx("ph-split-wrap", fresh && "hd-rise")} style={step(3)}>
-        <SplitBlock l={l} m={m} settled={settled} />
-      </div>
+      {/* Calls only: no trading, so no room price to show; the call panel is the game. */}
+      {mode !== "calls" && (
+        <div ref={split} className={cx("ph-split-wrap", fresh && "hd-rise")} style={step(3)}>
+          <SplitBlock l={l} m={m} settled={settled} />
+        </div>
+      )}
 
       <div className={cx("ph-trade", fresh && "hd-rise")} style={step(4)}>
         {settled || mode === "calls" ? null : mode === "h2h" ? (

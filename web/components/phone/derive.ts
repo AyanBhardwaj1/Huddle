@@ -16,7 +16,7 @@ export type MarketMode = "market" | "pool" | "h2h" | "mirror" | "calls";
 export const SIDE: Record<Side, string> = { yes: "Yes", no: "No" };
 export const other = (s: Side): Side => (s === "yes" ? "no" : "yes");
 
-export const modeOf = (m: Mkt | null | undefined): MarketMode => (m?.mode === "pool" || m?.mode === "h2h" || m?.mode === "mirror" ? m.mode : "market");
+export const modeOf = (m: Mkt | null | undefined): MarketMode => (m?.mode === "pool" || m?.mode === "h2h" || m?.mode === "mirror" || m?.mode === "calls" ? m.mode : "market");
 
 /** Money tied up in the running question (spent, not yet paid back). */
 export function inPlay(l: Lobby): number {

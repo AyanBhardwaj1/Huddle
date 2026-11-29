@@ -233,9 +233,11 @@ export function MarketStage({ l, m, clock, compact = false, chart }: { l: L; m: 
         ) : (
           !compact && <span className="tv-in" style={delay(160)}>{MODE_LABEL[m.mode]}</span>
         )}
-        <span className="tv-in tnum" style={delay(200)}>
-          <Roll text={money(m.volume)} value={m.volume} flash={false} /> traded
-        </span>
+        {m.mode !== "calls" && (
+          <span className="tv-in tnum" style={delay(200)}>
+            <Roll text={money(m.volume)} value={m.volume} flash={false} /> traded
+          </span>
+        )}
       </p>
       <h1 className="tvq tv-question"><Kinetic text={m.text} delay={120} stagger={40} /></h1>
       {m.scoreLines && <p className="tv-lines tv-in" style={delay(200)}>{m.scoreLines}</p>}
@@ -253,10 +255,17 @@ export function MarketStage({ l, m, clock, compact = false, chart }: { l: L; m: 
       <div className="tv-market-chart tv-in" style={delay(420)}>
         {chart ?? <PriceChart m={m} bare />}
       </div>
-      <div className="tv-pills">
-        <OutcomePill m={m} side="yes" locked={locked} d={520} />
-        <OutcomePill m={m} side="no" locked={locked} d={600} />
-      </div>
+      {m.mode === "calls" ? (
+        <p className="tv-in tv-calls-prompt" style={delay(520)}>
+          {locked ? "Calls are in." : "Make your call on your phone: what’s the chance?"}
+          {m.calls && m.calls.count > 0 && <b className="hd-num"> {m.calls.count} {m.calls.count === 1 ? "call" : "calls"}</b>}
+        </p>
+      ) : (
+        <div className="tv-pills">
+          <OutcomePill m={m} side="yes" locked={locked} d={520} />
+          <OutcomePill m={m} side="no" locked={locked} d={600} />
+        </div>
+      )}
       <div className="tv-in" style={delay(680)}>
         <Countdown clock={clock} locked={locked} />
       </div>
@@ -448,7 +457,28 @@ export function ResultReveal({ m, compact = false }: { m: M; compact?: boolean }
             )}
           </div>
         </div>
-        {!voided && (
+        {!voided && m.mode === "calls" && (
+          <div className="hd-rise tv-reveal-cards" style={delay(760)}>
+            {(["up", "down"] as const).map((dir) => {
+              const rows = (m.calls?.round?.ranked ?? []).filter((r) => (dir === "up" ? r.pts > 0 : r.pts < 0));
+              const list = dir === "up" ? rows : [...rows].reverse();
+              return (
+                <div key={dir} className="tv-reveal-card">
+                  <p className={`tv-reveal-card-h ${dir}`}><Icon name={dir} /> {dir === "up" ? "Called it" : "Cooked"}</p>
+                  {list.slice(0, shown).map((r, i) => (
+                    <p key={`${r.name}-${i}`} className={dir === "up" ? "hd-shine tv-winner" : "hd-fade tv-winner tv-loser"} style={delay(1000 + i * 180)}>
+                      <Avatar name={r.name} size="1.9rem" />
+                      <span className="grow">{r.name} <span className="tv-paid">{Math.round(r.p * 100)}%</span></span>
+                      <span className="hd-num">{r.pts > 0 ? "+" : "−"}{Math.abs(r.pts)} <span className="tv-paid">pts</span></span>
+                    </p>
+                  ))}
+                  {list.length === 0 && <p className="tv-empty">{dir === "up" ? "Nobody leaned the right way." : "Clean sweep."}</p>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {!voided && m.mode !== "calls" && (
           <div className={`hd-rise tv-reveal-cards ${!compact && forecasts.length > 0 ? "three" : ""}`} style={delay(760)}>
             <div className="tv-reveal-card">
               <p className="tv-reveal-card-h up"><Icon name="up" /> Called it</p>

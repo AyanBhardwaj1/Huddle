@@ -951,7 +951,13 @@ export function resolveMarket(l: Lobby, outcome: Side, now: number): void {
   // Somebody won: fanfare. Nobody did: the room goes "aww".
   addEvent(l, "result", winners.length ? `${head} ${winners.map((w) => `${w.name} wins ${usd(w.cents)}`).join(", ")}` : `${head} No winners this time.`, winners.length ? "win" : "lose");
   const atLock = m.priceAtLock ?? yesPrice(m);
-  caption(l, { type: "result", outcome, winners, atLockPct: (outcome === "yes" ? atLock : 1 - atLock) * 100 }, now, m.questionId);
+  if (modeOf(m) === "calls") {
+    // No money tonight: the announcer names the best call instead of the biggest winner.
+    const best = Object.entries(m.callRound?.calls ?? {}).sort((a, b) => b[1].pts - a[1].pts)[0];
+    const who = best ? (best[0] === AI_ID ? AI_NAME : l.players[best[0]]?.name ?? "Someone") : null;
+    const say = `It's ${outcome === "yes" ? "YES" : "NO"}! ${who && best ? `Best call: ${who} at ${Math.round(best[1].p * 100)}%, ${best[1].pts >= 0 ? "plus" : "minus"} ${Math.abs(best[1].pts)}.` : "Nobody made a call on that one."}`;
+    pushCaption(l, say, toSpeech(say), "result", now);
+  } else caption(l, { type: "result", outcome, winners, atLockPct: (outcome === "yes" ? atLock : 1 - atLock) * 100 }, now, m.questionId);
   if (l.replay && l.replay.startedAt === null && !l.replay.parked && m.source?.kind === "replay") {
     startRun(l.replay, now);
   }
@@ -1775,6 +1781,11 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
                   n: Object.keys(m.callRound.calls).filter((id) => id !== AI_ID).length,
                   mine: me ? m.callRound.calls[me.id] ?? null : null,
                   ai: m.callRound.calls[AI_ID] ?? null,
+                  /** The round's calls, best first (names, not tokens): the TV's "Called it" / "Cooked" in Calls only. */
+                  ranked: Object.entries(m.callRound.calls)
+                    .map(([id, c]) => ({ name: name(id), p: c.p, pts: c.pts }))
+                    .sort((a, b) => b.pts - a.pts)
+                    .slice(0, 8),
                 }
               : null,
           },
