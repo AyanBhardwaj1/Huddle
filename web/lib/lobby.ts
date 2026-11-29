@@ -1800,6 +1800,14 @@ export function publicView(l: Lobby, token: string | null, baseUrl: string) {
               const d = sharpenFactor(l);
               return c === null || d === 1 ? null : { p: Math.round(extremize(c, d) * 1000) / 1000, d };
             })(),
+            /** Once locked: each call by name (Claude's flagged), for the TV's "where the room landed" strip. */
+            spread:
+              l.phase === "open"
+                ? null
+                : Object.entries(m.calls ?? {})
+                    .map(([id, c]) => ({ name: name(id), p: c.p, ai: id === AI_ID }))
+                    .sort((a, b) => a.p - b.p)
+                    .slice(0, 40),
             /** Claude's call: hidden while trading is open (it would anchor the room), shown once it locks. */
             ai: m.calls?.[AI_ID]
               ? l.phase === "open"

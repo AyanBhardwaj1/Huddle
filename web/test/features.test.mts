@@ -1275,3 +1275,30 @@ test("head to head: your points against each friend on the questions you both ca
   const v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
   assert.deepEqual(v.myCalls!.rivals, [{ name: "Alex", shared: 2, mine: 84 + 84, theirs: -96 + -44 }]);
 });
+
+test("sharpened crowd in a lobby: learned from settled questions only; the spread of calls stays hidden until the lock", async () => {
+  const { code, tokens } = await setup("football");
+  await lobby.mutate(code, (x) => lobby.setMode(x, "calls"));
+  const callAll = (ps: number[]) =>
+    lobby.mutate(code, (x, now) => {
+      ps.forEach((p, i) => lobby.setCall(x, lobby.requirePlayer(x, tokens[i]!), p, now));
+    });
+  // Four questions where the room leans the right way, but timidly.
+  for (const [i, [ps, out]] of ([[[0.6, 0.65], "yes"], [[0.4, 0.35], "no"], [[0.62, 0.6], "yes"], [[0.38, 0.4], "no"]] as const).entries()) {
+    await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: `Question ${i + 1}`, prior: 0.5, lockSecs: 60 }, now));
+    await callAll([...ps]);
+    await lobby.mutate(code, (x, now) => lobby.resolveMarket(x, out, now));
+  }
+  await lobby.mutate(code, (x, now) => lobby.openCustom(x, { text: "Question 5", prior: 0.5, lockSecs: 60 }, now));
+  await callAll([0.6, 0.62]);
+  let v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
+  assert.equal(v.market!.calls.spread, null, "nobody sees the others' calls while open");
+  assert.equal(v.market!.calls.sharp, null);
+  await lobby.mutate(code, (x, now) => lobby.lockMarket(x, now));
+  v = lobby.publicView((await lobby.getLobby(code))!, tokens[0], "http://x");
+  const sharp = v.market!.calls.sharp!;
+  assert.ok(sharp.d > 1, `an underconfident room learns d > 1, got ${sharp.d}`);
+  assert.ok(sharp.p > v.market!.calls.crowd!, "the sharpened call sits further from 50% than the crowd's");
+  assert.deepEqual(v.market!.calls.spread!.map((c) => c.p), [0.6, 0.62]);
+  assert.equal(lobby.sharpenFactor((await lobby.getLobby(code))!), sharp.d);
+});

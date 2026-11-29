@@ -306,7 +306,40 @@ function CallsHero({ m, locked, compact }: { m: M; locked: boolean; compact: boo
           <span className="tv-hero-k">{locked ? "nobody called this one" : `${(calls?.count ?? 0) === 1 ? "call" : "calls"} in, hidden until the lock`}</span>
         </p>
       )}
+      {!compact && crowd !== null && calls?.spread && calls.spread.length > 0 && <CallSpread spread={calls.spread} crowd={crowd} sharp={calls.sharp?.p ?? null} />}
     </div>
+  );
+}
+
+/** Where the room landed: every call on a 0-100% line, the crowd's pooled call and the sharpened one marked. */
+function CallSpread({ spread, crowd, sharp }: { spread: { name: string; p: number; ai: boolean }[]; crowd: number; sharp: number | null }) {
+  // Stagger labels on three rows so close calls do not print over each other.
+  const rows: number[] = [];
+  const lastAt: number[] = [-1, -1, -1];
+  for (const c of spread) {
+    let r = lastAt.findIndex((x) => c.p - x >= 0.09);
+    if (r < 0) r = lastAt.indexOf(Math.min(...lastAt));
+    lastAt[r] = c.p;
+    rows.push(r);
+  }
+  return (
+    <figure className="tv-spread" aria-label={`Where the room landed: ${spread.map((c) => `${c.name} ${Math.round(c.p * 100)}%`).join(", ")}`}>
+      <figcaption className="tv-spread-cap">Where the room landed</figcaption>
+      <div className="tv-spread-track" aria-hidden="true">
+        <span className="tv-spread-axis" />
+        {[0, 0.25, 0.5, 0.75, 1].map((t) => (
+          <span key={t} className="tv-spread-tick hd-num" style={{ left: `${t * 100}%` }}>{Math.round(t * 100)}%</span>
+        ))}
+        <span className="tv-spread-mark is-crowd" style={{ left: `${crowd * 100}%` }}><b>Crowd</b></span>
+        {sharp !== null && <span className="tv-spread-mark is-sharp" style={{ left: `${sharp * 100}%` }}><b>Sharpened</b></span>}
+        {spread.map((c, i) => (
+          <span key={c.name + i} className={`tv-spread-dot tv-in${c.ai ? " is-ai" : ""}`} style={{ left: `${c.p * 100}%`, ["--row" as string]: rows[i], ...delay(500 + i * 40) } as CSSProperties}>
+            <i />
+            <em>{c.name}</em>
+          </span>
+        ))}
+      </div>
+    </figure>
   );
 }
 
