@@ -1,0 +1,394 @@
+// The arena, live: one shared arena on the site. State lives in the store (Redis on Vercel, memory locally); the
+// engine advances when someone is watching (each page poll steps it if STEP_MS has passed), so nothing runs on a
+// timer and an empty arena costs nothing.
+//
+// Betting is with arena points, not money: everyone starts with 1,000, a round's market pays 1 point per share of the
+// winner, and anyone who goes broke is topped back up to 200 when a new round starts.
+import { ApiError, cleanName } from "../lobby";
+import { kvGet, kvSet, withLock } from "../store";
+import { aiEnabled } from "../ai";
+import { ARCHETYPES, CLAUDE_AGENT, HOUSE, paramsOf, type AgentSpec, type Archetype } from "./agents";
+import { START_CASH, hashStr, last, statsOf, type Tape } from "./core";
+import { ROUND_MS, STEP_MS, backtest, downsample, newRound, standings, stepRound, type Round } from "./engine";
+import { fetchTape, type Sampled } from "./live";
+import { CLAUDE_EVERY, askClaudeTrader } from "./claude";
+import { buy, fairOdds, openPool, prices, sharesFor, type Pool } from "./market";
+
+const STATE_KEY = "arena:state:v1";
+const TAPE_KEY = "arena:tape:v1";
+const TAPE_LOCK = "arena:tape:lock";
+const BT_KEY = "arena:backtest:v1";
+const TAPE_FRESH_MS = 10_000;
+export const START_POINTS = 1000;
+export const BAILOUT = 200;
+/** Betting closes this long before the round ends (the last minutes are nearly decided). */
+export const CLOSE_BEFORE_MS = 2 * 60_000;
+export const POOL_B = 150;
+export const MAX_CUSTOM = 12;
+export const MAX_PER_BUILDER = 2;
+export const COLORS = ["#4FC3F7", "#F06292", "#AED581", "#FFB74D", "#BA68C8", "#4DB6AC", "#E57373", "#FFF176", "#90A4AE", "#7986CB", "#A1887F", "#81C784"];
+
+export interface Bettor {
+  /** Public id (shown nowhere but used to mark "you" in lists). */
+  pid: string;
+  name: string;
+  points: number;
+  round: number;
+  shares: Record<string, number>;
+  spent: number;
+  /** Points won in the last settled round. */
+  won: number;
+}
+
+export interface Settled {
+  id: number;
+  winner: string;
+  name: string;
+  color: string;
+  ret: number;
+  at: number;
+  /** The market's price on the winner when betting closed (how surprised the crowd was). */
+  priced: number | null;
+}
+
+export interface ArenaState {
+  v: 1;
+  round: Round;
+  pool: Pool;
+  odds: Record<string, number>;
+  /** The market's prices when betting closed this round (for "priced at" in history). */
+  closedAt: Record<string, number> | null;
+  bettors: Record<string, Bettor>;
+  customs: AgentSpec[];
+  history: Settled[];
+  sampled: Sampled;
+  notes: string[];
+  claude: { lastStep: number; asking: number };
+}
+
+function roster(s: Pick<ArenaState, "customs">): AgentSpec[] {
+  return [...HOUSE, ...(aiEnabled() ? [CLAUDE_AGENT] : []), ...s.customs];
+}
+
+function freshRound(id: number, now: number, specs: AgentSpec[]): { round: Round; pool: Pool; odds: Record<string, number> } {
+  // Everyone starts in cash: the fair odds are even, and the market opens there.
+  const even = Object.fromEntries(specs.map((s) => [s.id, 1 / specs.length]));
+  return { round: newRound(id, now, specs), pool: openPool(even, POOL_B), odds: even };
+}
+
+function initial(now: number): ArenaState {
+  const base = { customs: [] as AgentSpec[] };
+  const f = freshRound(1, now, roster(base));
+  return { v: 1, ...f, closedAt: null, bettors: {}, customs: [], history: [], sampled: { pred: {} }, notes: [], claude: { lastStep: 0, asking: 0 } };
+}
+
+async function load(now: number): Promise<ArenaState> {
+  const raw = await kvGet(STATE_KEY);
+  if (raw) {
+    try {
+      const s = JSON.parse(raw) as ArenaState;
+      if (s.v === 1) return s;
+    } catch {
+      /* a broken record starts over */
+    }
+  }
+  return initial(now);
+}
+
+async function save(s: ArenaState): Promise<void> {
+  await kvSet(STATE_KEY, JSON.stringify(s));
+}
+
+/** The tape, at most TAPE_FRESH_MS old; one fetch at a time (others read the kept one). */
+export async function getTape(now: number, sampled: Sampled | null): Promise<{ tape: Tape; sampled: Sampled; notes: string[] } | null> {
+  const raw = await kvGet(TAPE_KEY);
+  const kept = raw ? (JSON.parse(raw) as { at: number; tape: Tape; sampled: Sampled; notes: string[] }) : null;
+  if (kept && now - kept.at < TAPE_FRESH_MS) return kept;
+  if (kept && !(await kvSet(TAPE_LOCK, "1", { nx: true, px: 15_000 }).catch(() => false))) return kept;
+  const fresh = await fetchTape(now, kept?.sampled ?? sampled).catch(() => null);
+  if (fresh && Object.keys(fresh.tape.assets).length) {
+    await kvSet(TAPE_KEY, JSON.stringify({ at: now, ...fresh }));
+    return fresh;
+  }
+  return kept;
+}
+
+/** End the round: crown the best equity, pay the bettors, start the next round with the current roster. */
+export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | null {
+  const st = standings(s.round, tape);
+  const top = st[0];
+  let out: Settled | null = null;
+  if (top) {
+    out = { id: s.round.id, winner: top.id, name: top.name, color: top.color, ret: top.ret, at: s.round.end, priced: s.closedAt?.[top.id] ?? null };
+    s.history.push(out);
+    if (s.history.length > 20) s.history.splice(0, s.history.length - 20);
+  }
+  for (const b of Object.values(s.bettors)) {
+    if (b.round !== s.round.id) continue;
+    b.won = top ? Math.floor(b.shares[top.id] ?? 0) : 0;
+    b.points += b.won;
+  }
+  const f = freshRound(s.round.id + 1, now, roster(s));
+  s.round = f.round;
+  s.pool = f.pool;
+  s.odds = f.odds;
+  s.closedAt = null;
+  s.claude.lastStep = 0;
+  for (const b of Object.values(s.bettors)) {
+    if (b.round !== s.round.id) {
+      b.round = s.round.id;
+      b.shares = {};
+      b.spent = 0;
+    }
+    if (b.points < BAILOUT) b.points = BAILOUT;
+  }
+  return out;
+}
+
+export function bettingOpen(s: ArenaState, now: number): boolean {
+  return now < s.round.end - CLOSE_BEFORE_MS;
+}
+
+/** Advance the arena to `now`: settle a finished round, step the engine, refresh the fair odds. */
+export function advance(s: ArenaState, tape: Tape, now: number): { stepped: boolean; settled: Settled | null } {
+  let settled: Settled | null = null;
+  if (now >= s.round.end) settled = settleRound(s, tape, now);
+  const stepped = stepRound(s.round, tape, now);
+  if (stepped) {
+    const left = Math.max(0, (s.round.end - now) / 60_000);
+    const st = standings(s.round, tape);
+    s.odds = fairOdds(st.map((x) => ({ id: x.id, equity: x.equity, weights: x.weights })), tape, left, 2000, hashStr(`${s.round.id}:${s.round.step}`));
+    if (!bettingOpen(s, now) && !s.closedAt) s.closedAt = prices(s.pool);
+  }
+  return { stepped, settled };
+}
+
+function bettorFor(s: ArenaState, token: string | null, name?: unknown): Bettor | null {
+  if (!token || token.length < 16 || token.length > 80) return null;
+  let b = s.bettors[token];
+  if (!b) {
+    if (Object.keys(s.bettors).length >= 500) {
+      // Forget the quietest bettor (fewest points) to keep the record small.
+      const [k] = Object.entries(s.bettors).sort((x, y) => x[1].points - y[1].points)[0]!;
+      delete s.bettors[k];
+    }
+    b = { pid: hashStr(token).toString(36), name: cleanName(name) || "Guest", points: START_POINTS, round: s.round.id, shares: {}, spent: 0, won: 0 };
+    s.bettors[token] = b;
+  } else if (typeof name === "string" && cleanName(name)) b.name = cleanName(name);
+  if (b.round !== s.round.id) {
+    b.round = s.round.id;
+    b.shares = {};
+    b.spent = 0;
+  }
+  return b;
+}
+
+/** Bet `points` on an agent finishing the round on top. Returns the shares bought. */
+export function placeBet(s: ArenaState, token: string | null, name: unknown, agent: unknown, points: unknown, now: number): number {
+  const b = bettorFor(s, token, name);
+  if (!b) throw new ApiError(400, "Open the arena page to get your points first");
+  if (!bettingOpen(s, now)) throw new ApiError(400, "Betting is closed for this round. The next one starts soon");
+  const id = String(agent ?? "");
+  if (!(id in s.pool.q)) throw new ApiError(400, "No such agent in this round");
+  const pts = Math.floor(Number(points));
+  if (!Number.isFinite(pts) || pts < 1) throw new ApiError(400, "Bet at least 1 point");
+  if (pts > b.points) throw new ApiError(400, `You have ${b.points} points`);
+  const sh = buy(s.pool, id, pts);
+  if (sh <= 0) throw new ApiError(400, "That bet did not go through");
+  b.points -= pts;
+  b.spent += pts;
+  b.shares[id] = (b.shares[id] ?? 0) + sh;
+  return sh;
+}
+
+const TAGS = ["crypto", "gold", "stock", "prediction", "all"];
+
+/** Build an agent: an archetype, its knobs, a name, a persona, a universe. Joins the next round. */
+export function addAgent(s: ArenaState, token: string | null, body: Record<string, unknown>): AgentSpec {
+  if (!token || token.length < 16) throw new ApiError(400, "Open the arena page first");
+  const archetype = String(body.archetype ?? "") as Archetype;
+  if (!(archetype in ARCHETYPES) || archetype === "claude") throw new ApiError(400, "Pick a strategy");
+  const name = String(body.name ?? "").replace(/[^\p{L}\p{N} .'&!?-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 20);
+  if (name.length < 2) throw new ApiError(400, "Give your agent a name (2 to 20 characters)");
+  const taken = new Set([...HOUSE, CLAUDE_AGENT, ...s.customs.filter((c) => c.by !== token)].map((a) => a.name.toLowerCase()));
+  if (taken.has(name.toLowerCase())) throw new ApiError(400, "That name is taken");
+  const persona = String(body.persona ?? "").replace(/\s+/g, " ").trim().slice(0, 90) || ARCHETYPES[archetype].logic.split(".")[0]! + ".";
+  const universeIn = Array.isArray(body.universe) ? body.universe.map(String) : ARCHETYPES[archetype].universe;
+  const known = new Set([...TAGS, "BTC", "ETH", "SOL", "PAXG", "NVDA", "AAPL", "SPY"]);
+  const universe = [...new Set(universeIn.filter((u) => known.has(u)))].slice(0, 8);
+  if (!universe.length) throw new ApiError(400, "Pick at least one market for it to trade");
+  const params = paramsOf({ archetype, params: (body.params ?? {}) as Record<string, number> } as AgentSpec);
+  const mine = s.customs.filter((c) => c.by === token);
+  // One builder keeps at most MAX_PER_BUILDER agents: a new one replaces their oldest.
+  if (mine.length >= MAX_PER_BUILDER) s.customs = s.customs.filter((c) => c !== mine[0]);
+  if (s.customs.length >= MAX_CUSTOM) s.customs.shift();
+  const color = typeof body.color === "string" && COLORS.includes(body.color) ? body.color : COLORS[hashStr(name) % COLORS.length]!;
+  const spec: AgentSpec = { id: `u-${hashStr(`${token}:${name}`).toString(36)}`, name, archetype, params, persona, color, universe, custom: true, by: token };
+  s.customs = s.customs.filter((c) => c.id !== spec.id);
+  s.customs.push(spec);
+  return spec;
+}
+
+// ---------------------------------------------------------------- the page's view
+
+function publicSpec(a: AgentSpec) {
+  const info = ARCHETYPES[a.archetype];
+  return {
+    id: a.id, name: a.name, color: a.color, persona: a.persona, archetype: a.archetype, style: info.label, logic: info.logic, formula: info.formula,
+    params: Object.entries(paramsOf(a)).map(([k, v]) => ({ key: k, label: info.params[k]?.label ?? k, value: v })),
+    universe: a.universe, custom: !!a.custom,
+  };
+}
+
+export function view(s: ArenaState, tape: Tape, now: number, token: string | null, notes: string[] = []) {
+  const st = standings(s.round, tape);
+  const px = prices(s.pool);
+  const me = token ? s.bettors[token] ?? null : null;
+  const ret1h = (a: Tape["assets"][string]) => {
+    const p = a.px;
+    return p.length > 60 ? p[p.length - 1]! / p[p.length - 61]! - 1 : p.length > 1 ? p[p.length - 1]! / p[0]! - 1 : 0;
+  };
+  return {
+    now,
+    round: { id: s.round.id, start: s.round.start, end: s.round.end, step: s.round.step, open: bettingOpen(s, now), closesAt: s.round.end - CLOSE_BEFORE_MS, len: ROUND_MS, stepMs: STEP_MS },
+    tape: Object.values(tape.assets).map((a) => ({
+      id: a.id, label: a.label, kind: a.kind, source: a.source, last: last(a), chg: ret1h(a),
+      spark: downsample(a.px.slice(-120), 60).map((x) => Math.round(x * 1e6) / 1e6),
+    })),
+    agents: st.map((x, i) => {
+      const run = s.round.runs[x.id]!;
+      return {
+        ...publicSpec(run.spec),
+        rank: i + 1,
+        mine: !!token && run.spec.by === token,
+        equity: Math.round(x.equity * 100) / 100,
+        ret: x.ret,
+        sharpe: x.stats.sharpe,
+        maxDd: x.stats.maxDd,
+        hit: x.stats.hit,
+        trades: run.nTrades,
+        weights: Object.fromEntries(Object.entries(x.weights).filter(([, w]) => Math.abs(w) > 0.005).map(([k, w]) => [k, Math.round(w * 1000) / 1000])),
+        why: run.why,
+        whyAt: run.whyAt,
+        curve: downsample(run.eq, 90),
+        recent: run.trades.slice(-8).reverse().map((t) => ({ t: t.t, asset: tape.assets[t.asset]?.label ?? t.asset, side: t.side, px: t.px, notional: Math.round(t.qty * t.px), why: t.why })),
+        price: px[x.id] ?? null,
+        fair: s.odds[x.id] ?? null,
+      };
+    }),
+    market: { b: s.pool.b, open: bettingOpen(s, now) },
+    me: me ? { pid: me.pid, name: me.name, points: me.points, shares: me.shares, spent: me.spent, won: me.won } : null,
+    bettors: Object.values(s.bettors).sort((a, b) => b.points - a.points).slice(0, 8).map((b) => ({ pid: b.pid, name: b.name, points: b.points })),
+    history: s.history.slice(-8).reverse(),
+    notes: [...new Set([...notes, ...s.notes])].slice(0, 3),
+    builder: {
+      archetypes: (Object.keys(ARCHETYPES) as Archetype[]).filter((k) => k !== "claude").map((k) => ({ key: k, label: ARCHETYPES[k].label, logic: ARCHETYPES[k].logic, formula: ARCHETYPES[k].formula, universe: ARCHETYPES[k].universe, params: Object.entries(ARCHETYPES[k].params).map(([key, p]) => ({ key, ...p })) })),
+      markets: [...TAGS, ...Object.keys(tape.assets).filter((id) => !id.startsWith("P:"))],
+      colors: COLORS,
+      mine: token ? s.customs.filter((c) => c.by === token).map((c) => c.name) : [],
+      max: MAX_PER_BUILDER,
+    },
+    claude: aiEnabled(),
+  };
+}
+
+// ---------------------------------------------------------------- entry points for the routes
+
+export async function arenaNow(token: string | null): Promise<ReturnType<typeof view>> {
+  const now = Date.now();
+  const peek = await load(now);
+  const got = await getTape(now, peek.sampled);
+  if (!got) throw new ApiError(503, "Live prices are unreachable right now. Try again in a minute");
+  return withLock("arena", async () => {
+    const s = await load(now);
+    s.sampled = got.sampled;
+    s.notes = got.notes;
+    const { stepped, settled } = advance(s, got.tape, now);
+    const fresh = !!token && !s.bettors[token];
+    if (token) bettorFor(s, token);
+    if (stepped || settled || fresh) await save(s);
+    return view(s, got.tape, now, token, got.notes);
+  });
+}
+
+export async function arenaBet(token: string | null, name: unknown, agent: unknown, points: unknown) {
+  const now = Date.now();
+  const peek = await load(now);
+  const got = await getTape(now, peek.sampled);
+  if (!got) throw new ApiError(503, "Live prices are unreachable right now");
+  return withLock("arena", async () => {
+    const s = await load(now);
+    advance(s, got.tape, now);
+    const shares = placeBet(s, token, name, agent, points, now);
+    await save(s);
+    return { shares, view: view(s, got.tape, now, token, got.notes) };
+  });
+}
+
+export async function arenaBuild(token: string | null, body: Record<string, unknown>) {
+  const now = Date.now();
+  const peek = await load(now);
+  const got = await getTape(now, peek.sampled);
+  return withLock("arena", async () => {
+    const s = await load(now);
+    const spec = addAgent(s, token, body);
+    await save(s);
+    // Instant feedback: how this agent would have done over the last day, against the house.
+    const bt = got ? backtest([spec, ...HOUSE], got.tape, { warm: 240, every: 5 }) : null;
+    return { agent: publicSpec(spec), joins: s.round.id + 1, startsAt: s.round.end, backtest: bt ? { ...bt, rows: bt.rows.map((r) => ({ ...r, mine: r.id === spec.id })) } : null };
+  });
+}
+
+/** The house's backtest over the last day of real prices, cached for ten minutes. */
+export async function arenaBacktest() {
+  const raw = await kvGet(BT_KEY);
+  if (raw) {
+    const kept = JSON.parse(raw) as { at: number; data: ReturnType<typeof backtest> };
+    if (Date.now() - kept.at < 10 * 60_000) return kept.data;
+  }
+  const now = Date.now();
+  const s = await load(now);
+  const got = await getTape(now, s.sampled);
+  if (!got) throw new ApiError(503, "Live prices are unreachable right now");
+  const data = backtest([...HOUSE, ...s.customs], got.tape, { warm: 240, every: 5 });
+  await kvSet(BT_KEY, JSON.stringify({ at: now, data }), { px: 15 * 60_000 });
+  return data;
+}
+
+export { START_CASH, statsOf };
+
+/**
+ * The Claude agent's turn to think (call after a response with next/server's after()): claimed under the arena lock
+ * so only one request asks, asked outside it, and left in its memory for the engine's next step. A no-op when the AI
+ * is off, Claude is not in this round, or it thought recently.
+ */
+export async function maybeClaudeThinks(caller: typeof askClaudeTrader = askClaudeTrader): Promise<void> {
+  if (!aiEnabled()) return;
+  const now = Date.now();
+  const raw = await kvGet(TAPE_KEY);
+  if (!raw) return;
+  const { tape } = JSON.parse(raw) as { tape: Tape };
+  const claim = await withLock("arena", async () => {
+    const s = await load(now);
+    const run = s.round.runs[CLAUDE_AGENT.id];
+    if (!run || now > s.round.end) return null;
+    if (s.round.step - s.claude.lastStep < CLAUDE_EVERY && s.claude.lastStep > 0) return null;
+    if (now - s.claude.asking < 60_000) return null;
+    s.claude.asking = now;
+    await save(s);
+    const st = standings(s.round, tape);
+    return { round: s.round.id, step: s.round.step, view: { tape, equity: st.find((x) => x.id === CLAUDE_AGENT.id)?.equity ?? START_CASH, weights: st.find((x) => x.id === CLAUDE_AGENT.id)?.weights ?? {}, minutesLeft: (s.round.end - now) / 60_000, standings: st.map((x) => ({ name: x.name, ret: x.ret })) } };
+  }).catch(() => null);
+  if (!claim) return;
+  const out = await caller(claim.view);
+  await withLock("arena", async () => {
+    const s = await load(Date.now());
+    s.claude.asking = 0;
+    if (s.round.id === claim.round && out) {
+      const run = s.round.runs[CLAUDE_AGENT.id];
+      if (run) run.memo.next = JSON.stringify(out);
+      s.claude.lastStep = claim.step;
+    }
+    await save(s);
+  }).catch(() => undefined);
+}
