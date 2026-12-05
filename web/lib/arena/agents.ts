@@ -287,10 +287,16 @@ export const ARCHETYPES: Record<Archetype, ArchetypeInfo> = {
         const s2 = sd(r) ** 2;
         if (s2 <= 0) continue;
         const f = Math.max(-0.6, Math.min(0.6, (p.lambda! * mu) / s2));
-        if (Math.abs(f) > 0.03) {
-          t[id] = f;
-          notes.push(`${a.label} edge ${(mu * 1e4).toFixed(1)} bp/min, ${f > 0 ? "long" : "short"} ${pct(Math.abs(f), 0)}`);
-        }
+        if (Math.abs(f) > 0.03) t[id] = f;
+      }
+      // No leverage: scale the bets down together when they add up to more than the bankroll, then say what it does.
+      const gross = Object.values(t).reduce((s, w) => s + Math.abs(w), 0);
+      if (gross > 1) for (const id of Object.keys(t)) t[id] = t[id]! / gross;
+      for (const [id, w] of Object.entries(t)) {
+        const a = c.tape.assets[id]!;
+        if (a.kind === "prediction") continue;
+        const r = rets(a.px.slice(-(p.n! + 1)));
+        notes.push(`${a.label} edge ${(mean(r) * 1e4).toFixed(1)} bp/min: ${w > 0 ? "long" : "short"} ${pct(Math.abs(w), 0)}`);
       }
       const prev = weightsOf(c.book, c.tape);
       const drift = Object.keys({ ...t, ...prev }).reduce((a, id) => a + Math.abs((t[id] ?? 0) - (prev[id] ?? 0)), 0);
