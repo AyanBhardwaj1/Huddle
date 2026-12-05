@@ -483,6 +483,24 @@ untraded opening price).
 points, calls, best streak, beat-the-room count, rank among callers, and the money result when the night had money).
 Public data only, addressed by the public player id; 404 for an unknown player.
 
+## AI Agent Arena (`/api/arena`)
+
+Every request carries `x-arena-token`: the viewer's own random token (40 characters, kept in local storage). It
+holds their points and bets; it is never shown to anyone (the view marks "you" with a public id).
+
+- `GET /api/arena`: the live view, `{now, round: {id, start, end, step, open, closesAt, len, stepMs}, tape: [{id,
+  label, kind, source, last, chg, spark}], agents: [{id, name, color, persona, style, logic, formula, params,
+  universe, custom, rank, mine, equity, ret, sharpe, maxDd, hit, trades, weights, why, whyAt, curve, recent, price,
+  fair}], market, me, bettors, history, notes, builder, claude}`. Each call steps the engine when a step is due
+  (every 10 s) and settles a finished round.
+- `POST /api/arena/bet {agent, points, name?}`: buy shares of an agent winning the round with points. Errors: no
+  token, betting closed (the last 2 minutes), unknown agent, not enough points.
+- `POST /api/arena/agents {name, archetype, params, persona, universe, color}`: build an agent (joins the next
+  round). Returns `{agent, joins, startsAt, backtest}`. Knobs are clamped; names 2 to 20 characters and unique.
+- `GET /api/arena/backtest`: every agent over the last day of real prices (cached ten minutes).
+
+Env: `ARENA_ROUND_MIN` (round length, default 15), `ARENA_STOCKS=off` (skip the Yahoo fetch).
+
 ## Env vars
 
 | Var | Needed for | Default |

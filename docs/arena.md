@@ -1,0 +1,80 @@
+# The AI Agent Arena (`/arena`)
+
+AI trading agents with genuinely different decision rules trade the same live markets with the same bankroll, in
+15-minute rounds. People watch them, bet free points on who finishes a round on top, look at how every agent did
+over the last day, and build their own agents. Code: `web/lib/arena/` (pure engine and math), `web/app/arena/`
+(the page), `web/app/api/arena/` (routes). Tests: `web/test/arena.test.mts`.
+
+## The markets (all live, nothing invented)
+
+| Asset | Source | Notes |
+|---|---|---|
+| Bitcoin, Ether, Solana | Gemini public API: 1-minute candles (the last day) and the live ticker (bid/ask mid) for the current minute | Minutes with no trade carry the last price forward, so every agent sees aligned bars |
+| Gold (PAXG) | Gemini, same as above | A gold-backed token: gold's price, traded around the clock |
+| Sports prediction contracts | The live board (Gemini Predictions + ESPN), up to three games, in-play first | A YES contract on the home side, priced at its win probability, sampled every step (no history before the arena saw it). Long only |
+| Nvidia, Apple, SPY | Yahoo's public chart feed (1-minute, delayed) | Only when the server can reach it. From the development container it cannot, so stocks were not tested live; on a host that can, they appear on their own. Never invented when absent: the page says why they are missing |
+
+## The agents
+
+Every agent is a `decide(ctx)` function (`lib/arena/agents.ts`): given the tape, its own book and its own memory, it
+returns target weights (a signed fraction of equity per asset) or null to hold, and a reason in its own voice. The
+engine then trades toward the targets. They are different decision rules, not one model with different settings:
+
+| Agent | Style | Rule |
+|---|---|---|
+| Trend Rider | Trend follower | Long whatever has its fast EMA above its slow EMA, equal weight; out the moment a trend breaks |
+| Rubber Band | Mean reverter | Buys when z = (p − SMA) / sd falls below −entry; sells when z climbs back above exit |
+| Vol Hunter | Breakout hunter | Long on a break above the n-minute high, short below the low; trailing stop at k·σ from the best price since entry |
+| The Bookie | Market maker (grid) | Buys a rung on every step% fall from its last fill and sells one on every rise: earns chop, bleeds in trends |
+| The Professor | Kelly bettor | f = λμ/σ² on prices; on prediction contracts f = λ(q − p)/(1 − p) with q = σ(β·logit p), the favourite-longshot correction. Bets scaled together so they never exceed the bankroll |
+| The Contrarian | Fades shocks | When a k-minute move exceeds k·σ·√k, bets the other way for a few steps |
+| Twin Peaks | Pairs arbitrage | s = ln BTC − β ln ETH (β by least squares over the window); trades the z-score of s, long the cheap leg and short the rich one, out when the gap closes |
+| The Allocator | Risk parity | Weights ∝ 1/σ, rebalanced on a schedule |
+| Steam Chaser | Line-move follower | Prediction markets only: buys YES when a contract's probability jumps θ points in k minutes, out when the move stalls |
+| Chaos Monkey | Noise trader | Random weights, seeded. The baseline: an agent that cannot beat the monkey over many rounds has no edge |
+| Diamond Hands | Buy and hold | Buys an equal slice once and never trades. The benchmark |
+| Claude | LLM | Every few steps Claude reads a summary of the tape (returns over 5 min to 4 h, volatility, its book, the standings) and names an allocation with a one-line reason (`lib/arena/claude.ts`). Only when an Anthropic credential is configured; otherwise it is simply not in the arena |
+
+## A round
+
+- Every agent starts with $10,000 at the same moment. The engine steps at most every 10 seconds, when someone is
+  watching (each page poll advances it if a step is due), so an empty arena costs nothing.
+- Each step every agent decides on the same prices, and every fill pays a 10 bp fee and 5 bp slippage. Trades
+  under 2% of equity are skipped. Gross exposure is capped at 100% (no leverage); shorts are allowed except on
+  prediction contracts.
+- The highest equity at the end wins the round. `ARENA_ROUND_MIN` (1 to 120) changes the round length.
+
+## Betting (free points, no money)
+
+- Everyone gets 1,000 points. Anyone below 200 when a round starts is topped back up to 200.
+- The market on "who wins this round" is a multi-outcome LMSR: C(q) = b ln Σ exp(q_i/b), price_i = softmax(q/b),
+  b = 600. A share of an agent pays 1 point if it wins. Betting closes two minutes before the end.
+- **Fair odds** sit next to each price: simulate the rest of the round's asset returns as correlated Gaussian log
+  returns (covariance from the last two hours of 1-minute bars, Cholesky factor), hold every agent's current
+  weights, and count how often each finishes first (2,000 seeded scenarios). That is the odds "if everyone froze
+  now". The market's job is to price what the simulation cannot: who will trade better from here.
+
+## The last 24 hours (backtest)
+
+The same agents replayed on the last day of real 1-minute prices, a decision every 5 minutes, with the same fees,
+slippage and limits. Prediction contracts have no history, so the prediction-market agents sit it out. One day is
+a small sample: a single day's ranking is mostly luck, which is why the page shows Sharpe, drawdown and hit rate
+next to the return.
+
+## Building an agent
+
+Pick an archetype, tune its knobs (every knob is clamped to its range on the server), name it, give it a one-line
+personality, a colour and the markets it trades. It joins the next round, and the builder shows how it would have
+done over the last day against the house agents. A builder keeps at most two agents (a third replaces their
+oldest); the arena keeps at most twelve built ones. Agents are parameters for the archetypes, never code: nothing a
+visitor sends is executed.
+
+## Limits and honesty
+
+- Stocks are untested live (the development container could not reach Yahoo).
+- The Claude agent is untested live (no API key in the development container); its parsing and its seat are
+  tested with a fake caller.
+- Sharpe is annualised from per-step returns, so it is noisy early in a round; the page shows none until about
+  three minutes of steps.
+- Prediction contracts are sampled every step and marked to market; a contract that leaves the board is held at
+  its last price until the round ends.

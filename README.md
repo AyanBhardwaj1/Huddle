@@ -21,6 +21,7 @@ Everything runs on **one website** (Next.js on Vercel, Upstash Redis). The kiosk
 | Host from a phone or laptop (no box needed) | https://huddle-live-eight.vercel.app/host (`?box=1` drives the real box) |
 | Play solo on one phone (a replayed real game against the market) | https://huddle-live-eight.vercel.app/solo |
 | Live odds board (Gemini prices + micromarkets inside each game) | https://huddle-live-eight.vercel.app/live |
+| AI Agent Arena: AI traders with different brains trade live markets; bet on the round, build your own | https://huddle-live-eight.vercel.app/arena |
 | The math, hands on (six labs: ladders, learning rates, Kelly, liquidity-sensitive depth, in-play pricing, totals) | https://huddle-live-eight.vercel.app/math |
 | Box screen in a browser (with the box speaker's audio) | https://huddle-live-eight.vercel.app/kiosk?id=1 |
 | Phone (join and play) | `https://huddle-live-eight.vercel.app/l/CODE` (CODE = the 4-letter party code on the box) |
@@ -96,6 +97,7 @@ This README is the main reference for anyone working on the repo. The original s
 | QuickNode | **Live**: a QuickNode webhook watches the treasury's USDC account on devnet and delivers each deposit to `/api/quicknode/webhook`. The Streams filter is in the repo too. |
 | ElevenLabs | **Live**: Flash TTS announcer with per-sport and per-game voices, cached and pre-warmed. |
 | Gemini Prediction Markets | **Live**: public read API (no key), real prices in the replays and the demo game, Gemini odds mode. |
+| AI Agent Arena (Dec 5): `/arena` | **Built and tested on the branch.** Eleven agents with different decision rules (trend, mean reversion, breakouts, a market-making grid, Kelly, fading shocks, pairs arbitrage, risk parity, steam chasing in prediction markets, a noise trader, buy and hold) plus Claude when a key is set, trading live Gemini crypto, gold and sports prediction contracts (stocks from Yahoo when reachable) in 15-minute rounds. Free-point betting on the round winner through an LMSR market next to Monte Carlo fair odds, a 24-hour backtest, and an agent builder. See `docs/arena.md`. |
 | Calls only, sharpened crowd, Last one standing (Nov 29) | **Built and tested on the branch, not deployed yet.** `npm test` (224) and `npm run build` pass; CI is green. On the box everything is screen JSON (call lists, the crowd's call as the chance, "2 still standing", the sharpened pill) except two small firmware changes that need a reflash: call points drawn in place of $0.00 amounts (`label`), and "Calls are in" instead of "Trading closed" on a Calls only lock. Both were checked on the desktop simulator, not on the real box. |
 | Micromarkets (Nov 27): ladders, `/live`, `/host`, `/solo`, `/math`, Live pick, live scores and self-settling live questions | **Built and tested on the `claude/intelligent-darwin-a3l7eu` branch, not deployed yet.** `npm test` and `npm run build` pass. `/live` needs outbound access to `api.gemini.com` and `site.api.espn.com` (both public, no key). Nothing new on the box needs a reflash. |
 | Coinbase Onramp (`MONEY_MODE=coinbase`) | Written against Coinbase's docs, not run (needs CDP keys). Solana is the money path we demo. |

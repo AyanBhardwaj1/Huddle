@@ -22,8 +22,8 @@ const TAPE_FRESH_MS = 10_000;
 export const START_POINTS = 1000;
 export const BAILOUT = 200;
 /** Betting closes this long before the round ends (the last minutes are nearly decided). */
-export const CLOSE_BEFORE_MS = 2 * 60_000;
-export const POOL_B = 150;
+export const CLOSE_BEFORE_MS = Math.min(2 * 60_000, ROUND_MS / 5);
+export const POOL_B = 600;
 export const MAX_CUSTOM = 12;
 export const MAX_PER_BUILDER = 2;
 export const COLORS = ["#4FC3F7", "#F06292", "#AED581", "#FFB74D", "#BA68C8", "#4DB6AC", "#E57373", "#FFF176", "#90A4AE", "#7986CB", "#A1887F", "#81C784"];
@@ -263,7 +263,8 @@ export function view(s: ArenaState, tape: Tape, now: number, token: string | nul
         mine: !!token && run.spec.by === token,
         equity: Math.round(x.equity * 100) / 100,
         ret: x.ret,
-        sharpe: x.stats.sharpe,
+        // An annualised Sharpe from a handful of points is noise: none until about three minutes of steps.
+        sharpe: run.eq.length >= 20 ? x.stats.sharpe : null,
         maxDd: x.stats.maxDd,
         hit: x.stats.hit,
         trades: run.nTrades,
