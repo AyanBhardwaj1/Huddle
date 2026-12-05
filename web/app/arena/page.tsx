@@ -29,7 +29,7 @@ type View = {
 type Agent = {
   id: string; name: string; color: string; persona: string; archetype: string; style: string; logic: string; formula: string;
   params: { key: string; label: string; value: number }[]; universe: string[]; custom: boolean;
-  rank: number; mine: boolean; equity: number; ret: number; sharpe: number; maxDd: number; hit: number | null; trades: number;
+  rank: number; mine: boolean; equity: number; ret: number; sharpe: number | null; maxDd: number; hit: number | null; trades: number;
   weights: Record<string, number>; why: string; whyAt: number; curve: number[];
   recent: { t: number; asset: string; side: "buy" | "sell"; px: number; notional: number; why: string }[];
   price: number | null; fair: number | null;
@@ -175,6 +175,7 @@ export default function ArenaPage() {
           ))}
         </div>
 
+        {v && <WinnerBanner v={v} />}
         {err && !v && <p className="ar-err">{err}</p>}
         {!v && !err && <p className="ar-muted">Loading the arena…</p>}
 
@@ -192,6 +193,7 @@ export default function ArenaPage() {
             </section>
             <aside className="ar-side" aria-label="Your bets and the round">
               <BetCard v={v} pick={pick} setPick={setPick} onDone={load} />
+              <FeedCard v={v} now={serverNow} />
               <HistoryCard v={v} />
             </aside>
           </div>
@@ -230,7 +232,7 @@ function AgentRow({ a, v, open, onToggle, onBet, picked, now }: { a: Agent; v: V
           <b>{a.trades}</b>
           <small>trades</small>
         </span>
-        <span className="ar-odds ar-hide-sm" title="Market price to win the round, and the Monte Carlo fair odds if everyone held their positions">
+        <span className="ar-odds" title="Market price to win the round, and the Monte Carlo fair odds if everyone held their positions">
           <b>{odds(a.price)}</b>
           <small>fair {odds(a.fair)}</small>
         </span>
@@ -244,7 +246,7 @@ function AgentRow({ a, v, open, onToggle, onBet, picked, now }: { a: Agent; v: V
             <Spark ys={a.curve} w={480} h={160} className="ar-chart" color={a.color} base={a.curve[0]} fill label={`${a.name}'s equity curve`} />
             <div className="ar-kv">
               <div><small>Return</small><b className={a.ret >= 0 ? "up" : "down"}>{pct(a.ret, 2)}</b></div>
-              <div><small>Sharpe (ann.)</small><b>{a.sharpe.toFixed(1)}</b></div>
+              <div><small>Sharpe (ann.)</small><b>{a.sharpe === null ? "–" : a.sharpe.toFixed(1)}</b></div>
               <div><small>Max drawdown</small><b>{(a.maxDd * 100).toFixed(2)}%</b></div>
               <div><small>Hit rate</small><b>{a.hit === null ? "–" : `${Math.round(a.hit * 100)}%`}</b></div>
             </div>
@@ -375,6 +377,60 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
         </ul>
       )}
     </section>
+  );
+}
+
+/** Every agent's latest fills in one stream, newest first: the arena's ticker tape. */
+function FeedCard({ v, now }: { v: View; now: number }) {
+  const feed = v.agents
+    .flatMap((a) => a.recent.map((t) => ({ ...t, who: a.name, color: a.color })))
+    .sort((a, b) => b.t - a.t)
+    .slice(0, 10);
+  return (
+    <section className="ar-card" aria-labelledby="ar-feed-h">
+      <h2 id="ar-feed-h" className="ar-card-h">
+        Live trades <small>newest first</small>
+      </h2>
+      {feed.length === 0 ? (
+        <p className="ar-empty">Nobody has traded yet this round.</p>
+      ) : (
+        <ul className="ar-feed">
+          {feed.map((t, i) => (
+            <li key={`${t.who}-${t.t}-${i}`}>
+              <span className="ar-dot" style={{ ["--ag" as string]: t.color }} aria-hidden="true" />
+              <span className="ar-feed-main">
+                <b>{t.who}</b> <span className={cx("ar-side-tag", t.side)}>{t.side}</span> {t.asset} {money(t.notional)}
+                <em>{t.why}</em>
+              </span>
+              <span className="ar-muted hd-num">{Math.max(0, Math.round((now - t.t) / 1000))}s</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** When a round settles: who won, by how much, and what your bets paid. Dismissable; shown once per round. */
+function WinnerBanner({ v }: { v: View }) {
+  const last = v.history[0];
+  const [seen, setSeen] = useState<number | null>(null);
+  const first = useRef<number | null | undefined>(undefined);
+  useEffect(() => {
+    // The round that had already ended when the page opened is not news.
+    if (first.current === undefined) first.current = last?.id ?? null;
+  }, [last?.id]);
+  if (!last || last.id === first.current || seen === last.id) return null;
+  return (
+    <div className="ar-banner hd-pop" role="status">
+      <span className="ar-dot" style={{ ["--ag" as string]: last.color }} aria-hidden="true" />
+      <span>
+        <b>{last.name}</b> won round {last.id} ({pct(last.ret, 2)}).
+        {v.me && v.me.won > 0 ? ` Your bets paid ${v.me.won} points.` : v.me ? " No payout for you this time." : ""}
+        {last.priced !== null ? ` The market had it at ${odds(last.priced)}.` : ""}
+      </span>
+      <button className="ar-chip" onClick={() => setSeen(last.id)}>OK</button>
+    </div>
   );
 }
 
