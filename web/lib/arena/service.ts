@@ -12,7 +12,7 @@ import { START_CASH, hashStr, last, statsOf, type Tape } from "./core";
 import { ROUND_MS, STEP_MS, backtest, downsample, newRound, standings, stepRound, type Round } from "./engine";
 import { fetchTape, type Sampled } from "./live";
 import { CLAUDE_EVERY, askClaudeTrader } from "./claude";
-import { buy, fairOdds, openPool, prices, sharesFor, type Pool } from "./market";
+import { buy, openPool, prices, simulate, type Pool } from "./market";
 
 const STATE_KEY = "arena:state:v1";
 const TAPE_KEY = "arena:tape:v1";
@@ -24,6 +24,7 @@ export const BAILOUT = 200;
 /** Betting closes this long before the round ends (the last minutes are nearly decided). */
 export const CLOSE_BEFORE_MS = Math.min(2 * 60_000, ROUND_MS / 5);
 export const POOL_B = 600;
+export const PROP_B = 300;
 export const MAX_CUSTOM = 12;
 export const MAX_PER_BUILDER = 2;
 export const COLORS = ["#4FC3F7", "#F06292", "#AED581", "#FFB74D", "#BA68C8", "#4DB6AC", "#E57373", "#FFF176", "#90A4AE", "#7986CB", "#A1887F", "#81C784"];
@@ -58,6 +59,9 @@ export interface ArenaState {
   round: Round;
   pool: Pool;
   odds: Record<string, number>;
+  /** Prop markets: "finishes the round in profit?" per agent, a two-outcome LMSR (yes / no), and its fair odds. */
+  props?: Record<string, Pool>;
+  propFair?: Record<string, number>;
   /** The market's prices when betting closed this round (for "priced at" in history). */
   closedAt: Record<string, number> | null;
   bettors: Record<string, Bettor>;
@@ -72,10 +76,16 @@ function roster(s: Pick<ArenaState, "customs">): AgentSpec[] {
   return [...HOUSE, ...(aiEnabled() ? [CLAUDE_AGENT] : []), ...s.customs];
 }
 
-function freshRound(id: number, now: number, specs: AgentSpec[]): { round: Round; pool: Pool; odds: Record<string, number> } {
-  // Everyone starts in cash: the fair odds are even, and the market opens there.
+function freshRound(id: number, now: number, specs: AgentSpec[]): { round: Round; pool: Pool; odds: Record<string, number>; props: Record<string, Pool>; propFair: Record<string, number> } {
+  // Everyone starts in cash: the fair odds are even, and the market opens there. Props open at a coin flip.
   const even = Object.fromEntries(specs.map((s) => [s.id, 1 / specs.length]));
-  return { round: newRound(id, now, specs), pool: openPool(even, POOL_B), odds: even };
+  return {
+    round: newRound(id, now, specs),
+    pool: openPool(even, POOL_B),
+    odds: even,
+    props: Object.fromEntries(specs.map((s) => [s.id, openPool({ yes: 0.5, no: 0.5 }, PROP_B)])),
+    propFair: Object.fromEntries(specs.map((s) => [s.id, 0.5])),
+  };
 }
 
 export function initial(now: number): ArenaState {
@@ -134,10 +144,26 @@ export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | n
     b.won = Math.floor(tied.reduce((a, x) => a + (b.shares[x.id] ?? 0) / tied.length, 0));
     b.points += b.won;
   }
+  // Props: each agent's "in profit" market pays YES or NO on its final equity.
+  const finalEq = Object.fromEntries(st.map((x) => [x.id, x.equity]));
+  for (const b of Object.values(s.bettors)) {
+    if (b.round !== s.round.id) continue;
+    let won = 0;
+    for (const [key, sh] of Object.entries(b.shares)) {
+      const m = /^p(y|n):(.+)$/.exec(key);
+      if (!m || !(m[2]! in finalEq)) continue;
+      const up = finalEq[m[2]!]! > START_CASH + 0.005;
+      if ((m[1] === "y") === up) won += sh;
+    }
+    b.won += Math.floor(won);
+    b.points += Math.floor(won);
+  }
   const f = freshRound(s.round.id + 1, now, roster(s));
   s.round = f.round;
   s.pool = f.pool;
   s.odds = f.odds;
+  s.props = f.props;
+  s.propFair = f.propFair;
   s.closedAt = null;
   s.claude.lastStep = 0;
   for (const b of Object.values(s.bettors)) {
@@ -163,7 +189,9 @@ export function advance(s: ArenaState, tape: Tape, now: number): { stepped: bool
   if (stepped) {
     const left = Math.max(0, (s.round.end - now) / 60_000);
     const st = standings(s.round, tape);
-    s.odds = fairOdds(st.map((x) => ({ id: x.id, equity: x.equity, weights: x.weights })), tape, left, 2000, hashStr(`${s.round.id}:${s.round.step}`));
+    const sim = simulate(st.map((x) => ({ id: x.id, equity: x.equity, weights: x.weights })), tape, left, 2000, hashStr(`${s.round.id}:${s.round.step}`), START_CASH);
+    s.odds = sim.win;
+    s.propFair = sim.profit;
     if (!bettingOpen(s, now) && !s.closedAt) s.closedAt = prices(s.pool);
   }
   return { stepped, settled };
@@ -190,20 +218,36 @@ function bettorFor(s: ArenaState, token: string | null, name?: unknown): Bettor 
 }
 
 /** Bet `points` on an agent finishing the round on top. Returns the shares bought. */
-export function placeBet(s: ArenaState, token: string | null, name: unknown, agent: unknown, points: unknown, now: number): number {
+export type BetKind = "win" | "profit" | "loss";
+
+/**
+ * Bet `points` on an agent: "win" (finishes the round on top), "profit" (finishes above $10,000) or "loss" (does
+ * not). Returns the shares bought; each pays 1 point if it comes true.
+ */
+export function placeBet(s: ArenaState, token: string | null, name: unknown, agent: unknown, points: unknown, now: number, kind: unknown = "win"): number {
   const b = bettorFor(s, token, name);
   if (!b) throw new ApiError(400, "Open the arena page to get your points first");
   if (!bettingOpen(s, now)) throw new ApiError(400, "Betting is closed for this round. The next one starts soon");
   const id = String(agent ?? "");
   if (!(id in s.pool.q)) throw new ApiError(400, "No such agent in this round");
+  const k: BetKind = kind === "profit" || kind === "loss" ? kind : "win";
   const pts = Math.floor(Number(points));
   if (!Number.isFinite(pts) || pts < 1) throw new ApiError(400, "Bet at least 1 point");
   if (pts > b.points) throw new ApiError(400, `You have ${b.points} points`);
-  const sh = buy(s.pool, id, pts);
+  let sh: number;
+  let key: string;
+  if (k === "win") {
+    sh = buy(s.pool, id, pts);
+    key = id;
+  } else {
+    const pool = ((s.props ??= {})[id] ??= openPool({ yes: 0.5, no: 0.5 }, PROP_B));
+    sh = buy(pool, k === "profit" ? "yes" : "no", pts);
+    key = `${k === "profit" ? "py" : "pn"}:${id}`;
+  }
   if (sh <= 0) throw new ApiError(400, "That bet did not go through");
   b.points -= pts;
   b.spent += pts;
-  b.shares[id] = (b.shares[id] ?? 0) + sh;
+  b.shares[key] = (b.shares[key] ?? 0) + sh;
   return sh;
 }
 
@@ -281,6 +325,8 @@ export function view(s: ArenaState, tape: Tape, now: number, token: string | nul
         recent: run.trades.slice(-8).reverse().map((t) => ({ t: t.t, asset: tape.assets[t.asset]?.label ?? t.asset, side: t.side, px: t.px, notional: Math.round(t.qty * t.px), why: t.why })),
         price: px[x.id] ?? null,
         fair: s.odds[x.id] ?? null,
+        /** "Finishes the round in profit?": the prop market's YES price and the simulation's. */
+        prop: { yes: s.props?.[x.id] ? prices(s.props[x.id]!).yes ?? null : null, fair: s.propFair?.[x.id] ?? null },
       };
     }),
     market: { b: s.pool.b, open: bettingOpen(s, now) },
@@ -318,7 +364,7 @@ export async function arenaNow(token: string | null): Promise<ReturnType<typeof 
   });
 }
 
-export async function arenaBet(token: string | null, name: unknown, agent: unknown, points: unknown) {
+export async function arenaBet(token: string | null, name: unknown, agent: unknown, points: unknown, kind: unknown = "win") {
   const now = Date.now();
   const peek = await load(now);
   const got = await getTape(now, peek.sampled);
@@ -326,7 +372,7 @@ export async function arenaBet(token: string | null, name: unknown, agent: unkno
   return withLock("arena", async () => {
     const s = await load(now);
     advance(s, got.tape, now);
-    const shares = placeBet(s, token, name, agent, points, now);
+    const shares = placeBet(s, token, name, agent, points, now, kind);
     await save(s);
     return { shares, view: view(s, got.tape, now, token, got.notes) };
   });

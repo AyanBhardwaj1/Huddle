@@ -111,7 +111,16 @@ export function covariance(tape: Tape, ids: string[], n = 120): number[][] {
  * Gaussian scenarios (seeded, so the page shows stable odds). Smoothed so no agent is ever exactly 0.
  */
 export function fairOdds(holders: Holder[], tape: Tape, minutes: number, sims = 3000, seed = 1): Record<string, number> {
-  if (!holders.length) return {};
+  return simulate(holders, tape, minutes, sims, seed).win;
+}
+
+/**
+ * The same simulation, both answers: P(finishes first) and P(finishes above `bankroll`, i.e. in profit) for every
+ * holder, from one set of scenarios.
+ */
+export function simulate(holders: Holder[], tape: Tape, minutes: number, sims = 3000, seed = 1, bankroll = 10_000): { win: Record<string, number>; profit: Record<string, number> } {
+  if (!holders.length) return { win: {}, profit: {} };
+  const above: Record<string, number> = Object.fromEntries(holders.map((h) => [h.id, 0]));
   const ids = [...new Set(holders.flatMap((h) => Object.keys(h.weights)))].filter((id) => tape.assets[id]);
   const wins: Record<string, number> = Object.fromEntries(holders.map((h) => [h.id, 0]));
   const t = Math.max(0, minutes);
@@ -129,6 +138,7 @@ export function fairOdds(holders: Holder[], tape: Tape, minutes: number, sims = 
         if (w) g += w * (Math.exp(ret[i]!) - 1);
       });
       const e = h.equity * (1 + g);
+      if (e > bankroll) above[h.id]! += 1;
       if (e > best + 1e-9) {
         best = e;
         who = [h.id];
@@ -137,5 +147,9 @@ export function fairOdds(holders: Holder[], tape: Tape, minutes: number, sims = 
     for (const id of who) wins[id]! += 1 / who.length;
   }
   const k = holders.length;
-  return Object.fromEntries(holders.map((h) => [h.id, (wins[h.id]! + 0.5) / (sims + 0.5 * k)]));
+  return {
+    win: Object.fromEntries(holders.map((h) => [h.id, (wins[h.id]! + 0.5) / (sims + 0.5 * k)])),
+    // Smoothed like the win odds: never exactly 0 or 1 (a 2-outcome market cannot open at a certainty).
+    profit: Object.fromEntries(holders.map((h) => [h.id, (above[h.id]! + 0.5) / (sims + 1)])),
+  };
 }

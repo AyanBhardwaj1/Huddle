@@ -243,3 +243,30 @@ test("service: a dead heat splits the payout instead of going to the first name 
   assert.match(s.history[0]!.name, /tie/);
 });
 
+
+test("props: 'in profit?' markets per agent pay YES or NO on final equity; the simulation prices them", async () => {
+  const S = await import("../lib/arena/service.ts");
+  // Everything rises steadily: buy and hold ends in profit; an agent that never trades ends exactly flat (NO).
+  const up = (p0: number) => Array.from({ length: 400 }, (_, i) => p0 * Math.exp(0.0006 * i));
+  const tape = tapeOf(asset("BTC", up(40_000)), asset("ETH", up(2_000)), asset("SOL", up(150)), asset("PAXG", up(2_400), "gold"));
+  const s = S.initial(T0);
+  const tok = "token-dddddddddddddddddddddddd";
+  const yes = S.placeBet(s, tok, "Sam", "diamond-hands", 100, T0 + 1000, "profit");
+  const no = S.placeBet(s, tok, "Sam", "steam-chaser", 100, T0 + 1000, "loss");
+  assert.ok(yes > 100 && no > 100, "both opened at 50%: about 2 shares a point");
+  assert.ok(M.prices(s.props!["diamond-hands"]!).yes! > 0.5);
+  // The tape advances a minute per step (a frozen tape never makes anyone money).
+  const at = (k: number): C.Tape => ({ at: T0, assets: Object.fromEntries(Object.entries(tape.assets).map(([id, a]) => [id, { ...a, px: a.px.slice(0, 200 + k), t: a.t.slice(0, 200 + k) }])) });
+  let k = 0;
+  for (let t = T0 + E.STEP_MS; t < s.round.end; t += E.STEP_MS) S.advance(s, at(++k), t);
+  const last = at(k);
+  assert.ok(s.propFair!["diamond-hands"]! > 0.5, "the simulation agrees a long book in a rising market ends up");
+  const st = E.standings(s.round, last);
+  assert.ok(st.find((x) => x.id === "diamond-hands")!.equity > C.START_CASH);
+  assert.equal(st.find((x) => x.id === "steam-chaser")!.equity, C.START_CASH, "no prediction contracts on this tape: it never trades");
+  const before = s.bettors[tok]!.points;
+  S.advance(s, last, s.round.end + 1);
+  // Both props came true; the win market paid nothing (no win bets).
+  assert.equal(s.bettors[tok]!.points - before, Math.floor(yes + no));
+  assert.deepEqual(Object.keys(s.props!).sort(), Object.keys(s.round.runs).sort(), "new round, fresh props for everyone");
+});
