@@ -15,7 +15,7 @@ type View = {
   market: { b: number; open: boolean };
   me: { pid: string; name: string; points: number; shares: Record<string, number>; spent: number; won: number } | null;
   bettors: { pid: string; name: string; points: number }[];
-  history: { id: number; winner: string; name: string; color: string; ret: number; at: number; priced: number | null }[];
+  history: { id: number; winner: string; name: string; color: string; ret: number; at: number; priced: number | null; tied?: string[] }[];
   notes: string[];
   builder: {
     archetypes: { key: string; label: string; logic: string; formula: string; universe: string[]; params: { key: string; label: string; min: number; max: number; step: number; def: number; hint: string }[] }[];
@@ -425,7 +425,7 @@ function WinnerBanner({ v }: { v: View }) {
     <div className="ar-banner hd-pop" role="status">
       <span className="ar-dot" style={{ ["--ag" as string]: last.color }} aria-hidden="true" />
       <span>
-        <b>{last.name}</b> won round {last.id} ({pct(last.ret, 2)}).
+        {last.tied ? <>Round {last.id} ended in a <b>{last.name}</b> ({pct(last.ret, 2)}): tied winners share the payout.</> : <><b>{last.name}</b> won round {last.id} ({pct(last.ret, 2)}).</>}
         {v.me && v.me.won > 0 ? ` Your bets paid ${v.me.won} points.` : v.me ? " No payout for you this time." : ""}
         {last.priced !== null ? ` The market had it at ${odds(last.priced)}.` : ""}
       </span>

@@ -224,3 +224,22 @@ test("service: bets move the market, close before the end, settle to the winner;
   assert.ok(!JSON.stringify(v).includes(tok));
   assert.ok(v.agents.some((x) => x.mine));
 });
+
+test("service: a dead heat splits the payout instead of going to the first name in the alphabet", async () => {
+  const S = await import("../lib/arena/service.ts");
+  // A flat tape: nobody who trades can beat the agents that stay in cash (fees), so several tie at $10,000.
+  const flat = tapeOf(asset("BTC", Array(300).fill(40_000)), asset("ETH", Array(300).fill(2_000)), asset("SOL", Array(300).fill(150)), asset("PAXG", Array(300).fill(2_400), "gold"));
+  const s = S.initial(T0);
+  const tok = "token-cccccccccccccccccccccccc";
+  const sh = S.placeBet(s, tok, "Sam", "vol-hunter", 100, T0 + 1000);
+  for (let t = T0 + E.STEP_MS; t < s.round.end; t += E.STEP_MS) S.advance(s, flat, t);
+  const st = E.standings(s.round, flat);
+  const tied = st.filter((x) => Math.abs(x.equity - st[0]!.equity) < 0.005);
+  assert.ok(tied.length > 1 && tied.some((x) => x.id === "vol-hunter"), "Vol Hunter never trades on a flat tape: it is in the tie");
+  const before = s.bettors[tok]!.points;
+  S.advance(s, flat, s.round.end + 1);
+  assert.equal(s.bettors[tok]!.points - before, Math.floor(sh / tied.length));
+  assert.equal(s.history[0]!.tied?.length, tied.length);
+  assert.match(s.history[0]!.name, /tie/);
+});
+
