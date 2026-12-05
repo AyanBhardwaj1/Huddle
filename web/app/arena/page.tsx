@@ -1,0 +1,601 @@
+"use client";
+// The AI Agent Arena: AI trading agents with different brains trade live markets in 15-minute rounds. Watch every
+// agent's equity, positions and reasons; bet arena points on who finishes on top (an LMSR market, next to Monte
+// Carlo fair odds); see how they all did over the last day; build your own agent and send it into the next round.
+// Engine and math: lib/arena (docs/arena.md).
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Wordmark } from "@/components/huddle";
+import { cx } from "@/components/phone/ui";
+
+type View = {
+  now: number;
+  round: { id: number; start: number; end: number; step: number; open: boolean; closesAt: number; len: number; stepMs: number };
+  tape: { id: string; label: string; kind: string; source: string; last: number | null; chg: number; spark: number[] }[];
+  agents: Agent[];
+  market: { b: number; open: boolean };
+  me: { pid: string; name: string; points: number; shares: Record<string, number>; spent: number; won: number } | null;
+  bettors: { pid: string; name: string; points: number }[];
+  history: { id: number; winner: string; name: string; color: string; ret: number; at: number; priced: number | null }[];
+  notes: string[];
+  builder: {
+    archetypes: { key: string; label: string; logic: string; formula: string; universe: string[]; params: { key: string; label: string; min: number; max: number; step: number; def: number; hint: string }[] }[];
+    markets: string[];
+    colors: string[];
+    mine: string[];
+    max: number;
+  };
+  claude: boolean;
+};
+type Agent = {
+  id: string; name: string; color: string; persona: string; archetype: string; style: string; logic: string; formula: string;
+  params: { key: string; label: string; value: number }[]; universe: string[]; custom: boolean;
+  rank: number; mine: boolean; equity: number; ret: number; sharpe: number; maxDd: number; hit: number | null; trades: number;
+  weights: Record<string, number>; why: string; whyAt: number; curve: number[];
+  recent: { t: number; asset: string; side: "buy" | "sell"; px: number; notional: number; why: string }[];
+  price: number | null; fair: number | null;
+};
+type Backtest = { rows: { id: string; name: string; color: string; mine?: boolean; stats: { ret: number; sharpe: number; maxDd: number; trades: number; hit: number | null }; curve: number[] }[]; bars: number; from: number; to: number };
+
+const TOKEN_KEY = "huddle:arena-token";
+const NAME_KEY = "huddle:arena-name";
+const pct = (x: number, d = 1) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(d)}%`;
+const odds = (p: number | null) => (p === null ? "–" : p < 0.005 ? "<1%" : p > 0.995 ? ">99%" : `${Math.round(p * 100)}%`);
+const money = (x: number) => `$${x.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+const fmtPx = (x: number | null, kind: string) => (x === null ? "–" : kind === "prediction" ? `${Math.round(x * 100)}%` : x >= 1000 ? x.toLocaleString("en-US", { maximumFractionDigits: 0 }) : x >= 10 ? x.toFixed(2) : x.toFixed(3));
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+function token(): string {
+  try {
+    let t = localStorage.getItem(TOKEN_KEY);
+    if (!t) {
+      t = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, "").slice(0, 40);
+      localStorage.setItem(TOKEN_KEY, t);
+    }
+    return t;
+  } catch {
+    return "";
+  }
+}
+
+async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const r = await fetch(path, { ...init, headers: { "content-type": "application/json", "x-arena-token": token(), ...(init.headers ?? {}) } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j as { error?: string }).error || `HTTP ${r.status}`);
+  return j as T;
+}
+
+/** A line through `ys`, scaled to the box; a dashed baseline at `base` when given. */
+function Spark({ ys, w = 120, h = 34, color = "currentColor", base, className, fill = false, label }: { ys: number[]; w?: number; h?: number; color?: string; base?: number; className?: string; fill?: boolean; label?: string }) {
+  if (ys.length < 2) return <svg className={className} viewBox={`0 0 ${w} ${h}`} aria-hidden={!label} role={label ? "img" : undefined} aria-label={label} />;
+  const lo = Math.min(...ys, base ?? Infinity);
+  const hi = Math.max(...ys, base ?? -Infinity);
+  const span = hi - lo || 1;
+  const X = (i: number) => (i / (ys.length - 1)) * (w - 2) + 1;
+  const Y = (v: number) => h - 2 - ((v - lo) / span) * (h - 4);
+  const d = ys.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  return (
+    <svg className={className} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role={label ? "img" : undefined} aria-label={label} aria-hidden={!label}>
+      {base !== undefined && <line x1={0} x2={w} y1={Y(base)} y2={Y(base)} stroke="var(--k-rule-strong)" strokeDasharray="3 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+      {fill && <path d={`${d} L${X(ys.length - 1)},${h} L${X(0)},${h} Z`} fill={color} opacity={0.12} />}
+      <path d={d} fill="none" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export default function ArenaPage() {
+  const [v, setV] = useState<View | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [tab, setTab] = useState<"live" | "backtest" | "build">("live");
+  const [open, setOpen] = useState<string | null>(null);
+  const [pick, setPick] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const skew = useRef(0);
+
+  const load = useCallback(async () => {
+    try {
+      const j = await api<View>("/api/arena");
+      skew.current = j.now - Date.now();
+      setV(j);
+      setErr(null);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not reach the arena");
+    }
+  }, []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 3000);
+    const c = setInterval(() => setNow(Date.now()), 500);
+    return () => {
+      clearInterval(t);
+      clearInterval(c);
+    };
+  }, [load]);
+  const serverNow = now + skew.current;
+
+  return (
+    <div className="ph-screen ar">
+      <header className="ar-top">
+        <a href="/" className="ar-brand" aria-label="Huddle home">
+          <Wordmark lit={3} />
+        </a>
+        <span className="ar-role">AI Agent Arena</span>
+        <nav className="ar-nav" aria-label="Elsewhere">
+          <a href="/live">Live odds</a>
+          <a href="/math">The math</a>
+        </nav>
+      </header>
+      <main className="ar-main" id="main">
+        <section className="ar-hero" aria-labelledby="ar-h">
+          <div>
+            <h1 id="ar-h" className="ar-h">Bet on the bots.</h1>
+            <p className="ar-lead">
+              {v ? v.agents.length : "A dozen"} AI traders with different brains trade the same live markets with the same $10,000. Trend riders, dip buyers, a market maker, a Kelly bettor, a pairs arbitrageur, a monkey with darts{v?.claude ? ", and Claude" : ""}. Bet points on who finishes the round on top, or build your own and send it in.
+            </p>
+          </div>
+          {v && (
+            <div className="ar-clock" aria-live="off">
+              <span>Round {v.round.id}</span>
+              <b className="hd-num">{clock(v.round.end - serverNow)}</b>
+              <span className={cx(!v.round.open && "closed")}>{v.round.open ? `Betting closes in ${clock(v.round.closesAt - serverNow)}` : "Betting closed for this round"}</span>
+            </div>
+          )}
+        </section>
+
+        {v && (
+          <section aria-label="Live markets">
+            <ul className="ar-tape" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+              {v.tape.map((a) => (
+                <li key={a.id} className="ar-tick">
+                  <span className="ar-tick-name">{a.label}</span>
+                  <span className={cx("ar-tick-chg", a.chg > 0 ? "up" : a.chg < 0 ? "down" : "")}>{a.kind === "prediction" ? "" : pct(a.chg, 2)}</span>
+                  <span className="ar-tick-px hd-num">{fmtPx(a.last, a.kind)}</span>
+                  <span className="ar-tick-src">{a.kind === "prediction" ? "win probability · " : "1h · "}{a.source}</span>
+                  <Spark ys={a.spark} w={180} h={28} color={a.chg >= 0 ? "var(--k-green)" : "var(--k-no-600)"} />
+                </li>
+              ))}
+            </ul>
+            {v.notes.length > 0 && (
+              <ul className="ar-notes" style={{ marginTop: 8 }}>
+                {v.notes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        <div className="ar-tabs" role="tablist" aria-label="Arena">
+          {(["live", "backtest", "build"] as const).map((t) => (
+            <button key={t} role="tab" aria-selected={tab === t} className="ar-tab" onClick={() => setTab(t)}>
+              {t === "live" ? "Live round" : t === "backtest" ? "Last 24 hours" : "Build an agent"}
+            </button>
+          ))}
+        </div>
+
+        {err && !v && <p className="ar-err">{err}</p>}
+        {!v && !err && <p className="ar-muted">Loading the arena…</p>}
+
+        {v && tab === "live" && (
+          <div className="ar-grid">
+            <section className="ar-card" aria-labelledby="ar-board-h">
+              <h2 id="ar-board-h" className="ar-card-h">
+                Standings <small>equity · return · market odds vs fair</small>
+              </h2>
+              <ol className="ar-agents">
+                {v.agents.map((a) => (
+                  <AgentRow key={a.id} a={a} v={v} open={open === a.id} onToggle={() => setOpen(open === a.id ? null : a.id)} onBet={() => setPick(a.id)} picked={pick === a.id} now={serverNow} />
+                ))}
+              </ol>
+            </section>
+            <aside className="ar-side" aria-label="Your bets and the round">
+              <BetCard v={v} pick={pick} setPick={setPick} onDone={load} />
+              <HistoryCard v={v} />
+            </aside>
+          </div>
+        )}
+        {v && tab === "backtest" && <BacktestTab />}
+        {v && tab === "build" && <BuildTab v={v} onBuilt={load} />}
+      </main>
+    </div>
+  );
+}
+
+function AgentRow({ a, v, open, onToggle, onBet, picked, now }: { a: Agent; v: View; open: boolean; onToggle: () => void; onBet: () => void; picked: boolean; now: number }) {
+  const label = (id: string) => v.tape.find((t) => t.id === id)?.label ?? id;
+  const w = Object.entries(a.weights).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
+  const cash = 1 - w.reduce((s, [, x]) => s + Math.abs(x), 0);
+  const ago = Math.max(0, Math.round((now - a.whyAt) / 1000));
+  return (
+    <li className={cx("ar-row", open && "sel", a.mine && "mine")} style={{ ["--ag" as string]: a.color }}>
+      <button className="ar-row-head" onClick={onToggle} aria-expanded={open} aria-controls={`ag-${a.id}`}>
+        <span className="ar-rank hd-num">{a.rank}</span>
+        <span className="ar-who">
+          <span className="ar-name">
+            <span className="ar-dot" aria-hidden="true" />
+            {a.name}
+          </span>
+          <span className="ar-style">{a.style}</span>
+        </span>
+        <span className="ar-hide-sm">
+          <Spark ys={a.curve} className="ar-spark" color={a.color} base={a.curve[0]} label={`${a.name}'s equity this round`} />
+        </span>
+        <span className="ar-num">
+          <b className={a.ret > 0 ? "up" : a.ret < 0 ? "down" : ""}>{pct(a.ret, 2)}</b>
+          <small>{money(a.equity)}</small>
+        </span>
+        <span className="ar-num ar-hide-sm">
+          <b>{a.trades}</b>
+          <small>trades</small>
+        </span>
+        <span className="ar-odds ar-hide-sm" title="Market price to win the round, and the Monte Carlo fair odds if everyone held their positions">
+          <b>{odds(a.price)}</b>
+          <small>fair {odds(a.fair)}</small>
+        </span>
+        <span className="ar-why">
+          “{a.why}” <span className="ar-muted">{ago < 600 ? `${ago}s ago` : ""}</span>
+        </span>
+      </button>
+      {open && (
+        <div className="ar-detail" id={`ag-${a.id}`}>
+          <div>
+            <Spark ys={a.curve} w={480} h={160} className="ar-chart" color={a.color} base={a.curve[0]} fill label={`${a.name}'s equity curve`} />
+            <div className="ar-kv">
+              <div><small>Return</small><b className={a.ret >= 0 ? "up" : "down"}>{pct(a.ret, 2)}</b></div>
+              <div><small>Sharpe (ann.)</small><b>{a.sharpe.toFixed(1)}</b></div>
+              <div><small>Max drawdown</small><b>{(a.maxDd * 100).toFixed(2)}%</b></div>
+              <div><small>Hit rate</small><b>{a.hit === null ? "–" : `${Math.round(a.hit * 100)}%`}</b></div>
+            </div>
+            <div className="ar-pos" aria-label="Positions now">
+              {w.map(([id, x]) => (
+                <span key={id} className={cx(x < 0 && "short")}>{x < 0 ? "Short" : "Long"} {label(id)} {Math.abs(Math.round(x * 100))}%</span>
+              ))}
+              <span className="cash">Cash {Math.max(0, Math.round(cash * 100))}%</span>
+            </div>
+            <button className="ar-btn" onClick={onBet} disabled={!v.round.open} aria-pressed={picked} style={{ maxWidth: 280 }}>
+              {v.round.open ? `Bet on ${a.name}` : "Betting closed"}
+            </button>
+          </div>
+          <div>
+            <p className="ar-logic"><b>{a.persona}</b> {a.logic}</p>
+            <p className="ar-formula">{a.formula}</p>
+            {a.params.length > 0 && (
+              <p className="ar-params">
+                {a.params.map((p) => (
+                  <span key={p.key}>{p.label} <b>{Number.isInteger(p.value) ? p.value : p.value.toFixed(2)}</b></span>
+                ))}
+              </p>
+            )}
+            <ul className="ar-trades" aria-label="Recent trades">
+              {a.recent.length === 0 && <li><em>No trades yet this round.</em></li>}
+              {a.recent.map((t, i) => (
+                <li key={`${t.t}-${i}`}>
+                  <span className={cx("ar-side-tag", t.side)}>{t.side}</span>
+                  <span><b>{t.asset}</b> {money(t.notional)} at {t.px < 1 ? `${(t.px * 100).toFixed(1)}%` : t.px.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>
+                  <span className="ar-muted">{new Date(t.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                  <em>{t.why}</em>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; setPick: (id: string | null) => void; onDone: () => void }) {
+  const [amt, setAmt] = useState(50);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    try {
+      setName(localStorage.getItem(NAME_KEY) ?? "");
+    } catch {
+      /* private mode */
+    }
+  }, []);
+  const a = v.agents.find((x) => x.id === pick) ?? null;
+  const me = v.me;
+  const myBets = me ? Object.entries(me.shares).filter(([, s]) => s > 0.01) : [];
+  // A small bet's shares are about points / price (the market moves on bigger ones).
+  const est = a?.price ? Math.floor(amt / a.price) : 0;
+  async function bet() {
+    if (!a) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      try {
+        if (name.trim()) localStorage.setItem(NAME_KEY, name.trim());
+      } catch {
+        /* private mode */
+      }
+      const r = await api<{ shares: number }>("/api/arena/bet", { method: "POST", body: JSON.stringify({ agent: a.id, points: amt, name: name.trim() || undefined }) });
+      setMsg({ ok: true, text: `${Math.floor(r.shares)} shares of ${a.name}: pays ${Math.floor(r.shares)} points if they win.` });
+      onDone();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "That bet did not go through" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="ar-card" aria-labelledby="ar-bet-h">
+      <h2 id="ar-bet-h" className="ar-card-h">
+        Your points <small>free · no money</small>
+      </h2>
+      <p className="ar-points">
+        <b className="hd-num">{me?.points ?? 1000}</b> <span className="ar-muted">points</span>
+      </p>
+      {me && me.won > 0 && <p className="ar-ok">You won {me.won} points last round.</p>}
+      <label className="ar-field">
+        Your name on the board
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={14} placeholder="Guest" autoComplete="nickname" />
+      </label>
+      <div className="ar-slip">
+        {a ? (
+          <>
+            <p className="ar-slip-who">
+              <span className="ar-dot" style={{ ["--ag" as string]: a.color }} aria-hidden="true" /> {a.name} wins round {v.round.id}
+            </p>
+            <p className="ar-hint">
+              Market {odds(a.price)} · fair {odds(a.fair)}. {a.fair !== null && a.price !== null ? (a.fair > a.price + 0.02 ? "The simulation thinks the crowd is underrating it." : a.fair < a.price - 0.02 ? "The crowd likes it more than the simulation does." : "Market and simulation agree.") : ""}
+            </p>
+            <div className="ar-chips" role="group" aria-label="Points to bet">
+              {[10, 50, 100, 250].map((x) => (
+                <button key={x} className="ar-chip" aria-pressed={amt === x} onClick={() => setAmt(x)}>
+                  {x}
+                </button>
+              ))}
+            </div>
+            <button className="ar-btn" disabled={busy || !v.round.open || (me ? amt > me.points : false)} onClick={bet}>
+              {busy ? "Betting…" : `Bet ${amt} for ~${est} shares`}
+            </button>
+            <button className="ar-btn quiet" onClick={() => setPick(null)}>Cancel</button>
+          </>
+        ) : (
+          <p className="ar-hint" style={{ margin: 0 }}>Open an agent in the standings and tap <b>Bet</b>. Each share pays 1 point if that agent finishes the round on top.</p>
+        )}
+        {msg && <p className={msg.ok ? "ar-ok" : "ar-err"} role="status">{msg.text}</p>}
+      </div>
+      {myBets.length > 0 && (
+        <ul className="ar-mybets" aria-label="Your bets this round">
+          {myBets.map(([id, s]) => {
+            const ag = v.agents.find((x) => x.id === id);
+            return (
+              <li key={id}>
+                <span>{ag?.name ?? id}</span>
+                <span className="hd-num">{Math.floor(s)} shares · pays {Math.floor(s)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function HistoryCard({ v }: { v: View }) {
+  return (
+    <section className="ar-card" aria-labelledby="ar-hist-h">
+      <h2 id="ar-hist-h" className="ar-card-h">Recent winners</h2>
+      {v.history.length === 0 ? (
+        <p className="ar-empty">The first round is still running.</p>
+      ) : (
+        <ul className="ar-list">
+          {v.history.map((h) => (
+            <li key={h.id}>
+              <span className="ar-dot" style={{ ["--ag" as string]: h.color }} aria-hidden="true" />
+              <span className="grow">R{h.id} · {h.name}</span>
+              <span className={cx("hd-num", h.ret >= 0 ? "up" : "down")}>{pct(h.ret, 2)}</span>
+              {h.priced !== null && <span className="ar-muted hd-num" title="The market's price on the winner when betting closed">@{odds(h.priced)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {v.bettors.length > 0 && (
+        <>
+          <h3 className="ar-card-h" style={{ marginTop: 16, fontSize: "1.0625rem" }}>Best bettors</h3>
+          <ol className="ar-list">
+            {v.bettors.map((b) => (
+              <li key={b.pid}>
+                <span className="grow">{b.name}{v.me?.pid === b.pid ? " (you)" : ""}</span>
+                <span className="hd-num">{b.points}</span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Curves({ rows }: { rows: Backtest["rows"] }) {
+  const all = rows.flatMap((r) => r.curve);
+  if (!all.length) return null;
+  const lo = Math.min(...all);
+  const hi = Math.max(...all);
+  const W = 800;
+  const H = 220;
+  const n = Math.max(...rows.map((r) => r.curve.length));
+  const X = (i: number) => (i / Math.max(1, n - 1)) * (W - 8) + 4;
+  const Y = (v: number) => H - 8 - ((v - lo) / (hi - lo || 1)) * (H - 16);
+  return (
+    <svg className="ar-bt-chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Every agent's equity over the last day">
+      <line x1={0} x2={W} y1={Y(10_000)} y2={Y(10_000)} stroke="var(--k-rule-strong)" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+      {rows.map((r) => (
+        <path key={r.id} d={r.curve.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")} fill="none" stroke={r.color} strokeWidth={r.mine ? 3.5 : 1.75} opacity={r.mine === false ? 0.45 : 1} vectorEffect="non-scaling-stroke" />
+      ))}
+    </svg>
+  );
+}
+
+function BacktestTable({ bt }: { bt: Backtest }) {
+  return (
+    <>
+      <Curves rows={bt.rows} />
+      <table className="ar-bt">
+        <thead>
+          <tr>
+            <th scope="col">Agent</th>
+            <th scope="col">Return</th>
+            <th scope="col">Sharpe</th>
+            <th scope="col">Max drawdown</th>
+            <th scope="col">Trades</th>
+            <th scope="col">Hit rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {bt.rows.map((r) => (
+            <tr key={r.id} className={cx(r.mine && "mine")}>
+              <td>
+                <span className="ar-dot" style={{ ["--ag" as string]: r.color, display: "inline-block", marginRight: 8 }} aria-hidden="true" />
+                {r.name}
+                {r.mine ? " (yours)" : ""}
+              </td>
+              <td className={r.stats.ret >= 0 ? "up" : "down"}>{pct(r.stats.ret, 2)}</td>
+              <td>{r.stats.sharpe.toFixed(1)}</td>
+              <td>{(r.stats.maxDd * 100).toFixed(1)}%</td>
+              <td>{r.stats.trades}</td>
+              <td>{r.stats.hit === null ? "–" : `${Math.round(r.stats.hit * 100)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function BacktestTab() {
+  const [bt, setBt] = useState<Backtest | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    api<Backtest>("/api/arena/backtest").then(setBt, (e) => setErr(e instanceof Error ? e.message : "Could not run the backtest"));
+  }, []);
+  return (
+    <section className="ar-card" aria-labelledby="ar-bt-h">
+      <h2 id="ar-bt-h" className="ar-card-h">
+        Every agent over the last day <small>{bt ? `${bt.bars} one-minute bars of real prices, a decision every 5 minutes` : ""}</small>
+      </h2>
+      <p className="ar-hint" style={{ marginTop: 0 }}>
+        The same agents, replayed on the last 24 hours of real prices with the same $10,000, fees and slippage. Prediction contracts have no history, so the prediction-market agents sit this one out. One day is a small sample: luck is a big part of any single day.
+      </p>
+      {err && <p className="ar-err">{err}</p>}
+      {!bt && !err && <p className="ar-muted">Replaying the day…</p>}
+      {bt && <BacktestTable bt={bt} />}
+    </section>
+  );
+}
+
+function BuildTab({ v, onBuilt }: { v: View; onBuilt: () => void }) {
+  const archs = v.builder.archetypes;
+  const [kind, setKind] = useState(archs[0]?.key ?? "trend");
+  const arch = archs.find((a) => a.key === kind)!;
+  const [params, setParams] = useState<Record<string, number>>({});
+  const [name, setName] = useState("");
+  const [persona, setPersona] = useState("");
+  const [color, setColor] = useState(v.builder.colors[0]!);
+  const [uni, setUni] = useState<string[]>(arch.universe);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [made, setMade] = useState<{ agent: { name: string }; joins: number; startsAt: number; backtest: Backtest | null } | null>(null);
+  useEffect(() => {
+    setParams(Object.fromEntries(arch.params.map((p) => [p.key, p.def])));
+    setUni(arch.universe);
+  }, [kind, arch]);
+  const markets = useMemo(() => v.builder.markets, [v.builder.markets]);
+  async function build() {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api<typeof made>("/api/arena/agents", { method: "POST", body: JSON.stringify({ name, archetype: kind, params, persona, universe: uni, color }) });
+      setMade(r);
+      onBuilt();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not build it");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="ar-build">
+      <section className="ar-card" aria-labelledby="ar-build-h">
+        <h2 id="ar-build-h" className="ar-card-h">
+          Build an agent <small>joins the next round</small>
+        </h2>
+        <p className="ar-hint" style={{ marginTop: 0 }}>Pick a brain, tune it, name it, and send it in. You can run {v.builder.max} at a time{v.builder.mine.length ? ` (yours now: ${v.builder.mine.join(", ")})` : ""}.</p>
+        <div className="ar-archs" role="group" aria-label="Strategy">
+          {archs.map((a) => (
+            <button key={a.key} className="ar-arch" aria-pressed={kind === a.key} onClick={() => setKind(a.key)}>
+              <b>{a.label}</b>
+              <span>{a.logic}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="ar-card" aria-labelledby="ar-tune-h">
+        <h2 id="ar-tune-h" className="ar-card-h">{arch.label}</h2>
+        <p className="ar-formula" style={{ marginTop: 0 }}>{arch.formula}</p>
+        {arch.params.map((p) => (
+          <div key={p.key} className="ar-slider">
+            <label htmlFor={`p-${p.key}`}>
+              {p.label} <output>{params[p.key] ?? p.def}</output>
+            </label>
+            <input id={`p-${p.key}`} type="range" min={p.min} max={p.max} step={p.step} value={params[p.key] ?? p.def} onChange={(e) => setParams({ ...params, [p.key]: Number(e.target.value) })} />
+            <small>{p.hint}</small>
+          </div>
+        ))}
+        <div className="ar-field">
+          Markets it trades
+          <div className="ar-checks" role="group" aria-label="Markets">
+            {markets.map((m) => (
+              <button key={m} className="ar-chip" aria-pressed={uni.includes(m)} onClick={() => setUni(uni.includes(m) ? uni.filter((x) => x !== m) : [...uni, m])}>
+                {m === "all" ? "Everything" : m === "prediction" ? "Prediction markets" : m === "crypto" ? "All crypto" : m === "gold" ? "Gold" : m === "stock" ? "Stocks" : m}
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="ar-field">
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={20} placeholder="Night Owl" />
+        </label>
+        <label className="ar-field">
+          Personality (one line, shown on its card)
+          <textarea value={persona} onChange={(e) => setPersona(e.target.value)} maxLength={90} placeholder="Only trusts what happens after midnight." />
+        </label>
+        <div className="ar-field">
+          Colour
+          <div className="ar-swatches" role="group" aria-label="Colour">
+            {v.builder.colors.map((c) => (
+              <button key={c} className="ar-swatch" style={{ background: c }} aria-pressed={color === c} aria-label={`Colour ${c}`} onClick={() => setColor(c)} />
+            ))}
+          </div>
+        </div>
+        <button className="ar-btn" disabled={busy || name.trim().length < 2 || !uni.length} onClick={build}>
+          {busy ? "Building and backtesting…" : "Send it into the arena"}
+        </button>
+        {err && <p className="ar-err" role="alert">{err}</p>}
+      </section>
+      {made && (
+        <section className="ar-card" style={{ gridColumn: "1 / -1" }} aria-labelledby="ar-made-h">
+          <h2 id="ar-made-h" className="ar-card-h">
+            {made.agent.name} joins round {made.joins} <small>starts in {clock(made.startsAt - Date.now())}</small>
+          </h2>
+          {made.backtest ? (
+            <>
+              <p className="ar-hint" style={{ marginTop: 0 }}>
+                Here is how it would have done over the last day against the house agents: #{made.backtest.rows.findIndex((r) => r.mine) + 1} of {made.backtest.rows.length}.
+              </p>
+              <BacktestTable bt={made.backtest} />
+            </>
+          ) : (
+            <p className="ar-hint">No backtest right now (prices unreachable). It still joins the next round.</p>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
