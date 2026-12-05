@@ -162,7 +162,7 @@ export const ARCHETYPES: Record<Archetype, ArchetypeInfo> = {
         if (c.memo[`in:${id}`] === 1) held.push(id);
       }
       if (!changed(c, "held", held)) return { targets: null, why: "" };
-      return { targets: equal(held, 1, p.cap!), flatten: true, why: `${notes.join(". ") || "Rebalanced"}.` };
+      return { targets: equal(held, 1, p.cap!), flatten: true, why: `${notes.join(". ") || (held.length ? `Holding ${listOf(held, c)}` : "Nothing stretched yet. Waiting for a dip")}.` };
     },
   },
   breakout: {

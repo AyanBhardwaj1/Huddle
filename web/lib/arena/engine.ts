@@ -9,8 +9,8 @@ import { type Book, START_CASH, type Stats, type Tape, type Trade, clampTargets,
 export const ROUND_MS = 15 * 60_000;
 /** The engine steps at most this often (the page polls faster; extra polls just read). */
 export const STEP_MS = 10_000;
-export const EQ_KEEP = 360;
-export const TRADES_KEEP = 40;
+export const EQ_KEEP = 120;
+export const TRADES_KEEP = 25;
 
 export interface AgentRun {
   spec: AgentSpec;
