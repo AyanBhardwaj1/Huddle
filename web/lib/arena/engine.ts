@@ -1,0 +1,180 @@
+// The arena engine: rounds of live trading, standings, and a backtest over the day's tape. Pure.
+//
+// A round: every agent starts with the same bankroll at the same moment and trades the live tape until the round
+// ends; the best equity wins. Each step every agent decides on the same prices, and the engine fills its trades with
+// the same fee and slippage, so the only difference between agents is how they think.
+import { ARCHETYPES, type AgentSpec } from "./agents";
+import { type Book, START_CASH, type Stats, type Tape, type Trade, clampTargets, equityOf, hashStr, newBook, rebalance, rng, statsOf, weightsOf } from "./core";
+
+export const ROUND_MS = 15 * 60_000;
+/** The engine steps at most this often (the page polls faster; extra polls just read). */
+export const STEP_MS = 10_000;
+export const EQ_KEEP = 360;
+export const TRADES_KEEP = 40;
+
+export interface AgentRun {
+  spec: AgentSpec;
+  book: Book;
+  memo: Record<string, number | string>;
+  /** Equity after each step (and its time), capped. */
+  eq: number[];
+  eqT: number[];
+  trades: Trade[];
+  /** Fills over the whole round (trades keeps only the latest). */
+  nTrades: number;
+  /** The latest thing the agent said, and when. */
+  why: string;
+  whyAt: number;
+}
+
+export interface Round {
+  id: number;
+  start: number;
+  end: number;
+  step: number;
+  lastStep: number;
+  runs: Record<string, AgentRun>;
+}
+
+export function newRun(spec: AgentSpec, now: number): AgentRun {
+  return { spec, book: newBook(), memo: {}, eq: [START_CASH], eqT: [now], trades: [], nTrades: 0, why: spec.persona, whyAt: now };
+}
+
+export function newRound(id: number, start: number, specs: AgentSpec[], len = ROUND_MS): Round {
+  return { id, start, end: start + len, step: 0, lastStep: 0, runs: Object.fromEntries(specs.map((s) => [s.id, newRun(s, start)])) };
+}
+
+/** One agent, one step: decide on the tape, trade toward the targets, record equity. Never throws. */
+export function stepRun(run: AgentRun, tape: Tape, now: number, step: number, seed: number): void {
+  const info = ARCHETYPES[run.spec.archetype];
+  let fills: Trade[] = [];
+  try {
+    const d = info.decide({ spec: run.spec, tape, book: run.book, memo: run.memo, now, step, rand: rng(seed ^ hashStr(run.spec.id) ^ step) });
+    if (d.targets) {
+      const t = clampTargets(d.targets, tape, 1);
+      fills = rebalance(run.book, tape, t, d.why, now, { flatten: d.flatten });
+    }
+    if (d.why && (fills.length || d.targets)) {
+      run.why = d.why;
+      run.whyAt = now;
+    }
+  } catch (e) {
+    run.why = `Glitched: ${e instanceof Error ? e.message.slice(0, 60) : "error"}. Holding.`;
+    run.whyAt = now;
+  }
+  if (fills.length) {
+    run.trades.push(...fills);
+    run.nTrades += fills.length;
+    if (run.trades.length > TRADES_KEEP) run.trades.splice(0, run.trades.length - TRADES_KEEP);
+  }
+  run.eq.push(Math.round(equityOf(run.book, tape) * 100) / 100);
+  run.eqT.push(now);
+  if (run.eq.length > EQ_KEEP) {
+    run.eq.splice(1, run.eq.length - EQ_KEEP); // keep the starting bankroll as the first point
+    run.eqT.splice(1, run.eqT.length - EQ_KEEP);
+  }
+}
+
+/** Step every agent once (when STEP_MS has passed). Returns whether it stepped. */
+export function stepRound(r: Round, tape: Tape, now: number, force = false): boolean {
+  if (!force && now - r.lastStep < STEP_MS) return false;
+  if (now > r.end + STEP_MS) return false;
+  r.step += 1;
+  r.lastStep = now;
+  const seed = hashStr(`round${r.id}`);
+  for (const run of Object.values(r.runs)) stepRun(run, tape, now, r.step, seed);
+  return true;
+}
+
+export interface Standing {
+  id: string;
+  name: string;
+  color: string;
+  equity: number;
+  ret: number;
+  stats: Stats;
+  weights: Record<string, number>;
+}
+
+export function standings(r: Round, tape: Tape, stepMin = STEP_MS / 60_000): Standing[] {
+  return Object.values(r.runs)
+    .map((run) => {
+      const equity = equityOf(run.book, tape);
+      return {
+        id: run.spec.id,
+        name: run.spec.name,
+        color: run.spec.color,
+        equity,
+        ret: equity / START_CASH - 1,
+        stats: statsOf([...run.eq.slice(0, -1), equity], run.trades, stepMin),
+        weights: weightsOf(run.book, tape),
+      };
+    })
+    .sort((a, b) => b.equity - a.equity || a.name.localeCompare(b.name));
+}
+
+// ---------------------------------------------------------------- backtest
+
+export interface BacktestRow {
+  id: string;
+  name: string;
+  color: string;
+  stats: Stats;
+  /** Equity, downsampled to at most 120 points. */
+  curve: number[];
+}
+
+/**
+ * Replay the tape's history through every agent: a fresh bankroll at `warm` bars in, a decision every `every` bars,
+ * to the last bar. Prediction contracts have no history on the tape, so only assets with enough bars take part.
+ */
+export function backtest(specs: AgentSpec[], tape: Tape, opts: { warm?: number; every?: number } = {}): { rows: BacktestRow[]; bars: number; from: number; to: number } {
+  const warm = opts.warm ?? 240;
+  const every = opts.every ?? 5;
+  const ids = Object.values(tape.assets).filter((a) => a.px.length > warm + every * 4).map((a) => a.id);
+  const len = Math.min(...ids.map((id) => tape.assets[id]!.px.length));
+  if (!ids.length || !Number.isFinite(len)) return { rows: [], bars: 0, from: 0, to: 0 };
+  const view = (i: number): Tape => ({
+    at: 0,
+    assets: Object.fromEntries(ids.map((id) => {
+      const a = tape.assets[id]!;
+      const off = a.px.length - len; // align every series on its last bar
+      return [id, { ...a, px: a.px.slice(off, off + i + 1), t: a.t.slice(off, off + i + 1) }];
+    })),
+  });
+  const runs = specs.filter((s) => s.archetype !== "claude").map((s) => ({ spec: s, book: newBook(), memo: {} as Record<string, number | string>, eq: [START_CASH], trades: [] as Trade[] }));
+  let step = 0;
+  for (let i = warm; i < len; i += every) {
+    const v = view(i);
+    const t = tape.assets[ids[0]!]!.t[tape.assets[ids[0]!]!.px.length - len + i] ?? i;
+    step++;
+    for (const r of runs) {
+      const info = ARCHETYPES[r.spec.archetype];
+      try {
+        const d = info.decide({ spec: r.spec, tape: v, book: r.book, memo: r.memo, now: t, step, rand: rng(hashStr(r.spec.id) ^ step) });
+        if (d.targets) r.trades.push(...rebalance(r.book, v, clampTargets(d.targets, v, 1), d.why, t, { flatten: d.flatten }));
+      } catch {
+        /* a broken agent just holds */
+      }
+      r.eq.push(equityOf(r.book, v));
+    }
+  }
+  const t0 = tape.assets[ids[0]!]!.t;
+  const rows = runs
+    .map((r) => ({
+      id: r.spec.id,
+      name: r.spec.name,
+      color: r.spec.color,
+      stats: statsOf(r.eq, r.trades, every),
+      curve: downsample(r.eq, 120).map((x) => Math.round(x)),
+    }))
+    .sort((a, b) => b.stats.ret - a.stats.ret);
+  return { rows, bars: len - warm, from: t0[t0.length - len + warm] ?? 0, to: t0[t0.length - 1] ?? 0 };
+}
+
+export function downsample<T>(xs: T[], max: number): T[] {
+  if (xs.length <= max) return xs.slice();
+  const out: T[] = [];
+  for (let i = 0; i < max; i++) out.push(xs[Math.round((i * (xs.length - 1)) / (max - 1))]!);
+  return out;
+}
