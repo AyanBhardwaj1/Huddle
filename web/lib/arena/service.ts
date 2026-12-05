@@ -76,7 +76,7 @@ function freshRound(id: number, now: number, specs: AgentSpec[]): { round: Round
   return { round: newRound(id, now, specs), pool: openPool(even, POOL_B), odds: even };
 }
 
-function initial(now: number): ArenaState {
+export function initial(now: number): ArenaState {
   const base = { customs: [] as AgentSpec[] };
   const f = freshRound(1, now, roster(base));
   return { v: 1, ...f, closedAt: null, bettors: {}, customs: [], history: [], sampled: { pred: {} }, notes: [], claude: { lastStep: 0, asking: 0 } };

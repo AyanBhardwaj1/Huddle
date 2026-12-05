@@ -174,3 +174,53 @@ test("market: LMSR opens at the prior, buying moves the price, cost matches the 
   const L = M.cholesky([[4, 2], [2, 3]]);
   assert.ok(Math.abs(L[0]![0]! - 2) < 1e-12 && Math.abs(L[1]![0]! - 1) < 1e-12 && Math.abs(L[1]![1]! - Math.sqrt(2)) < 1e-12);
 });
+
+test("service: bets move the market, close before the end, settle to the winner; bailouts; the builder validates", async () => {
+  const S = await import("../lib/arena/service.ts");
+  const tape = tapeOf(asset("BTC", walk(400, 0.001, 0.002, 21, 40_000)), asset("ETH", walk(400, 0, 0.003, 22, 2_000)), asset("SOL", walk(400, -0.001, 0.004, 23, 150)), asset("PAXG", walk(400, 0, 0.0007, 24, 2_400), "gold"));
+  const s = S.initial(T0);
+  const tok = "token-aaaaaaaaaaaaaaaaaaaaaaaa";
+  const other = "token-bbbbbbbbbbbbbbbbbbbbbbbb";
+  // Too-short tokens never get points.
+  assert.throws(() => S.placeBet(s, "short", "x", "trend-rider", 10, T0), /arena page/);
+  const p0 = M.prices(s.pool)["trend-rider"]!;
+  const sh = S.placeBet(s, tok, "Sam", "trend-rider", 100, T0 + 1000);
+  assert.ok(sh > 100 && M.prices(s.pool)["trend-rider"]! > p0, "bought shares, moved the price");
+  assert.equal(s.bettors[tok]!.points, S.START_POINTS - 100);
+  assert.throws(() => S.placeBet(s, tok, "Sam", "nobody", 10, T0), /No such agent/);
+  assert.throws(() => S.placeBet(s, tok, "Sam", "trend-rider", 5000, T0), /You have 900 points/);
+  S.placeBet(s, other, "Alex", "rubber-band", 1000, T0 + 2000);
+  // Betting closes two minutes before the end.
+  assert.equal(S.bettingOpen(s, s.round.end - S.CLOSE_BEFORE_MS - 1), true);
+  assert.throws(() => S.placeBet(s, tok, "Sam", "trend-rider", 10, s.round.end - 60_000), /closed/);
+  // Run the round and settle: the winner's shareholders are paid 1 point a share; broke bettors are topped up.
+  for (let t = T0 + E.STEP_MS; t < s.round.end; t += E.STEP_MS) S.advance(s, tape, t);
+  const top = E.standings(s.round, tape)[0]!.id;
+  const before = { sam: s.bettors[tok]!.points, alex: s.bettors[other]!.points };
+  const r = S.advance(s, tape, s.round.end + 1);
+  assert.equal(r.settled?.winner, top);
+  assert.equal(s.round.id, 2);
+  assert.equal(s.bettors[tok]!.points, before.sam + (top === "trend-rider" ? Math.floor(sh) : 0));
+  assert.ok(s.bettors[other]!.points >= S.BAILOUT, "Alex went all in: at least the bailout");
+  assert.deepEqual(s.bettors[tok]!.shares, {}, "a new round starts with no shares");
+  assert.equal(s.history.length, 1);
+
+  // The builder: a valid agent joins the next round; bad input is refused; two per builder, the oldest replaced.
+  const a = S.addAgent(s, tok, { name: "Night Owl", archetype: "meanrev", params: { n: 9999 }, universe: ["crypto", "NOPE"] });
+  assert.equal(a.params.n, 240, "params clamped");
+  assert.deepEqual(a.universe, ["crypto"]);
+  assert.throws(() => S.addAgent(s, tok, { name: "X", archetype: "meanrev" }), /name/);
+  assert.throws(() => S.addAgent(s, tok, { name: "Trend Rider", archetype: "meanrev" }), /taken/);
+  assert.throws(() => S.addAgent(s, tok, { name: "Sneaky", archetype: "claude" }), /strategy/);
+  assert.throws(() => S.addAgent(s, tok, { name: "Nowhere", archetype: "trend", universe: ["NOPE"] }), /market/);
+  S.addAgent(s, tok, { name: "Second", archetype: "trend" });
+  S.addAgent(s, tok, { name: "Third", archetype: "grid" });
+  assert.deepEqual(s.customs.filter((c) => c.by === tok).map((c) => c.name), ["Second", "Third"]);
+  assert.ok(!(a.id in s.round.runs), "built agents wait for the next round");
+  S.advance(s, tape, s.round.end + 1);
+  assert.ok("Third" === s.round.runs[s.customs.at(-1)!.id]?.spec.name, "and then they are in it");
+  // The view never leaks builders' tokens.
+  const v = S.view(s, tape, s.round.start + 1000, tok);
+  assert.ok(!JSON.stringify(v).includes(tok));
+  assert.ok(v.agents.some((x) => x.mine));
+});
