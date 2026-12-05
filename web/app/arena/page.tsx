@@ -33,6 +33,7 @@ type Agent = {
   weights: Record<string, number>; why: string; whyAt: number; curve: number[];
   recent: { t: number; asset: string; side: "buy" | "sell"; px: number; notional: number; why: string }[];
   price: number | null; fair: number | null;
+  prop: { yes: number | null; fair: number | null };
 };
 type Backtest = { rows: { id: string; name: string; color: string; mine?: boolean; stats: { ret: number; sharpe: number; maxDd: number; trades: number; hit: number | null }; curve: number[] }[]; bars: number; from: number; to: number };
 
@@ -249,6 +250,7 @@ function AgentRow({ a, v, open, onToggle, onBet, picked, now }: { a: Agent; v: V
               <div><small>Sharpe (ann.)</small><b>{a.sharpe === null ? "–" : a.sharpe.toFixed(1)}</b></div>
               <div><small>Max drawdown</small><b>{(a.maxDd * 100).toFixed(2)}%</b></div>
               <div><small>Hit rate</small><b>{a.hit === null ? "–" : `${Math.round(a.hit * 100)}%`}</b></div>
+              <div><small>In profit?</small><b>{odds(a.prop.yes)}</b> <span className="ar-muted">fair {odds(a.prop.fair)}</span></div>
             </div>
             <div className="ar-pos" aria-label="Positions now">
               {w.map(([id, x]) => (
@@ -290,6 +292,7 @@ function AgentRow({ a, v, open, onToggle, onBet, picked, now }: { a: Agent; v: V
 
 function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; setPick: (id: string | null) => void; onDone: () => void }) {
   const [amt, setAmt] = useState(50);
+  const [kind, setKind] = useState<"win" | "profit" | "loss">("win");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -303,8 +306,11 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
   const a = v.agents.find((x) => x.id === pick) ?? null;
   const me = v.me;
   const myBets = me ? Object.entries(me.shares).filter(([, s]) => s > 0.01) : [];
+  // What this bet costs per share and what the simulation thinks, for the chosen kind.
+  const mkt = !a ? null : kind === "win" ? a.price : kind === "profit" ? a.prop.yes : a.prop.yes === null ? null : 1 - a.prop.yes;
+  const fair = !a ? null : kind === "win" ? a.fair : kind === "profit" ? a.prop.fair : a.prop.fair === null ? null : 1 - a.prop.fair;
   // A small bet's shares are about points / price (the market moves on bigger ones).
-  const est = a?.price ? Math.floor(amt / a.price) : 0;
+  const est = mkt ? Math.floor(amt / mkt) : 0;
   async function bet() {
     if (!a) return;
     setBusy(true);
@@ -315,8 +321,8 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
       } catch {
         /* private mode */
       }
-      const r = await api<{ shares: number }>("/api/arena/bet", { method: "POST", body: JSON.stringify({ agent: a.id, points: amt, name: name.trim() || undefined }) });
-      setMsg({ ok: true, text: `${Math.floor(r.shares)} shares of ${a.name}: pays ${Math.floor(r.shares)} points if they win.` });
+      const r = await api<{ shares: number }>("/api/arena/bet", { method: "POST", body: JSON.stringify({ agent: a.id, points: amt, kind, name: name.trim() || undefined }) });
+      setMsg({ ok: true, text: `${Math.floor(r.shares)} shares: pays ${Math.floor(r.shares)} points if ${a.name} ${kind === "win" ? "wins the round" : kind === "profit" ? "ends in profit" : "does not end in profit"}.` });
       onDone();
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : "That bet did not go through" });
@@ -341,10 +347,21 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
         {a ? (
           <>
             <p className="ar-slip-who">
-              <span className="ar-dot" style={{ ["--ag" as string]: a.color }} aria-hidden="true" /> {a.name} wins round {v.round.id}
+              <span className="ar-dot" style={{ ["--ag" as string]: a.color }} aria-hidden="true" /> {a.name}
             </p>
+            <div className="ar-chips" role="radiogroup" aria-label="What you bet on">
+              {([
+                ["win", `Wins round ${v.round.id}`],
+                ["profit", "Ends in profit"],
+                ["loss", "Ends flat or down"],
+              ] as const).map(([k, t]) => (
+                <button key={k} className="ar-chip" role="radio" aria-checked={kind === k} aria-pressed={kind === k} onClick={() => setKind(k)}>
+                  {t}
+                </button>
+              ))}
+            </div>
             <p className="ar-hint">
-              Market {odds(a.price)} · fair {odds(a.fair)}. {a.fair !== null && a.price !== null ? (a.fair > a.price + 0.02 ? "The simulation thinks the crowd is underrating it." : a.fair < a.price - 0.02 ? "The crowd likes it more than the simulation does." : "Market and simulation agree.") : ""}
+              Market {odds(mkt)} · fair {odds(fair)}. {fair !== null && mkt !== null ? (fair > mkt + 0.02 ? "The simulation thinks the crowd is underrating this." : fair < mkt - 0.02 ? "The crowd likes this more than the simulation does." : "Market and simulation agree.") : ""}
             </p>
             <div className="ar-chips" role="group" aria-label="Points to bet">
               {[10, 50, 100, 250].map((x) => (
@@ -365,11 +382,12 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
       </div>
       {myBets.length > 0 && (
         <ul className="ar-mybets" aria-label="Your bets this round">
-          {myBets.map(([id, s]) => {
-            const ag = v.agents.find((x) => x.id === id);
+          {myBets.map(([key, s]) => {
+            const m = /^p(y|n):(.+)$/.exec(key);
+            const ag = v.agents.find((x) => x.id === (m ? m[2] : key));
             return (
-              <li key={id}>
-                <span>{ag?.name ?? id}</span>
+              <li key={key}>
+                <span>{ag?.name ?? key} {m ? (m[1] === "y" ? "in profit" : "flat or down") : "wins"}</span>
                 <span className="hd-num">{Math.floor(s)} shares · pays {Math.floor(s)}</span>
               </li>
             );

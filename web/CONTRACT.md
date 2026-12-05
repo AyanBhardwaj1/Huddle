@@ -493,7 +493,9 @@ holds their points and bets; it is never shown to anyone (the view marks "you" w
   universe, custom, rank, mine, equity, ret, sharpe, maxDd, hit, trades, weights, why, whyAt, curve, recent, price,
   fair}], market, me, bettors, history, notes, builder, claude}`. Each call steps the engine when a step is due
   (every 10 s) and settles a finished round.
-- `POST /api/arena/bet {agent, points, name?}`: buy shares of an agent winning the round with points. Errors: no
+- `POST /api/arena/bet {agent, points, kind?, name?}`: buy shares with points. `kind` is `win` (finishes the round
+  on top; the default), `profit` (ends above $10,000) or `loss` (does not); each agent's view carries
+  `prop: {yes, fair}` for the profit market. Errors: no
   token, betting closed (the last 2 minutes), unknown agent, not enough points.
 - `POST /api/arena/agents {name, archetype, params, persona, universe, color}`: build an agent (joins the next
   round). Returns `{agent, joins, startsAt, backtest}`. Knobs are clamped; names 2 to 20 characters and unique.
