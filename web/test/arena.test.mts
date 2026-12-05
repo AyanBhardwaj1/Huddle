@@ -1,0 +1,176 @@
+// The AI Agent Arena: books and fills, indicators, every agent's logic on tapes built to suit or punish it, the
+// engine, the backtest, the betting market and the Monte Carlo fair odds.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as C from "../lib/arena/core.ts";
+import { ARCHETYPES, HOUSE, type AgentSpec } from "../lib/arena/agents.ts";
+import * as E from "../lib/arena/engine.ts";
+import * as M from "../lib/arena/market.ts";
+
+const T0 = 1_800_000_000_000;
+
+function asset(id: string, px: number[], kind: C.AssetKind = "crypto"): C.Asset {
+  return { id, label: id, kind, source: "test", px, t: px.map((_, i) => T0 + i * 60_000) };
+}
+function tapeOf(...a: C.Asset[]): C.Tape {
+  return { at: T0, assets: Object.fromEntries(a.map((x) => [x.id, x])) };
+}
+/** Geometric random walk with drift `mu` and noise `sig` per bar. */
+function walk(n: number, mu: number, sig: number, seed: number, p0 = 100): number[] {
+  const r = C.rng(seed);
+  const out = [p0];
+  for (let i = 1; i < n; i++) out.push(out[i - 1]! * Math.exp(mu + sig * C.gauss(r)));
+  return out;
+}
+/** A price that oscillates around 100 (good for mean reversion and grids, bad for trend followers). */
+function chop(n: number, amp: number, seed: number): number[] {
+  const r = C.rng(seed);
+  return Array.from({ length: n }, (_, i) => 100 * (1 + amp * Math.sin(i / 3) + 0.0005 * C.gauss(r)));
+}
+const spec = (archetype: AgentSpec["archetype"], universe: string[], params: Record<string, number> = {}): AgentSpec => ({
+  id: `t-${archetype}`, name: archetype, archetype, params, persona: "", color: "#fff", universe,
+});
+/** Run one agent through the tape bar by bar from `warm`, return its final equity / start. */
+function run(s: AgentSpec, tape: C.Tape, warm = 60): { ret: number; trades: C.Trade[] } {
+  const ids = Object.keys(tape.assets);
+  const len = tape.assets[ids[0]!]!.px.length;
+  const r = E.newRun(s, T0);
+  let step = 0;
+  for (let i = warm; i < len; i++) {
+    const v: C.Tape = { at: T0 + i * 60_000, assets: Object.fromEntries(ids.map((id) => [id, { ...tape.assets[id]!, px: tape.assets[id]!.px.slice(0, i + 1) }])) };
+    E.stepRun(r, v, T0 + i * 60_000, ++step, 7);
+  }
+  return { ret: r.eq[r.eq.length - 1]! / C.START_CASH - 1, trades: r.trades };
+}
+
+test("books: fills pay fee and slippage, never overspend, shorts and covers mark to market", () => {
+  const tape = tapeOf(asset("A", [100]), asset("B", [50]));
+  const b = C.newBook();
+  const f = C.rebalance(b, tape, { A: 0.5, B: 0.5 }, "go", T0);
+  assert.equal(f.length, 2);
+  assert.ok(b.cash >= 0 && b.cash < 30, `cash left ${b.cash}`);
+  const eq = C.equityOf(b, tape);
+  assert.ok(eq < C.START_CASH && eq > C.START_CASH * 0.997, "costs are about 15 bps");
+  // Short A: cash grows, equity falls if A rises.
+  const s = C.newBook();
+  C.rebalance(s, tape, { A: -0.5 }, "short", T0);
+  assert.ok(s.cash > C.START_CASH && s.pos.A!.qty < 0);
+  const up = tapeOf(asset("A", [100, 110]), asset("B", [50]));
+  assert.ok(C.equityOf(s, up) < C.equityOf(s, tape), "a short loses when the price rises");
+  // Back to flat.
+  C.rebalance(s, up, { A: 0 }, "cover", T0, { flatten: true });
+  assert.equal(s.pos.A, undefined);
+  // Prediction contracts cannot be shorted; gross is capped at 1.
+  const pt = tapeOf(asset("P", [0.4], "prediction"), asset("A", [100]));
+  assert.deepEqual(C.clampTargets({ P: -0.3 }, pt), { P: 0 });
+  const g = C.clampTargets({ A: 0.8, P: 0.8 }, pt);
+  assert.ok(Math.abs(g.A! + g.P! - 1) < 1e-12);
+});
+
+test("indicators: EMA, z-score, channel, RSI and stats on known series", () => {
+  const up = Array.from({ length: 50 }, (_, i) => 100 + i);
+  assert.ok(C.ema(up, 5)! > C.ema(up, 20)!, "on a rising series the fast average leads");
+  assert.ok(C.zscore([...Array(30).fill(100), 90], 31)! < -3);
+  assert.deepEqual(C.channel([1, 5, 3, 9], 3), { hi: 5, lo: 1 });
+  assert.equal(C.rsi(up, 14), 100);
+  const s = C.statsOf([100, 110, 99, 120], [], 1);
+  assert.ok(Math.abs(s.ret - 0.2) < 1e-12);
+  assert.ok(Math.abs(s.maxDd - 0.1) < 1e-12);
+});
+
+test("agents: each archetype behaves like itself on a tape that suits it", () => {
+  // Trend follower makes money on a steady uptrend; buy and hold too.
+  const trendy = tapeOf(asset("BTC", walk(400, 0.002, 0.002, 1)));
+  assert.ok(run(spec("trend", ["crypto"]), trendy).ret > 0.2);
+  assert.ok(run(spec("hodl", ["crypto"]), trendy).ret > 0.3);
+  // Mean reversion and the grid make money in chop; the trend follower bleeds there.
+  const choppy = tapeOf(asset("ETH", chop(500, 0.02, 2)));
+  const mr = run(spec("meanrev", ["crypto"], { n: 20, entry: 1.2, exit: 0 }), choppy);
+  assert.ok(mr.ret > 0 && mr.trades.length > 4, `mean reversion ${mr.ret}`);
+  assert.ok(run(spec("grid", ["ETH"], { step: 0.5 }), choppy).ret > 0, "the grid earns the chop");
+  assert.ok(run(spec("trend", ["crypto"], { fast: 3, slow: 8 }), choppy).ret < run(spec("meanrev", ["crypto"], { n: 20, entry: 1.2, exit: 0 }), choppy).ret);
+  // Breakout hunter goes short on a breakdown.
+  const down = tapeOf(asset("SOL", [...Array(60).fill(100).map((x, i) => x + Math.sin(i) * 0.2), ...walk(120, -0.004, 0.001, 3, 99)]));
+  const bo = run(spec("breakout", ["crypto"], { n: 20 }), down, 30);
+  assert.ok(bo.trades.some((t) => t.side === "sell" && /short/i.test(t.why)), "shorted the breakdown");
+  assert.ok(bo.ret > 0);
+  // Pairs: when ETH lags BTC then catches up, the pair trade earns the convergence.
+  const n = 400;
+  const btc = walk(n, 0, 0.002, 4);
+  const eth = btc.map((p, i) => (p / 20) * (1 + 0.02 * Math.sin(i / 8)));
+  const pr = run(spec("pairs", ["BTC", "ETH"], { n: 120, entry: 1.5, exit: 0.3 }), tapeOf(asset("BTC", btc), asset("ETH", eth)), 130);
+  assert.ok(pr.trades.length >= 2 && pr.ret > 0, `pairs ${pr.ret}`);
+  // Kelly: long a drifting asset, flat on noise; buys a favourite in a prediction market (longshot bias).
+  const k = run(spec("kelly", ["crypto"], { n: 120, lambda: 0.3 }), trendy, 130);
+  assert.ok(k.ret > 0 && k.trades[0]!.side === "buy");
+  const kp = ARCHETYPES.kelly.decide({ spec: spec("kelly", ["prediction"]), tape: tapeOf(asset("P", [0.8], "prediction")), book: C.newBook(), memo: {}, now: T0, step: 1, rand: C.rng(1) });
+  assert.ok((kp.targets?.P ?? 0) > 0, "favourite looks underpriced");
+  // Steam chaser follows a sharp probability move.
+  const steam = ARCHETYPES.steam.decide({ spec: spec("steam", ["prediction"]), tape: tapeOf(asset("P", [0.4, 0.41, 0.42, 0.47], "prediction")), book: C.newBook(), memo: {}, now: T0, step: 1, rand: C.rng(1) });
+  assert.ok((steam.targets?.P ?? 0) > 0 && /steam/i.test(steam.why));
+  // The contrarian fades a spike.
+  const spike = tapeOf(asset("BTC", [...walk(100, 0, 0.001, 5), 115]));
+  const fd = ARCHETYPES.fader.decide({ spec: spec("fader", ["crypto"]), tape: spike, book: C.newBook(), memo: {}, now: T0, step: 1, rand: C.rng(1) });
+  assert.ok((fd.targets?.BTC ?? 0) < 0, "short the spike");
+  // Risk parity puts more in the calm asset.
+  const par = ARCHETYPES.parity.decide({ spec: spec("parity", ["all"]), tape: tapeOf(asset("CALM", walk(300, 0, 0.001, 6)), asset("WILD", walk(300, 0, 0.01, 7))), book: C.newBook(), memo: {}, now: T0, step: 1, rand: C.rng(1) });
+  assert.ok(par.targets!.CALM! > 3 * par.targets!.WILD!);
+  // Chaos is seeded: same seed, same trades.
+  const ch1 = run(spec("chaos", ["all"]), trendy);
+  const ch2 = run(spec("chaos", ["all"]), trendy);
+  assert.equal(ch1.ret, ch2.ret);
+});
+
+test("agents: bad params are clamped, unknown assets ignored, a throwing agent just holds", () => {
+  const t = tapeOf(asset("BTC", walk(200, 0, 0.002, 8)));
+  const r = run(spec("trend", ["crypto", "NOPE"], { fast: 999, slow: -5 }), t);
+  assert.ok(Number.isFinite(r.ret));
+  const bad = E.newRun({ ...spec("claude", ["all"]) }, T0);
+  bad.memo.next = "{not json";
+  E.stepRun(bad, t, T0, 1, 1);
+  assert.equal(bad.eq.length, 2);
+  assert.equal(bad.book.cash, C.START_CASH);
+});
+
+test("engine: a round steps on a timer, standings sort by equity, the backtest replays history", () => {
+  const tape = tapeOf(asset("BTC", walk(600, 0.0005, 0.002, 9, 40_000)), asset("ETH", walk(600, 0.0002, 0.003, 10, 2_000)), asset("SOL", walk(600, -0.0003, 0.004, 11, 150)), asset("PAXG", walk(600, 0, 0.0007, 12, 2_400), "gold"));
+  const r = E.newRound(1, T0, HOUSE);
+  assert.equal(E.stepRound(r, tape, T0 + 1_000), true);
+  assert.equal(E.stepRound(r, tape, T0 + 2_000), false, "too soon");
+  assert.equal(E.stepRound(r, tape, T0 + 1_000 + E.STEP_MS), true);
+  const st = E.standings(r, tape);
+  assert.equal(st.length, HOUSE.length);
+  for (let i = 1; i < st.length; i++) assert.ok(st[i - 1]!.equity >= st[i]!.equity);
+  assert.ok(Object.values(r.runs).every((x) => x.eq.length === 3));
+  assert.equal(E.stepRound(r, tape, r.end + E.STEP_MS * 2), false, "the round is over");
+  const bt = E.backtest(HOUSE, tape, { warm: 200, every: 5 });
+  assert.equal(bt.rows.length, HOUSE.length);
+  assert.equal(bt.bars, 400);
+  for (let i = 1; i < bt.rows.length; i++) assert.ok(bt.rows[i - 1]!.stats.ret >= bt.rows[i]!.stats.ret);
+  assert.ok(bt.rows.every((x) => x.curve.length <= 120 && Number.isFinite(x.stats.sharpe)));
+});
+
+test("market: LMSR opens at the prior, buying moves the price, cost matches the integral; fair odds behave", () => {
+  const p = M.openPool({ a: 0.5, b: 0.3, c: 0.2 }, 100);
+  const pr = M.prices(p);
+  assert.ok(Math.abs(pr.a! - 0.5) < 1e-9 && Math.abs(pr.c! - 0.2) < 1e-9);
+  const before = M.prices(p).c!;
+  const sh = M.buy(p, "c", 50);
+  assert.ok(sh > 50, "a 20% outcome pays more than one share per point");
+  assert.ok(M.prices(p).c! > before);
+  assert.ok(Math.abs(Object.values(M.prices(p)).reduce((s, x) => s + x, 0) - 1) < 1e-12);
+  // Spending is path independent: two buys of 25 cost what one of 50 does.
+  const p2 = M.openPool({ a: 0.5, b: 0.3, c: 0.2 }, 100);
+  const s1 = M.buy(p2, "c", 25);
+  const s2 = M.buy(p2, "c", 25);
+  assert.ok(Math.abs(s1 + s2 - sh) < 1e-6);
+
+  // Fair odds: a leader far ahead with no risk wins nearly always; a long-short pair splits with the market.
+  const tape = tapeOf(asset("BTC", walk(300, 0, 0.002, 13)), asset("ETH", walk(300, 0, 0.003, 14)));
+  const lead = M.fairOdds([{ id: "cash", equity: 10_500, weights: {} }, { id: "long", equity: 10_000, weights: { BTC: 1 } }], tape, 5, 2000);
+  assert.ok(lead.cash! > 0.9);
+  const even = M.fairOdds([{ id: "long", equity: 10_000, weights: { BTC: 1 } }, { id: "short", equity: 10_000, weights: { BTC: -1 } }], tape, 10, 4000);
+  assert.ok(Math.abs(even.long! - 0.5) < 0.05, `long vs short ${even.long}`);
+  const L = M.cholesky([[4, 2], [2, 3]]);
+  assert.ok(Math.abs(L[0]![0]! - 2) < 1e-12 && Math.abs(L[1]![0]! - 1) < 1e-12 && Math.abs(L[1]![1]! - Math.sqrt(2)) < 1e-12);
+});
