@@ -49,6 +49,8 @@ export interface Settled {
   at: number;
   /** The market's price on the winner when betting closed (how surprised the crowd was). */
   priced: number | null;
+  /** A dead heat: every agent that shared first place (their shares each paid 1/k). */
+  tied?: string[];
 }
 
 export interface ArenaState {
@@ -117,15 +119,19 @@ export async function getTape(now: number, sampled: Sampled | null): Promise<{ t
 export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | null {
   const st = standings(s.round, tape);
   const top = st[0];
+  // A dead heat (often several agents that never traded, all at exactly $10,000) is shared: each tied agent's
+  // shares pay 1/k of a point, never decided by the alphabet.
+  const tied = top ? st.filter((x) => Math.abs(x.equity - top.equity) < 0.005) : [];
   let out: Settled | null = null;
   if (top) {
-    out = { id: s.round.id, winner: top.id, name: top.name, color: top.color, ret: top.ret, at: s.round.end, priced: s.closedAt?.[top.id] ?? null };
+    const name = tied.length > 1 ? `${tied.length}-way tie: ${tied.map((x) => x.name).join(", ")}`.slice(0, 80) : top.name;
+    out = { id: s.round.id, winner: top.id, name, color: top.color, ret: top.ret, at: s.round.end, priced: tied.length > 1 ? null : s.closedAt?.[top.id] ?? null, ...(tied.length > 1 ? { tied: tied.map((x) => x.id) } : {}) };
     s.history.push(out);
     if (s.history.length > 20) s.history.splice(0, s.history.length - 20);
   }
   for (const b of Object.values(s.bettors)) {
     if (b.round !== s.round.id) continue;
-    b.won = top ? Math.floor(b.shares[top.id] ?? 0) : 0;
+    b.won = Math.floor(tied.reduce((a, x) => a + (b.shares[x.id] ?? 0) / tied.length, 0));
     b.points += b.won;
   }
   const f = freshRound(s.round.id + 1, now, roster(s));
