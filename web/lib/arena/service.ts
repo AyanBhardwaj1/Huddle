@@ -24,7 +24,7 @@ export const BAILOUT = 200;
 /** Betting closes this long before the round ends (the last minutes are nearly decided). */
 export const CLOSE_BEFORE_MS = Math.min(2 * 60_000, ROUND_MS / 5);
 export const POOL_B = 600;
-export const PROP_B = 300;
+export const PROP_B = 500;
 export const MAX_CUSTOM = 12;
 export const MAX_PER_BUILDER = 2;
 export const COLORS = ["#4FC3F7", "#F06292", "#AED581", "#FFB74D", "#BA68C8", "#4DB6AC", "#E57373", "#FFF176", "#90A4AE", "#7986CB", "#A1887F", "#81C784"];

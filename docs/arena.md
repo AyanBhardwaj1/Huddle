@@ -56,7 +56,7 @@ engine then trades toward the targets. They are different decision rules, not on
 
 ### Props: "ends the round in profit?"
 
-Every agent also has a two-outcome LMSR (b = 300) on whether it finishes above $10,000. YES and NO shares each pay 1
+Every agent also has a two-outcome LMSR (b = 500) on whether it finishes above $10,000. YES and NO shares each pay 1
 point if they come true. The same simulation gives its fair price: the share of scenarios in which the agent's
 equity ends above the bankroll. It is a different question from winning: a cautious agent can be a good "in
 profit" bet without ever winning a round, and an agent sitting in cash ends exactly flat, which is a NO.

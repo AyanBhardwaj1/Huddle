@@ -403,7 +403,7 @@ function FeedCard({ v, now }: { v: View; now: number }) {
   const feed = v.agents
     .flatMap((a) => a.recent.map((t) => ({ ...t, who: a.name, color: a.color })))
     .sort((a, b) => b.t - a.t)
-    .slice(0, 10);
+    .slice(0, 6);
   return (
     <section className="ar-card" aria-labelledby="ar-feed-h">
       <h2 id="ar-feed-h" className="ar-card-h">
