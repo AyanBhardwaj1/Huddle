@@ -13,6 +13,7 @@ import { ROUND_MS, STEP_MS, backtest, downsample, newRound, standings, stepRound
 import { fetchTape, type Sampled } from "./live";
 import { CLAUDE_EVERY, askClaudeTrader } from "./claude";
 import { buy, openPool, prices, simulate, type Pool } from "./market";
+import { calibView, careerRows, newSeason, recordRound, type Season } from "./season";
 
 const STATE_KEY = "arena:state:v1";
 const TAPE_KEY = "arena:tape:v1";
@@ -64,6 +65,10 @@ export interface ArenaState {
   propFair?: Record<string, number>;
   /** The market's prices when betting closed this round (for "priced at" in history). */
   closedAt: Record<string, number> | null;
+  /** The simulation's win odds at the same moment, to score the two forecasters against each other. */
+  closedFair?: Record<string, number> | null;
+  /** Careers across rounds and the running forecast scores (lib/arena/season.ts). */
+  season?: Season;
   bettors: Record<string, Bettor>;
   customs: AgentSpec[];
   history: Settled[];
@@ -138,6 +143,12 @@ export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | n
     out = { id: s.round.id, winner: top.id, name, color: top.color, ret: top.ret, at: s.round.end, priced: tied.length > 1 ? null : s.closedAt?.[top.id] ?? null, ...(tied.length > 1 ? { tied: tied.map((x) => x.id) } : {}) };
     s.history.push(out);
     if (s.history.length > 20) s.history.splice(0, s.history.length - 20);
+    recordRound(
+      (s.season ??= newSeason()),
+      { id: s.round.id, agents: st.map((x) => ({ id: x.id, name: x.name, color: x.color, ret: x.ret })), winners: tied.map((x) => x.id) },
+      s.closedAt,
+      s.closedFair ?? null,
+    );
   }
   for (const b of Object.values(s.bettors)) {
     if (b.round !== s.round.id) continue;
@@ -165,6 +176,7 @@ export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | n
   s.props = f.props;
   s.propFair = f.propFair;
   s.closedAt = null;
+  s.closedFair = null;
   s.claude.lastStep = 0;
   for (const b of Object.values(s.bettors)) {
     if (b.round !== s.round.id) {
@@ -192,7 +204,10 @@ export function advance(s: ArenaState, tape: Tape, now: number): { stepped: bool
     const sim = simulate(st.map((x) => ({ id: x.id, equity: x.equity, weights: x.weights })), tape, left, 2000, hashStr(`${s.round.id}:${s.round.step}`), START_CASH);
     s.odds = sim.win;
     s.propFair = sim.profit;
-    if (!bettingOpen(s, now) && !s.closedAt) s.closedAt = prices(s.pool);
+    if (!bettingOpen(s, now) && !s.closedAt) {
+      s.closedAt = prices(s.pool);
+      s.closedFair = { ...s.odds };
+    }
   }
   return { stepped, settled };
 }
@@ -333,6 +348,7 @@ export function view(s: ArenaState, tape: Tape, now: number, token: string | nul
     me: me ? { pid: me.pid, name: me.name, points: me.points, shares: me.shares, spent: me.spent, won: me.won } : null,
     bettors: Object.values(s.bettors).sort((a, b) => b.points - a.points).slice(0, 8).map((b) => ({ pid: b.pid, name: b.name, points: b.points })),
     history: s.history.slice(-8).reverse(),
+    season: s.season ? { agents: careerRows(s.season), calib: calibView(s.season.calib) } : { agents: [], calib: calibView(newSeason().calib) },
     notes: [...new Set([...notes, ...s.notes])].slice(0, 3),
     builder: {
       archetypes: (Object.keys(ARCHETYPES) as Archetype[]).filter((k) => k !== "claude").map((k) => ({ key: k, label: ARCHETYPES[k].label, logic: ARCHETYPES[k].logic, formula: ARCHETYPES[k].formula, universe: ARCHETYPES[k].universe, params: Object.entries(ARCHETYPES[k].params).map(([key, p]) => ({ key, ...p })) })),

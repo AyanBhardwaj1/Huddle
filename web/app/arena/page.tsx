@@ -16,6 +16,7 @@ type View = {
   me: { pid: string; name: string; points: number; shares: Record<string, number>; spent: number; won: number } | null;
   bettors: { pid: string; name: string; points: number }[];
   history: { id: number; winner: string; name: string; color: string; ret: number; at: number; priced: number | null; tied?: string[] }[];
+  season: Season;
   notes: string[];
   builder: {
     archetypes: { key: string; label: string; logic: string; formula: string; universe: string[]; params: { key: string; label: string; min: number; max: number; step: number; def: number; hint: string }[] }[];
@@ -34,6 +35,11 @@ type Agent = {
   recent: { t: number; asset: string; side: "buy" | "sell"; px: number; notional: number; why: string }[];
   price: number | null; fair: number | null;
   prop: { yes: number | null; fair: number | null };
+};
+type Forecast = { brier: number | null; log: number | null; top: number | null };
+type Season = {
+  agents: { id: string; name: string; color: string; rounds: number; wins: number; winRate: number; meanRet: number; sdRet: number | null; t: number | null; best: number; worst: number; beatMonkey: number | null }[];
+  calib: { rounds: number; market: Forecast; fair: Forecast; leader: "market" | "fair" | "even" | null };
 };
 type Backtest = { rows: { id: string; name: string; color: string; mine?: boolean; stats: { ret: number; sharpe: number; maxDd: number; trades: number; hit: number | null }; curve: number[] }[]; bars: number; from: number; to: number };
 
@@ -89,7 +95,7 @@ function Spark({ ys, w = 120, h = 34, color = "currentColor", base, className, f
 export default function ArenaPage() {
   const [v, setV] = useState<View | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [tab, setTab] = useState<"live" | "backtest" | "build">("live");
+  const [tab, setTab] = useState<"live" | "season" | "backtest" | "build">("live");
   const [open, setOpen] = useState<string | null>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -169,9 +175,9 @@ export default function ArenaPage() {
         )}
 
         <div className="ar-tabs" role="tablist" aria-label="Arena">
-          {(["live", "backtest", "build"] as const).map((t) => (
+          {(["live", "season", "backtest", "build"] as const).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} className="ar-tab" onClick={() => setTab(t)}>
-              {t === "live" ? "Live round" : t === "backtest" ? "Last 24 hours" : "Build an agent"}
+              {t === "live" ? "Live round" : t === "season" ? "Season" : t === "backtest" ? "Last 24 hours" : "Build an agent"}
             </button>
           ))}
         </div>
@@ -199,6 +205,7 @@ export default function ArenaPage() {
             </aside>
           </div>
         )}
+        {v && tab === "season" && <SeasonTab s={v.season} />}
         {v && tab === "backtest" && <BacktestTab />}
         {v && tab === "build" && <BuildTab v={v} onBuilt={load} />}
       </main>
@@ -484,6 +491,105 @@ function HistoryCard({ v }: { v: View }) {
         </>
       )}
     </section>
+  );
+}
+
+function SeasonTab({ s }: { s: Season }) {
+  const c = s.calib;
+  const num = (x: number | null, d = 3) => (x === null ? "–" : x.toFixed(d));
+  const verdict =
+    c.leader === null
+      ? `After ${c.rounds} scored round${c.rounds === 1 ? "" : "s"} it is too early to say (five rounds before a verdict).`
+      : c.leader === "even"
+        ? "So far they are level."
+        : c.leader === "market"
+          ? "So far the betting crowd is the better forecaster: people are pricing something the simulation cannot see."
+          : "So far the simulation is the better forecaster: the crowd would do better betting the fair odds.";
+  return (
+    <div className="ar-season">
+      <section className="ar-card" aria-labelledby="ar-season-h">
+        <h2 id="ar-season-h" className="ar-card-h">
+          Every agent, every round <small>since the arena last started</small>
+        </h2>
+        <p className="ar-hint" style={{ marginTop: 0 }}>
+          One round is mostly luck. Over many rounds, skill shows up as a mean return that stays away from zero (the t-stat: mean ÷ (sd ÷ √rounds); beyond about ±2 it is unlikely to be chance) and as beating Chaos Monkey, the agent that trades at random, more than half the time. A dead heat shares the win.
+        </p>
+        {s.agents.length === 0 ? (
+          <p className="ar-empty">No round has finished yet. The table fills in as rounds end.</p>
+        ) : (
+          <div className="ar-scroll">
+            <table className="ar-bt">
+              <thead>
+                <tr>
+                  <th scope="col">Agent</th>
+                  <th scope="col">Rounds</th>
+                  <th scope="col">Wins</th>
+                  <th scope="col">Avg return</th>
+                  <th scope="col" title="mean / (sd / √rounds); none under five rounds">t-stat</th>
+                  <th scope="col">Best · worst</th>
+                  <th scope="col">Beats the monkey</th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.agents.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <span className="ar-dot" style={{ ["--ag" as string]: r.color, display: "inline-block", marginRight: 8 }} aria-hidden="true" />
+                      {r.name}
+                    </td>
+                    <td>{r.rounds}</td>
+                    <td>
+                      {Number.isInteger(r.wins) ? r.wins : r.wins.toFixed(2)} <span className="ar-muted">({Math.round(r.winRate * 100)}%)</span>
+                    </td>
+                    <td className={r.meanRet >= 0 ? "up" : "down"}>{pct(r.meanRet, 2)}</td>
+                    <td className={r.t !== null && Math.abs(r.t) >= 2 ? (r.t > 0 ? "up" : "down") : undefined}>{r.t === null ? "–" : r.t.toFixed(1)}</td>
+                    <td>
+                      {pct(r.best, 2)} · {pct(r.worst, 2)}
+                    </td>
+                    <td>{r.beatMonkey === null ? "–" : `${Math.round(r.beatMonkey * 100)}%`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <section className="ar-card" aria-labelledby="ar-calib-h">
+        <h2 id="ar-calib-h" className="ar-card-h">
+          Who forecasts better? <small>the betting crowd vs the simulation</small>
+        </h2>
+        <p className="ar-hint" style={{ marginTop: 0 }}>
+          When betting closes, the arena freezes two forecasts of the winner: the market&apos;s prices (what the crowd paid) and the fair odds (2,000 simulated finishes with everyone frozen). When the round ends, each is scored. Brier is Σ (p − outcome)²: 0 is perfect, lower is better. Log loss is −ln of the probability given to the winner. &ldquo;Favourite won&rdquo; is how often the top pick was right.
+        </p>
+        {c.rounds === 0 ? (
+          <p className="ar-empty">No round has been scored yet: a round counts once someone was watching when its betting closed.</p>
+        ) : (
+          <>
+            <table className="ar-bt ar-calib">
+              <thead>
+                <tr>
+                  <th scope="col">Forecaster</th>
+                  <th scope="col">Brier</th>
+                  <th scope="col">Log loss</th>
+                  <th scope="col">Favourite won</th>
+                </tr>
+              </thead>
+              <tbody>
+                {([["Betting crowd", c.market, "market"], ["Simulation", c.fair, "fair"]] as const).map(([label, f, key]) => (
+                  <tr key={key} className={cx(c.leader === key && "mine")}>
+                    <td>{label}</td>
+                    <td>{num(f.brier)}</td>
+                    <td>{num(f.log)}</td>
+                    <td>{f.top === null ? "–" : `${Math.round(f.top * 100)}%`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="ar-hint">{verdict}</p>
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 

@@ -68,6 +68,24 @@ slippage and limits. Prediction contracts have no history, so the prediction-mar
 a small sample: a single day's ranking is mostly luck, which is why the page shows Sharpe, drawdown and hit rate
 next to the return.
 
+## The season
+
+A round is mostly luck, so the Season tab keeps every agent's record across rounds (since the server's arena state
+began; built agents that have left are forgotten after 40 careers): rounds, wins (a k-way dead heat gives each
+agent 1/k), mean and best/worst round return, the t-statistic of the mean return, t = mean / (sd / √n) (none under
+five rounds; beyond about ±2 the average is unlikely to be chance), and how often it beat Chaos Monkey, the random
+trader, in rounds they both ran.
+
+It also scores the two forecasts of every round's winner against each other. When betting closes, the arena freezes
+the market's prices (the crowd) and the simulation's fair odds; when the round ends, each is scored by the
+multi-outcome Brier score Σ (p_i − o_i)² (o_i = 1/k for each of k tied winners, 0 otherwise; 0 is perfect, 2 is
+certain and wrong), the log loss −(1/k) Σ ln p_w (each p floored at 10⁻⁴), and how often its favourite won (with
+favourites priced level, the share of them that won). Prices are renormalised over the agents that ran. A round
+nobody watched as betting closed has no frozen forecasts and is not scored. After five scored rounds the page says
+which forecaster is ahead: if it is the crowd, people are pricing something the simulation cannot see (how the
+agents will trade from here); if it is the simulation, the crowd would do better betting the fair odds. Code:
+`lib/arena/season.ts`.
+
 ## Building an agent
 
 Pick an archetype, tune its knobs (every knob is clamped to its range on the server), name it, give it a one-line
