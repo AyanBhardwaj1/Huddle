@@ -338,3 +338,39 @@ test("service: settling a round writes the season, with both forecasts taken whe
   assert.equal(v.season.calib.rounds, 1);
   assert.ok(v.season.calib.market.brier! >= 0 && v.season.calib.fair.brier! >= 0);
 });
+
+test("diversity: correlations, effective number of strategies, closest twins and the equal-weight blend", () => {
+  assert.ok(Math.abs(C.corr([1, 2, 3, 4], [2, 4, 6, 8])! - 1) < 1e-12);
+  assert.ok(Math.abs(C.corr([1, 2, 3, 4], [8, 6, 4, 2])! + 1) < 1e-12);
+  assert.equal(C.corr([1, 1, 1, 1], [1, 2, 3, 4]), null, "a flat series has no correlation");
+  // Three copies of one bet count as one strategy; three unrelated ones count as about three.
+  const r = C.rng(5);
+  const a = Array.from({ length: 4000 }, () => C.gauss(r));
+  const b = Array.from({ length: 4000 }, () => C.gauss(r));
+  const c = Array.from({ length: 4000 }, () => C.gauss(r));
+  assert.ok(Math.abs(C.diversity([a, a, a]).effN! - 1) < 1e-9);
+  assert.ok(Math.abs(C.diversity([a, b, c]).effN! - 3) < 0.05);
+  const flat = Array(4000).fill(0);
+  const d = C.diversity([a, b, flat]);
+  assert.equal(d.active, 2, "an agent that never moved is left out");
+  assert.equal(d.corr[2]![2], null);
+  assert.ok(Math.abs(d.effN! - 2) < 0.05);
+
+  // In a backtest, two agents with the same rule are each other's twin at ρ = 1, and the blend is reported.
+  const tape = tapeOf(asset("BTC", walk(700, 0.0004, 0.004, 11, 40_000)), asset("ETH", walk(700, -0.0002, 0.005, 12, 2_000)), asset("SOL", walk(700, 0.0001, 0.006, 13, 150)));
+  const specs = [
+    { ...spec("trend", ["crypto"]), id: "t1", name: "T1" },
+    { ...spec("trend", ["crypto"]), id: "t2", name: "T2" },
+    { ...spec("hodl", ["crypto"]), id: "h", name: "H" },
+    { ...spec("meanrev", ["crypto"]), id: "m", name: "M" },
+  ];
+  const bt = E.backtest(specs, tape, { warm: 240, every: 5 });
+  const dv = bt.diversity!;
+  assert.deepEqual(dv.ids, bt.rows.map((x) => x.id), "the matrix follows the table's order");
+  assert.equal(dv.twins.t1?.id, "t2");
+  assert.equal(dv.twins.t1?.rho, 1);
+  assert.ok(dv.effN! < dv.active, "two clones cannot be two independent strategies");
+  assert.ok(dv.blend && Number.isFinite(dv.blend.ret) && dv.blend.maxDd >= 0);
+  const i = dv.ids.indexOf("t1");
+  assert.ok(dv.corr.every((row, j) => row[i] === dv.corr[i]![j]), "symmetric");
+});

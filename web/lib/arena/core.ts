@@ -290,3 +290,40 @@ export function statsOf(equity: number[], trades: Trade[], stepMin = 1): Stats {
   }
   return { ret, sharpe: Math.max(-99, Math.min(99, sharpe)), maxDd, trades: trades.length, hit: closed ? wins / closed : null };
 }
+
+// ---------------------------------------------------------------- how different are the agents?
+
+/** Pearson correlation of two equal-length series; null when either never moves. */
+export function corr(a: number[], b: number[]): number | null {
+  const n = Math.min(a.length, b.length);
+  if (n < 3) return null;
+  const ma = mean(a.slice(0, n));
+  const mb = mean(b.slice(0, n));
+  let sab = 0;
+  let saa = 0;
+  let sbb = 0;
+  for (let i = 0; i < n; i++) {
+    const x = a[i]! - ma;
+    const y = b[i]! - mb;
+    sab += x * y;
+    saa += x * x;
+    sbb += y * y;
+  }
+  if (saa < 1e-18 || sbb < 1e-18) return null;
+  return Math.max(-1, Math.min(1, sab / Math.sqrt(saa * sbb)));
+}
+
+/**
+ * Pairwise correlations of the agents' per-step returns, and the effective number of independent strategies among
+ * the ones that moved: the participation ratio of the correlation matrix's eigenvalues, (Σλ)² / Σλ² = n² / Σ_ij ρ_ij².
+ * n identical strategies give 1; n uncorrelated ones give n.
+ */
+export function diversity(returns: number[][]): { corr: (number | null)[][]; effN: number | null; active: number } {
+  const m = returns.map((a, i) => returns.map((b, j) => (i === j ? (sd(a) > 1e-12 ? 1 : null) : corr(a, b))));
+  const live = returns.map((_, i) => m[i]![i] === 1);
+  const idx = live.flatMap((ok, i) => (ok ? [i] : []));
+  const n = idx.length;
+  let ss = 0;
+  for (const i of idx) for (const j of idx) ss += (m[i]![j] ?? 0) ** 2;
+  return { corr: m, effN: n ? (n * n) / ss : null, active: n };
+}

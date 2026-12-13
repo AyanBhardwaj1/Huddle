@@ -68,6 +68,22 @@ slippage and limits. Prediction contracts have no history, so the prediction-mar
 a small sample: a single day's ranking is mostly luck, which is why the page shows Sharpe, drawdown and hit rate
 next to the return.
 
+### How different are they?
+
+Under the table, the backtest measures whether the agents really are different strategies or one bet in many
+costumes (`diversity` in `lib/arena/core.ts`, `backtest` in `lib/arena/engine.ts`):
+
+- **The correlation matrix:** the Pearson correlation ρ of every pair of agents' per-step log returns over the
+  day, shown as a heatmap, with the three most alike and the three most opposite pairs. An agent that never moved
+  (no trades, so no variance) has no correlation and is left out.
+- **Independent strategies:** the participation ratio of the correlation matrix's eigenvalues,
+  (Σλ)² / Σλ² = n² / Σ_ij ρ_ij² (trace C = n, trace C² = Σ ρ²). n identical agents give 1, n uncorrelated agents
+  give n. On a live day in December the ten agents that traded came out at about 4.7.
+- **All of them in one fund:** every agent that moved, equal weight, rebalanced every step (the mean of their
+  simple returns each step), with its return, Sharpe and drawdown against the average of the agents' own. The
+  lower the correlations, the more the blend's drawdown falls below the average one. Diversification smooths
+  returns; it does not turn a losing day into a winning one.
+
 ## The season
 
 A round is mostly luck, so the Season tab keeps every agent's record across rounds (since the server's arena state
