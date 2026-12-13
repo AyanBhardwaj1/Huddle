@@ -270,3 +270,71 @@ test("props: 'in profit?' markets per agent pay YES or NO on final equity; the s
   assert.equal(s.bettors[tok]!.points - before, Math.floor(yes + no));
   assert.deepEqual(Object.keys(s.props!).sort(), Object.keys(s.round.runs).sort(), "new round, fresh props for everyone");
 });
+
+test("season: careers add up across rounds, ties split wins, the monkey is the baseline, forecasts are scored", async () => {
+  const Z = await import("../lib/arena/season.ts");
+  // Brier and log loss on known numbers.
+  assert.ok(Math.abs(Z.brier({ a: 1, b: 0 }, ["a", "b"], ["a"])) < 1e-12, "a certain, right forecast scores 0");
+  assert.ok(Math.abs(Z.brier({ a: 0, b: 1 }, ["a", "b"], ["a"]) - 2) < 1e-12, "a certain, wrong forecast scores 2");
+  assert.ok(Math.abs(Z.brier({ a: 0.5, b: 0.5 }, ["a", "b"], ["a", "b"])) < 1e-12, "even odds on a dead heat are perfect");
+  assert.ok(Math.abs(Z.logLoss({ a: 0.25, b: 0.75 }, ["a", "b"], ["a"]) + Math.log(0.25)) < 1e-12);
+  assert.ok(Z.logLoss({ a: 0, b: 1 }, ["a", "b"], ["a"]) <= -Math.log(1e-4) + 1e-9, "a miss is floored, not infinite");
+  // Prices for agents that did not run are ignored (renormalised over the ones that did).
+  assert.ok(Math.abs(Z.brier({ a: 0.4, b: 0.4, gone: 0.2 }, ["a", "b"], ["a"]) - 0.5) < 1e-12);
+
+  const s = Z.newSeason();
+  const ag = (id: string, ret: number) => ({ id, name: id.toUpperCase(), color: "#fff", ret });
+  Z.recordRound(s, { id: 1, agents: [ag("x", 0.02), ag("chaos-monkey", 0.01), ag("y", -0.01)], winners: ["x"] }, { x: 0.6, "chaos-monkey": 0.2, y: 0.2 }, { x: 0.2, "chaos-monkey": 0.4, y: 0.4 });
+  Z.recordRound(s, { id: 2, agents: [ag("x", 0), ag("chaos-monkey", -0.01), ag("y", 0)], winners: ["x", "y"] }, null, null);
+  const rows = Z.careerRows(s);
+  const x = rows.find((r) => r.id === "x")!;
+  const y = rows.find((r) => r.id === "y")!;
+  assert.equal(rows[0]!.id, "x", "most wins first");
+  assert.equal(x.rounds, 2);
+  assert.equal(x.wins, 1.5, "an outright win plus half of a dead heat");
+  assert.equal(y.wins, 0.5);
+  assert.ok(Math.abs(x.meanRet - 0.01) < 1e-12);
+  assert.ok(Math.abs(x.sdRet! - Math.sqrt(2) * 0.01) < 1e-12, "sample sd of 0.02 and 0");
+  assert.equal(x.t, null, "no t-stat under five rounds");
+  assert.equal(x.beatMonkey, 1, "beat the monkey both rounds");
+  assert.equal(y.beatMonkey, 0.5);
+  assert.equal(rows.find((r) => r.id === "chaos-monkey")!.beatMonkey, null, "the monkey is not measured against itself");
+  // Only the round with both forecasts counts: the market had x at 0.6, the simulation at 0.2.
+  const c = Z.calibView(s.calib);
+  assert.equal(c.rounds, 1);
+  assert.ok(Math.abs(c.market.brier! - (0.4 ** 2 + 0.2 ** 2 + 0.2 ** 2)) < 1e-12);
+  assert.ok(c.fair.brier! > c.market.brier!);
+  assert.equal(c.market.top, 1);
+  assert.equal(c.fair.top, 0, "the simulation's favourites (a tie between the monkey and y) both lost");
+  assert.equal(c.leader, null, "no verdict under five rounds");
+  // Level favourites: a uniform forecast's "favourite" is a random pick; a forecast that named exactly the tied winners scores 1.
+  const t = Z.newSeason();
+  const five = ["a", "b", "c", "d", "e"].map((id) => ag(id, 0));
+  Z.recordRound(t, { id: 1, agents: five, winners: ["a", "b"] }, Object.fromEntries(five.map((a) => [a.id, 0.2])), { a: 0.5, b: 0.5 });
+  assert.ok(Math.abs(Z.calibView(t.calib).market.top! - 2 / 5) < 1e-12);
+  assert.equal(Z.calibView(t.calib).fair.top, 1);
+  assert.ok(Math.abs(Z.calibView(t.calib).fair.brier!) < 1e-12, "half and half on a two-way dead heat is a perfect forecast");
+  for (let i = 3; i < 8; i++) Z.recordRound(s, { id: i, agents: [ag("x", 0.01 * i), ag("y", 0)], winners: ["x"] }, { x: 0.7, y: 0.3 }, { x: 0.5, y: 0.5 });
+  assert.equal(Z.calibView(s.calib).leader, "market");
+  assert.ok(Z.careerRows(s).find((r) => r.id === "x")!.t! > 0);
+  // The record stays small: the careers gone longest are forgotten first.
+  for (let i = 0; i < Z.MAX_CAREERS + 5; i++) Z.recordRound(s, { id: 100 + i, agents: [ag(`u${i}`, 0)], winners: [`u${i}`] }, null, null);
+  assert.equal(Object.keys(s.careers).length, Z.MAX_CAREERS);
+  assert.ok(!("x" in s.careers) && `u${Z.MAX_CAREERS + 4}` in s.careers);
+});
+
+test("service: settling a round writes the season, with both forecasts taken when betting closed", async () => {
+  const S = await import("../lib/arena/service.ts");
+  const tape = tapeOf(asset("BTC", walk(400, 0.0005, 0.002, 7, 40_000)), asset("ETH", walk(400, -0.0003, 0.003, 8, 2_000)), asset("SOL", walk(400, 0.0002, 0.004, 9, 150)), asset("PAXG", walk(400, 0, 0.0005, 10, 2_400), "gold"));
+  const s = S.initial(T0);
+  for (let t = T0 + E.STEP_MS; t < s.round.end; t += E.STEP_MS) S.advance(s, tape, t);
+  assert.ok(s.closedAt && s.closedFair, "both forecasts are frozen when betting closes");
+  const ids = Object.keys(s.round.runs);
+  S.advance(s, tape, s.round.end + 1);
+  assert.equal(s.closedFair, null, "and cleared for the next round");
+  const v = S.view(s, tape, s.round.start, null);
+  assert.equal(v.season.agents.length, ids.length);
+  assert.equal(v.season.agents.reduce((a, r) => a + r.wins, 0), 1, "one round, one win shared out");
+  assert.equal(v.season.calib.rounds, 1);
+  assert.ok(v.season.calib.market.brier! >= 0 && v.season.calib.fair.brier! >= 0);
+});
