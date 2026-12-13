@@ -41,7 +41,16 @@ type Season = {
   agents: { id: string; name: string; color: string; rounds: number; wins: number; winRate: number; meanRet: number; sdRet: number | null; t: number | null; best: number; worst: number; beatMonkey: number | null }[];
   calib: { rounds: number; market: Forecast; fair: Forecast; leader: "market" | "fair" | "even" | null };
 };
-type Backtest = { rows: { id: string; name: string; color: string; mine?: boolean; stats: { ret: number; sharpe: number; maxDd: number; trades: number; hit: number | null }; curve: number[] }[]; bars: number; from: number; to: number };
+type Diversity = {
+  ids: string[];
+  corr: (number | null)[][];
+  effN: number | null;
+  active: number;
+  twins: Record<string, { id: string; rho: number } | null>;
+  blend: { ret: number; sharpe: number; maxDd: number } | null;
+  avg: { sharpe: number; maxDd: number } | null;
+};
+type Backtest = { diversity?: Diversity; rows: { id: string; name: string; color: string; mine?: boolean; stats: { ret: number; sharpe: number; maxDd: number; trades: number; hit: number | null }; curve: number[] }[]; bars: number; from: number; to: number };
 
 const TOKEN_KEY = "huddle:arena-token";
 const NAME_KEY = "huddle:arena-name";
@@ -666,7 +675,113 @@ function BacktestTab() {
       {err && <p className="ar-err">{err}</p>}
       {!bt && !err && <p className="ar-muted">Replaying the day…</p>}
       {bt && <BacktestTable bt={bt} />}
+      {bt?.diversity && <DiversityCard bt={bt} d={bt.diversity} />}
     </section>
+  );
+}
+
+function DiversityCard({ bt, d }: { bt: Backtest; d: Diversity }) {
+  const row = Object.fromEntries(bt.rows.map((r) => [r.id, r]));
+  const live = d.ids.map((id, i) => ({ id, i })).filter(({ i }) => d.corr[i]![i] === 1);
+  const idle = d.ids.filter((_, i) => d.corr[i]![i] !== 1).map((id) => row[id]?.name ?? id);
+  if (live.length < 2) return null;
+  const cell = (x: number | null) =>
+    x === null ? "transparent" : `color-mix(in srgb, ${x >= 0 ? "var(--k-green)" : "var(--k-no)"} ${Math.round(Math.abs(x) * 70)}%, var(--k-card))`;
+  const short = (name: string) => name.replace(/^The /, "").slice(0, 14);
+  // The most alike and the most opposite pairs, from the upper triangle of the matrix.
+  const pairs = live.flatMap(({ id, i }, a) => live.slice(a + 1).map(({ id: o, i: j }) => ({ a: id, b: o, rho: d.corr[i]![j] ?? 0 }))).sort((x, y) => y.rho - x.rho);
+  const alike = pairs.slice(0, 3);
+  const apart = pairs.slice(-3).reverse().filter((p) => !alike.includes(p));
+  const nm = (id: string) => row[id]?.name ?? id;
+  return (
+    <div className="ar-div">
+      <h3 className="ar-card-h" style={{ fontSize: "1.0625rem" }}>
+        How different are they? <small>correlation of returns, step by step</small>
+      </h3>
+      <p className="ar-hint" style={{ marginTop: 0 }}>
+        Each square is the correlation ρ between two agents&apos; returns over the day: green when they win and lose together, red when one gains as the other loses, dark when they are unrelated. From the whole matrix, the effective number of independent strategies is n² ÷ Σρ² (one if every agent made the same bet, n if they share nothing).
+      </p>
+      <div className="ar-kv ar-div-stats">
+        <div>
+          <small>Independent strategies</small>
+          <b>{d.effN === null ? "–" : d.effN.toFixed(1)}</b> <span className="ar-muted">of {d.active}</span>
+        </div>
+        {d.blend && d.avg && (
+          <>
+            <div>
+              <small>All of them in one fund</small>
+              <b className={d.blend.ret >= 0 ? "up" : "down"}>{pct(d.blend.ret, 2)}</b>
+            </div>
+            <div>
+              <small>Sharpe: blend vs average</small>
+              <b>{d.blend.sharpe.toFixed(1)}</b> <span className="ar-muted">vs {d.avg.sharpe.toFixed(1)}</span>
+            </div>
+            <div>
+              <small>Drawdown: blend vs average</small>
+              <b>{(d.blend.maxDd * 100).toFixed(1)}%</b> <span className="ar-muted">vs {(d.avg.maxDd * 100).toFixed(1)}%</span>
+            </div>
+          </>
+        )}
+      </div>
+      <div className="ar-scroll">
+        <table className="ar-heat" aria-label="Correlation between every pair of agents">
+          <thead>
+            <tr>
+              <th scope="col"><span className="sr-only">Agent</span></th>
+              {live.map(({ id }) => (
+                <th key={id} scope="col" title={row[id]?.name}>
+                  <span className="ar-dot" style={{ ["--ag" as string]: row[id]?.color }} aria-hidden="true" />
+                  <span className="ar-heat-col">{short(row[id]?.name ?? id)}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {live.map(({ id, i }) => (
+              <tr key={id}>
+                <th scope="row">
+                  <span className="ar-dot" style={{ ["--ag" as string]: row[id]?.color, display: "inline-block", marginRight: 8 }} aria-hidden="true" />
+                  {row[id]?.name ?? id}
+                </th>
+                {live.map(({ id: o, i: j }) => {
+                  const x = d.corr[i]![j]!;
+                  return (
+                    <td key={o} style={{ background: cell(x) }} title={`${row[id]?.name} and ${row[o]?.name}: ρ = ${x === null ? "n/a" : x.toFixed(2)}`}>
+                      {i === j ? "" : x === null ? "–" : x.toFixed(2).replace(/^(-?)0\./, "$1.")}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="ar-pairs">
+        <div>
+          <h4>Most alike</h4>
+          <ul className="ar-list">
+            {alike.map((p) => (
+              <li key={`${p.a}:${p.b}`}>
+                <span className="grow">{nm(p.a)} &amp; {nm(p.b)}</span>
+                <span className="hd-num">ρ {p.rho.toFixed(2)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h4>Most opposite</h4>
+          <ul className="ar-list">
+            {apart.map((p) => (
+              <li key={`${p.a}:${p.b}`}>
+                <span className="grow">{nm(p.a)} &amp; {nm(p.b)}</span>
+                <span className="hd-num">ρ {p.rho.toFixed(2)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      {idle.length > 0 && <p className="ar-hint">Never traded today, so left out: {idle.join(", ")}.</p>}
+    </div>
   );
 }
 

@@ -4,7 +4,7 @@
 // ends; the best equity wins. Each step every agent decides on the same prices, and the engine fills its trades with
 // the same fee and slippage, so the only difference between agents is how they think.
 import { ARCHETYPES, type AgentSpec } from "./agents";
-import { type Book, START_CASH, type Stats, type Tape, type Trade, clampTargets, equityOf, hashStr, newBook, rebalance, rng, statsOf, weightsOf } from "./core";
+import { type Book, START_CASH, type Stats, type Tape, type Trade, clampTargets, diversity, equityOf, hashStr, mean, newBook, rebalance, rets, rng, statsOf, weightsOf } from "./core";
 
 /** Round length: 15 minutes, or ARENA_ROUND_MIN (1 to 120) for a faster or slower arena. */
 export const ROUND_MS = Math.min(120, Math.max(1, Number(process.env.ARENA_ROUND_MIN) || 15)) * 60_000;
@@ -129,7 +129,23 @@ export interface BacktestRow {
  * Replay the tape's history through every agent: a fresh bankroll at `warm` bars in, a decision every `every` bars,
  * to the last bar. Prediction contracts have no history on the tape, so only assets with enough bars take part.
  */
-export function backtest(specs: AgentSpec[], tape: Tape, opts: { warm?: number; every?: number } = {}): { rows: BacktestRow[]; bars: number; from: number; to: number } {
+export interface Diversity {
+  /** Agent ids, in the order of the matrix's rows and columns (the backtest's ranking). */
+  ids: string[];
+  /** Pearson correlation of per-step returns, rounded to 0.01; null for an agent that never moved. */
+  corr: (number | null)[][];
+  /** Effective number of independent strategies among the agents that moved (1 = all the same bet). */
+  effN: number | null;
+  active: number;
+  /** Each agent's closest twin: the other agent its returns track most closely. */
+  twins: Record<string, { id: string; rho: number } | null>;
+  /** All the agents that moved, equal weight, rebalanced every step: the "combine them into one" fund. */
+  blend: { ret: number; sharpe: number; maxDd: number } | null;
+  /** The average of those agents' own Sharpe ratios and worst drawdowns, to compare with the blend's. */
+  avg: { sharpe: number; maxDd: number } | null;
+}
+
+export function backtest(specs: AgentSpec[], tape: Tape, opts: { warm?: number; every?: number } = {}): { rows: BacktestRow[]; bars: number; from: number; to: number; diversity?: Diversity } {
   const warm = opts.warm ?? 240;
   const every = opts.every ?? 5;
   const ids = Object.values(tape.assets).filter((a) => a.px.length > warm + every * 4).map((a) => a.id);
@@ -170,7 +186,41 @@ export function backtest(specs: AgentSpec[], tape: Tape, opts: { warm?: number; 
       curve: downsample(r.eq, 120).map((x) => Math.round(x)),
     }))
     .sort((a, b) => b.stats.ret - a.stats.ret);
-  return { rows, bars: len - warm, from: t0[t0.length - len + warm] ?? 0, to: t0[t0.length - 1] ?? 0 };
+  const byId = Object.fromEntries(runs.map((r) => [r.spec.id, r]));
+  const order = rows.map((r) => r.id);
+  const stepRets = order.map((id) => rets(byId[id]!.eq));
+  const d = diversity(stepRets);
+  const twins: Diversity["twins"] = {};
+  order.forEach((id, i) => {
+    let best: { id: string; rho: number } | null = null;
+    order.forEach((o, j) => {
+      const rho = d.corr[i]![j];
+      if (i !== j && rho !== null && rho !== undefined && (!best || rho > best.rho)) best = { id: o, rho: Math.round(rho * 100) / 100 };
+    });
+    twins[id] = best;
+  });
+  const movers = order.map((_, i) => i).filter((i) => d.corr[i]![i] === 1);
+  let blend: Diversity["blend"] = null;
+  let avg: Diversity["avg"] = null;
+  if (movers.length) {
+    const eq = [START_CASH];
+    const steps = Math.min(...movers.map((i) => stepRets[i]!.length));
+    for (let k = 0; k < steps; k++) eq.push(eq[eq.length - 1]! * (1 + mean(movers.map((i) => Math.exp(stepRets[i]![k]!) - 1))));
+    const st = statsOf(eq, [], every);
+    blend = { ret: st.ret, sharpe: st.sharpe, maxDd: st.maxDd };
+    const own = movers.map((i) => rows[i]!.stats);
+    avg = { sharpe: mean(own.map((x) => x.sharpe)), maxDd: mean(own.map((x) => x.maxDd)) };
+  }
+  const diversityOut: Diversity = {
+    ids: order,
+    corr: d.corr.map((row) => row.map((x) => (x === null ? null : Math.round(x * 100) / 100))),
+    effN: d.effN === null ? null : Math.round(d.effN * 100) / 100,
+    active: d.active,
+    twins,
+    blend,
+    avg,
+  };
+  return { rows, bars: len - warm, from: t0[t0.length - len + warm] ?? 0, to: t0[t0.length - 1] ?? 0, diversity: diversityOut };
 }
 
 export function downsample<T>(xs: T[], max: number): T[] {
