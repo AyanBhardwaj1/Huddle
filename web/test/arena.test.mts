@@ -374,3 +374,29 @@ test("diversity: correlations, effective number of strategies, closest twins and
   const i = dv.ids.indexOf("t1");
   assert.ok(dv.corr.every((row, j) => row[i] === dv.corr[i]![j]), "symmetric");
 });
+
+test("luck test: random portfolios in the same markets set the bar; Holm's correction for testing many agents", () => {
+  const h = E.holm({ a: 0.01, b: 0.04, c: 0.03 });
+  assert.ok(Math.abs(h.a! - 0.03) < 1e-12 && Math.abs(h.c! - 0.06) < 1e-12 && Math.abs(h.b! - 0.06) < 1e-12, "step-down, kept in order");
+  assert.equal(E.holm({ x: 0.9, y: 0.8 }).x, 1, "capped at 1");
+
+  // A steady climb: holding all three coins at full size beats random positions in them (some short, most smaller).
+  const up = (seed: number, p0: number) => walk(700, 0.0015, 0.0008, seed, p0);
+  const tape = tapeOf(asset("BTC", up(21, 40_000)), asset("ETH", up(22, 2_000)), asset("SOL", up(23, 150)));
+  const specs = [
+    { ...spec("hodl", ["crypto"]), id: "h", name: "H" },
+    { ...spec("breakout", ["crypto"]), id: "b", name: "B" },
+  ];
+  const bt = E.backtest(specs, tape, { warm: 240, every: 5 });
+  const luck = E.luckTest(bt.rows, specs, tape, { warm: 240, every: 5, n: 40 });
+  assert.equal(luck.h!.n, 40);
+  assert.ok(luck.h!.p < 0.05, `holding a rally beats random darts (p = ${luck.h!.p})`);
+  assert.ok(Math.abs(luck.h!.median) < Math.abs(bt.rows.find((r) => r.id === "h")!.stats.ret) / 2, "darts are long or short at random, so their median is near flat");
+  assert.ok(luck.h!.median < bt.rows.find((r) => r.id === "h")!.stats.ret);
+  assert.ok(luck.h!.p90 >= luck.h!.median);
+  assert.deepEqual(E.luckTest(bt.rows, specs, tape, { warm: 240, every: 5, n: 40 }), luck, "seeded: the same day gives the same verdict");
+  for (const l of Object.values(luck)) assert.ok(l.p > 0 && l.p <= 1, "p is never 0: (1 + k) / (1 + n)");
+  // An agent that never traded is not tested.
+  const idle = E.luckTest([{ ...bt.rows[0]!, id: "z", stats: { ...bt.rows[0]!.stats, trades: 0 } }], [{ ...spec("hodl", ["crypto"]), id: "z" }], tape, { n: 5 });
+  assert.deepEqual(idle, {});
+});

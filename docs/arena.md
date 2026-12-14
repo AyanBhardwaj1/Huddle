@@ -68,6 +68,22 @@ slippage and limits. Prediction contracts have no history, so the prediction-mar
 a small sample: a single day's ranking is mostly luck, which is why the page shows Sharpe, drawdown and hit rate
 next to the return.
 
+### Beat the darts? (the luck test)
+
+A day's ranking says little on its own, so each agent that traded is measured against 500 dartboard portfolios
+(`luckTest` in `lib/arena/engine.ts`): random positions in exactly the markets that agent trades, w = g · z / Σ|z|
+with z ~ N(0, 1) per market (long or short) and gross exposure g ~ U(0, 1), bought when the replay starts with the
+same fee and slippage and held to the end. The p-value is (1 + k) / (1 + n), k being the number of darts that did
+at least as well. Ten agents are tested at once, so one small p is expected by chance alone: the page calls an agent
+an **edge** only when its p survives Holm's step-down correction (sort the p-values, multiply the i-th smallest by
+m − i, keep the running maximum) below 0.05, **maybe** when it beat at least 90% of the darts on its own, and
+**luck** otherwise.
+
+The null is a held random position, not a random trader: a first version used 60 Chaos Monkeys, and on a live day
+their churn cost them a median of about 9% in fees, so almost any agent that traded less "beat" them. That measured
+turnover, not skill. Against held darts the same day (a falling market) every agent came out as luck, which is
+the honest reading of one losing day.
+
 ### How different are they?
 
 Under the table, the backtest measures whether the agents really are different strategies or one bet in many

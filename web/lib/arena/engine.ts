@@ -3,8 +3,8 @@
 // A round: every agent starts with the same bankroll at the same moment and trades the live tape until the round
 // ends; the best equity wins. Each step every agent decides on the same prices, and the engine fills its trades with
 // the same fee and slippage, so the only difference between agents is how they think.
-import { ARCHETYPES, type AgentSpec } from "./agents";
-import { type Book, START_CASH, type Stats, type Tape, type Trade, clampTargets, diversity, equityOf, hashStr, mean, newBook, rebalance, rets, rng, statsOf, weightsOf } from "./core";
+import { ARCHETYPES, universeOf, type AgentSpec } from "./agents";
+import { type Book, START_CASH, type Stats, type Tape, type Trade, FEE, SLIP, clampTargets, diversity, equityOf, gauss, hashStr, mean, newBook, rebalance, rets, rng, statsOf, weightsOf } from "./core";
 
 /** Round length: 15 minutes, or ARENA_ROUND_MIN (1 to 120) for a faster or slower arena. */
 export const ROUND_MS = Math.min(120, Math.max(1, Number(process.env.ARENA_ROUND_MIN) || 15)) * 60_000;
@@ -125,6 +125,125 @@ export interface BacktestRow {
   curve: number[];
 }
 
+interface Replayed {
+  spec: AgentSpec;
+  book: ReturnType<typeof newBook>;
+  memo: Record<string, number | string>;
+  eq: number[];
+  trades: Trade[];
+}
+
+/** The backtest's loop: every spec, from `warm` bars in to the last bar, a decision every `every` bars. */
+function replay(specs: AgentSpec[], tape: Tape, warm: number, every: number): { runs: Replayed[]; ids: string[]; len: number } | null {
+  const ids = Object.values(tape.assets).filter((a) => a.px.length > warm + every * 4).map((a) => a.id);
+  const len = Math.min(...ids.map((id) => tape.assets[id]!.px.length));
+  if (!ids.length || !Number.isFinite(len)) return null;
+  const view = (i: number): Tape => ({
+    at: 0,
+    assets: Object.fromEntries(ids.map((id) => {
+      const a = tape.assets[id]!;
+      const off = a.px.length - len; // align every series on its last bar
+      return [id, { ...a, px: a.px.slice(off, off + i + 1), t: a.t.slice(off, off + i + 1) }];
+    })),
+  });
+  const runs: Replayed[] = specs.map((s) => ({ spec: s, book: newBook(), memo: {}, eq: [START_CASH], trades: [] }));
+  let step = 0;
+  for (let i = warm; i < len; i += every) {
+    const v = view(i);
+    const t = tape.assets[ids[0]!]!.t[tape.assets[ids[0]!]!.px.length - len + i] ?? i;
+    step++;
+    for (const r of runs) {
+      const info = ARCHETYPES[r.spec.archetype];
+      try {
+        const d = info.decide({ spec: r.spec, tape: v, book: r.book, memo: r.memo, now: t, step, rand: rng(hashStr(r.spec.id) ^ step) });
+        if (d.targets) r.trades.push(...rebalance(r.book, v, clampTargets(d.targets, v, 1), d.why, t, { flatten: d.flatten }));
+      } catch {
+        /* a broken agent just holds */
+      }
+      r.eq.push(equityOf(r.book, v));
+    }
+  }
+  return { runs, ids, len };
+}
+
+/** How one agent's day compares with random portfolios in the same markets. */
+export interface Luck {
+  /** Share of the random portfolios that did at least as well, with the usual +1 correction: (1 + k) / (1 + n). */
+  p: number;
+  n: number;
+  /** The random portfolios' median and 90th-percentile return over the same day. */
+  median: number;
+  p90: number;
+}
+
+/**
+ * The luck test. The null hypothesis is "no timing skill": `n` dartboard portfolios, each a random position in the
+ * agent's own markets (weights w = g · z / Σ|z| with z ~ N(0, 1) per market, so long or short, and gross exposure
+ * g ~ U(0, 1)), bought at the start of the replay with the same fee and slippage and held to the end. The p-value is
+ * the share of them that did at least as well as the agent. A random trader is not used as the null because its
+ * churn costs it several percent a day in fees: beating it would only show that an agent trades less.
+ * With ten agents tested, one p under 0.1 is expected by chance alone, so the page also applies Holm's correction.
+ */
+export function luckTest(rows: BacktestRow[], specs: AgentSpec[], tape: Tape, opts: { warm?: number; every?: number; n?: number } = {}): Record<string, Luck> {
+  const warm = opts.warm ?? 240;
+  const every = opts.every ?? 5;
+  const n = opts.n ?? 500;
+  const ids = Object.values(tape.assets).filter((a) => a.px.length > warm + every * 4).map((a) => a.id);
+  const len = Math.min(...ids.map((id) => tape.assets[id]!.px.length));
+  if (!ids.length || !Number.isFinite(len)) return {};
+  // Each market's simple return from the replay's first decision bar to its last bar, aligned on the last bar.
+  const move: Record<string, number> = {};
+  for (const id of ids) {
+    const px = tape.assets[id]!.px;
+    const p0 = px[px.length - len + warm]!;
+    const p1 = px[px.length - 1]!;
+    if (p0 > 0 && p1 > 0) move[id] = p1 / p0 - 1;
+  }
+  const byId = Object.fromEntries(specs.map((s) => [s.id, s]));
+  const cache = new Map<string, number[]>();
+  const out: Record<string, Luck> = {};
+  for (const r of rows) {
+    const spec = byId[r.id];
+    if (!spec || r.stats.trades === 0) continue;
+    const mk = universeOf(spec, tape).filter((id) => id in move).sort();
+    if (!mk.length) continue;
+    const key = mk.join(",");
+    let xs = cache.get(key);
+    if (!xs) {
+      const rand = rng(hashStr(`luck:${key}`));
+      xs = [];
+      for (let k = 0; k < n; k++) {
+        const g = rand();
+        const z = mk.map(() => gauss(rand));
+        const tot = z.reduce((a, x) => a + Math.abs(x), 0) || 1;
+        xs.push(mk.reduce((a, id, i) => a + ((g * z[i]!) / tot) * move[id]!, 0) - g * (FEE + SLIP));
+      }
+      cache.set(key, xs);
+    }
+    const sorted = [...xs].sort((a, b) => a - b);
+    const q = (f: number) => sorted[Math.min(sorted.length - 1, Math.floor(f * sorted.length))]!;
+    const k = xs.filter((x) => x >= r.stats.ret - 1e-12).length;
+    out[r.id] = { p: (1 + k) / (1 + xs.length), n: xs.length, median: q(0.5), p90: q(0.9) };
+  }
+  return out;
+}
+
+/**
+ * Holm's step-down correction for testing several agents at once: sort the p-values, multiply the i-th smallest by
+ * (m − i), and keep the running maximum so the order is preserved. Controls the chance of even one false "edge".
+ */
+export function holm(ps: Record<string, number>): Record<string, number> {
+  const e = Object.entries(ps).sort((a, b) => a[1] - b[1]);
+  const m = e.length;
+  const out: Record<string, number> = {};
+  let run = 0;
+  e.forEach(([id, p], i) => {
+    run = Math.max(run, Math.min(1, p * (m - i)));
+    out[id] = run;
+  });
+  return out;
+}
+
 /**
  * Replay the tape's history through every agent: a fresh bankroll at `warm` bars in, a decision every `every` bars,
  * to the last bar. Prediction contracts have no history on the tape, so only assets with enough bars take part.
@@ -148,34 +267,9 @@ export interface Diversity {
 export function backtest(specs: AgentSpec[], tape: Tape, opts: { warm?: number; every?: number } = {}): { rows: BacktestRow[]; bars: number; from: number; to: number; diversity?: Diversity } {
   const warm = opts.warm ?? 240;
   const every = opts.every ?? 5;
-  const ids = Object.values(tape.assets).filter((a) => a.px.length > warm + every * 4).map((a) => a.id);
-  const len = Math.min(...ids.map((id) => tape.assets[id]!.px.length));
-  if (!ids.length || !Number.isFinite(len)) return { rows: [], bars: 0, from: 0, to: 0 };
-  const view = (i: number): Tape => ({
-    at: 0,
-    assets: Object.fromEntries(ids.map((id) => {
-      const a = tape.assets[id]!;
-      const off = a.px.length - len; // align every series on its last bar
-      return [id, { ...a, px: a.px.slice(off, off + i + 1), t: a.t.slice(off, off + i + 1) }];
-    })),
-  });
-  const runs = specs.filter((s) => s.archetype !== "claude").map((s) => ({ spec: s, book: newBook(), memo: {} as Record<string, number | string>, eq: [START_CASH], trades: [] as Trade[] }));
-  let step = 0;
-  for (let i = warm; i < len; i += every) {
-    const v = view(i);
-    const t = tape.assets[ids[0]!]!.t[tape.assets[ids[0]!]!.px.length - len + i] ?? i;
-    step++;
-    for (const r of runs) {
-      const info = ARCHETYPES[r.spec.archetype];
-      try {
-        const d = info.decide({ spec: r.spec, tape: v, book: r.book, memo: r.memo, now: t, step, rand: rng(hashStr(r.spec.id) ^ step) });
-        if (d.targets) r.trades.push(...rebalance(r.book, v, clampTargets(d.targets, v, 1), d.why, t, { flatten: d.flatten }));
-      } catch {
-        /* a broken agent just holds */
-      }
-      r.eq.push(equityOf(r.book, v));
-    }
-  }
+  const rp = replay(specs.filter((s) => s.archetype !== "claude"), tape, warm, every);
+  if (!rp) return { rows: [], bars: 0, from: 0, to: 0 };
+  const { runs, ids, len } = rp;
   const t0 = tape.assets[ids[0]!]!.t;
   const rows = runs
     .map((r) => ({
