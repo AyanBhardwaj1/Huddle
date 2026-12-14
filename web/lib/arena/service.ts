@@ -9,7 +9,7 @@ import { kvGet, kvSet, withLock } from "../store";
 import { aiEnabled } from "../ai";
 import { ARCHETYPES, CLAUDE_AGENT, HOUSE, paramsOf, type AgentSpec, type Archetype } from "./agents";
 import { START_CASH, hashStr, last, statsOf, type Tape } from "./core";
-import { ROUND_MS, STEP_MS, backtest, downsample, newRound, standings, stepRound, type Round } from "./engine";
+import { ROUND_MS, STEP_MS, backtest, downsample, holm, luckTest, newRound, standings, stepRound, type Luck, type Round } from "./engine";
 import { fetchTape, type Sampled } from "./live";
 import { CLAUDE_EVERY, askClaudeTrader } from "./claude";
 import { buy, openPool, prices, simulate, type Pool } from "./market";
@@ -412,14 +412,18 @@ export async function arenaBuild(token: string | null, body: Record<string, unkn
 export async function arenaBacktest() {
   const raw = await kvGet(BT_KEY);
   if (raw) {
-    const kept = JSON.parse(raw) as { at: number; data: ReturnType<typeof backtest> };
+    const kept = JSON.parse(raw) as { at: number; data: ReturnType<typeof backtest> & { luck?: Record<string, Luck & { adj: number }> } };
     if (Date.now() - kept.at < 10 * 60_000) return kept.data;
   }
   const now = Date.now();
   const s = await load(now);
   const got = await getTape(now, s.sampled);
   if (!got) throw new ApiError(503, "Live prices are unreachable right now");
-  const data = backtest([...HOUSE, ...s.customs], got.tape, { warm: 240, every: 5 });
+  const specs = [...HOUSE, ...s.customs];
+  const bt = backtest(specs, got.tape, { warm: 240, every: 5 });
+  const tested = luckTest(bt.rows, specs, got.tape, { warm: 240, every: 5, n: 500 });
+  const adj = holm(Object.fromEntries(Object.entries(tested).map(([id, l]) => [id, l.p])));
+  const data = { ...bt, luck: Object.fromEntries(Object.entries(tested).map(([id, l]) => [id, { ...l, adj: adj[id]! }])) };
   await kvSet(BT_KEY, JSON.stringify({ at: now, data }), { px: 15 * 60_000 });
   return data;
 }

@@ -50,7 +50,8 @@ type Diversity = {
   blend: { ret: number; sharpe: number; maxDd: number } | null;
   avg: { sharpe: number; maxDd: number } | null;
 };
-type Backtest = { diversity?: Diversity; rows: { id: string; name: string; color: string; mine?: boolean; stats: { ret: number; sharpe: number; maxDd: number; trades: number; hit: number | null }; curve: number[] }[]; bars: number; from: number; to: number };
+type Luck = { p: number; adj: number; n: number; median: number; p90: number };
+type Backtest = { diversity?: Diversity; luck?: Record<string, Luck>; rows: { id: string; name: string; color: string; mine?: boolean; stats: { ret: number; sharpe: number; maxDd: number; trades: number; hit: number | null }; curve: number[] }[]; bars: number; from: number; to: number };
 
 const TOKEN_KEY = "huddle:arena-token";
 const NAME_KEY = "huddle:arena-name";
@@ -626,6 +627,7 @@ function BacktestTable({ bt }: { bt: Backtest }) {
   return (
     <>
       <Curves rows={bt.rows} />
+      <div className="ar-scroll ar-scroll-bt">
       <table className="ar-bt">
         <thead>
           <tr>
@@ -635,6 +637,7 @@ function BacktestTable({ bt }: { bt: Backtest }) {
             <th scope="col">Max drawdown</th>
             <th scope="col">Trades</th>
             <th scope="col">Hit rate</th>
+            {bt.luck && <th scope="col" title="How many random portfolios in the same markets it beat over the same day">Beat the darts?</th>}
           </tr>
         </thead>
         <tbody>
@@ -650,11 +653,32 @@ function BacktestTable({ bt }: { bt: Backtest }) {
               <td>{(r.stats.maxDd * 100).toFixed(1)}%</td>
               <td>{r.stats.trades}</td>
               <td>{r.stats.hit === null ? "–" : `${Math.round(r.stats.hit * 100)}%`}</td>
+              {bt.luck && <td><LuckCell l={bt.luck[r.id]} /></td>}
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
+      {bt.luck && Object.keys(bt.luck).length > 0 && (
+        <p className="ar-hint">
+          <b>Beat the darts?</b> Each agent is measured against 500 dartboard portfolios: random positions (long or short, random size) in exactly the markets it trades, bought when it started, paying the same fees, and held all day. &ldquo;Beat 470 of 500&rdquo; is how many finished below it. If an agent cannot beat a random position held all day, its trading added nothing. With this many agents tested at once, one of them beating most darts is expected by chance, so <i>edge</i> needs the result to survive Holm&apos;s correction (adjusted p under 0.05); <i>maybe</i> means it beat at least 90% of them on its own; <i>luck</i> means darts did as well.
+        </p>
+      )}
     </>
+  );
+}
+
+function LuckCell({ l }: { l: Luck | undefined }) {
+  if (!l) return <span className="ar-muted">–</span>;
+  const beat = Math.round((1 - l.p) * (l.n + 1));
+  const verdict = l.adj < 0.05 ? "edge" : l.p < 0.1 ? "maybe" : "luck";
+  return (
+    <span title={`p = ${l.p.toFixed(3)}, Holm-adjusted ${l.adj.toFixed(3)}; the median dartboard portfolio made ${pct(l.median, 2)}, the best 10% at least ${pct(l.p90, 2)}`}>
+      <span className="hd-num">
+        beat {beat} of {l.n}
+      </span>{" "}
+      <span className={cx("ar-luck", verdict)}>{verdict}</span>
+    </span>
   );
 }
 
