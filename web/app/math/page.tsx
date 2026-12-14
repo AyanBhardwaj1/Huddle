@@ -30,6 +30,7 @@ export default function MathPage() {
         </a>
         <span className="mx-role">The math</span>
         <nav className="mx-nav" aria-label="Elsewhere">
+          <a href="/arena">Arena</a>
           <a href="/live">Live odds</a>
           <a href="/host">Host</a>
         </nav>

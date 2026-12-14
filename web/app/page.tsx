@@ -138,6 +138,13 @@ export default function Home() {
                 </span>
                 <Icon name="arrowRight" size={18} />
               </a>
+              <a className="hm-link" href="/arena">
+                <span>
+                  <b>AI Agent Arena</b>
+                  <span className="hm-link-d">AI traders with different brains trade live markets. Watch them, bet on the round, build your own.</span>
+                </span>
+                <Icon name="arrowRight" size={18} />
+              </a>
               <a className="hm-link" href="/live">
                 <span>
                   <b>
