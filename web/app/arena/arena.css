@@ -93,6 +93,7 @@
 .ar-points { display: flex; align-items: baseline; gap: 8px; }
 .ar-points b { font-family: var(--k-font-num); font-size: 2.25rem; line-height: 1; color: var(--k-gold); font-variant-numeric: tabular-nums; }
 .ar-field { display: grid; gap: 4px; margin-top: 10px; font-size: 0.8125rem; color: var(--k-ink-muted); font-weight: 600; }
+.ar-field > *, .ar-build > * { min-width: 0; }
 .ar-field input, .ar-field textarea, .ar-field select { min-height: 42px; padding: 8px 12px; border-radius: var(--k-r-chip); border: 0; background: var(--k-canvas-deep); color: var(--k-ink); font: inherit; font-size: 1rem; box-shadow: inset 0 0 0 1px var(--k-rule-strong); }
 .ar-field textarea { min-height: 64px; resize: vertical; }
 .ar-field input:focus-visible, .ar-field textarea:focus-visible { outline: 2px solid var(--k-green); outline-offset: 1px; }
@@ -103,6 +104,8 @@
 .ar-chip[aria-pressed="true"] { background: var(--k-gold-50); color: var(--k-gold); box-shadow: inset 0 0 0 1px var(--k-gold); }
 .ar-btn { min-height: 46px; width: 100%; margin-top: 12px; border: 0; border-radius: 99px; background: var(--k-green); color: var(--k-on-fill); font: inherit; font-weight: 800; font-size: 1rem; cursor: pointer; box-shadow: var(--k-shadow-green); }
 .ar-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.ar-btn.ghost { background: transparent; color: var(--k-ink); box-shadow: inset 0 0 0 1px var(--k-rule-strong); font-weight: 700; }
+.ar-btn.ghost:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--k-green); }
 .ar-btn.quiet { background: var(--k-card); color: var(--k-ink); box-shadow: inset 0 0 0 1px var(--k-rule-strong); }
 .ar-err { margin: 8px 0 0; color: var(--k-hot-600); font-weight: 600; font-size: 0.875rem; }
 .ar-ok { margin: 8px 0 0; color: var(--k-green); font-weight: 600; font-size: 0.875rem; }
@@ -128,6 +131,11 @@
 .ar-luck { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: var(--k-well); color: var(--k-ink-muted); }
 .ar-luck.edge { background: var(--k-green); color: var(--k-on-fill); }
 .ar-luck.maybe { background: var(--k-gold); color: var(--k-on-fill); }
+.ar-sweep-grid td { width: 64px; min-width: 64px; font-size: 0.75rem; white-space: nowrap; }
+.ar-sweep-grid td.mine, .ar-sweep-key { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.ar-sweep-key { display: inline-block; width: 14px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+.ar-sweep-corner { text-align: left !important; font-size: 0.6875rem; line-height: 1.3; white-space: nowrap; padding-right: 8px !important; }
+.ar-sweep-grid tbody th { font-variant-numeric: tabular-nums; }
 .ar-div { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--k-rule); }
 .ar-div-stats { margin: 0 0 14px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .ar-heat { border-collapse: separate; border-spacing: 2px; font-size: 0.75rem; font-variant-numeric: tabular-nums; }

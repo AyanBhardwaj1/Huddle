@@ -9,7 +9,7 @@ import { kvGet, kvSet, withLock } from "../store";
 import { aiEnabled } from "../ai";
 import { ARCHETYPES, CLAUDE_AGENT, HOUSE, paramsOf, type AgentSpec, type Archetype } from "./agents";
 import { START_CASH, hashStr, last, statsOf, type Tape } from "./core";
-import { ROUND_MS, STEP_MS, backtest, downsample, holm, luckTest, newRound, standings, stepRound, type Luck, type Round } from "./engine";
+import { ROUND_MS, STEP_MS, backtest, downsample, holm, luckTest, newRound, standings, stepRound, sweep, type Luck, type Round } from "./engine";
 import { fetchTape, type Sampled } from "./live";
 import { CLAUDE_EVERY, askClaudeTrader } from "./claude";
 import { buy, openPool, prices, simulate, type Pool } from "./market";
@@ -426,6 +426,32 @@ export async function arenaBacktest() {
   const data = { ...bt, luck: Object.fromEntries(Object.entries(tested).map(([id, l]) => [id, { ...l, adj: adj[id]! }])) };
   await kvSet(BT_KEY, JSON.stringify({ at: now, data }), { px: 15 * 60_000 });
   return data;
+}
+
+/**
+ * The builder's robustness map: the chosen archetype replayed over the last day on a grid of its two first knobs,
+ * before it is sent in. Inputs are clamped exactly as a build would clamp them; results are cached ten minutes.
+ */
+export async function arenaSweep(body: Record<string, unknown>) {
+  const archetype = String(body.archetype ?? "") as Archetype;
+  if (!(archetype in ARCHETYPES) || archetype === "claude") throw new ApiError(400, "Pick a strategy");
+  const universeIn = Array.isArray(body.universe) ? body.universe.map(String) : ARCHETYPES[archetype].universe;
+  const known = new Set([...TAGS, "BTC", "ETH", "SOL", "PAXG", "NVDA", "AAPL", "SPY"]);
+  const universe = [...new Set(universeIn.filter((u) => known.has(u)))].slice(0, 8).sort();
+  if (!universe.length) throw new ApiError(400, "Pick at least one market for it to trade");
+  const params = paramsOf({ archetype, params: (body.params ?? {}) as Record<string, number> } as AgentSpec);
+  const key = `arena:sweep:v1:${hashStr(JSON.stringify([archetype, params, universe])).toString(36)}`;
+  const cached = await kvGet(key);
+  if (cached) return JSON.parse(cached) as NonNullable<ReturnType<typeof sweep>>;
+  const now = Date.now();
+  const s = await load(now);
+  const got = await getTape(now, s.sampled);
+  if (!got) throw new ApiError(503, "Live prices are unreachable right now");
+  const spec: AgentSpec = { id: "sweep", name: "Sweep", archetype, params, persona: "", color: "#fff", universe, custom: true };
+  const out = sweep(spec, got.tape, { warm: 240, every: 5, k: 5 });
+  if (!out) throw new ApiError(400, "This strategy has no knobs to test, or there is not enough history yet");
+  await kvSet(key, JSON.stringify(out), { px: 10 * 60_000 });
+  return out;
 }
 
 export { START_CASH, statsOf };

@@ -50,6 +50,18 @@ type Diversity = {
   blend: { ret: number; sharpe: number; maxDd: number } | null;
   avg: { sharpe: number; maxDd: number } | null;
 };
+type Sweep = {
+  axes: { key: string; label: string; values: number[] }[];
+  grid: number[][];
+  near: [number, number];
+  chosen: { ret: number; sharpe: number; maxDd: number; trades: number };
+  profitable: number;
+  median: number;
+  trades: number[][];
+  best: { at: [number, number]; ret: number; trades: number };
+  rank: number;
+  cells: number;
+};
 type Luck = { p: number; adj: number; n: number; median: number; p90: number };
 type Backtest = { diversity?: Diversity; luck?: Record<string, Luck>; rows: { id: string; name: string; color: string; mine?: boolean; stats: { ret: number; sharpe: number; maxDd: number; trades: number; hit: number | null }; curve: number[] }[]; bars: number; from: number; to: number };
 
@@ -668,6 +680,67 @@ function BacktestTable({ bt }: { bt: Backtest }) {
   );
 }
 
+function SweepMap({ s }: { s: Sweep }) {
+  const [ax, ay] = s.axes;
+  const lim = Math.max(0.002, ...s.grid.flat().map((x) => Math.abs(x)));
+  const cell = (x: number) => `color-mix(in srgb, ${x >= 0 ? "var(--k-green)" : "var(--k-no)"} ${Math.round((Math.abs(x) / lim) * 75)}%, var(--k-card))`;
+  const good = s.profitable >= 0.6;
+  const topish = s.rank <= Math.ceil((s.cells + 1) / 4);
+  const verdict =
+    s.chosen.ret > 0 && good
+      ? "Broad: most settings around it made money too, so the result looks like a property of the rule, not of the exact numbers. One day is still one day."
+      : s.chosen.ret > 0 && topish
+        ? "Fluke risk: your settings did well but most of the grid did not. A setting that only works at one spot is usually the day's noise, picked out by tuning."
+        : s.chosen.ret > 0
+          ? "Middling: it made money, but so did plenty of other settings, and many did better."
+          : good
+            ? "Unlucky spot: most of the grid made money, but not your exact settings. Try moving towards the green."
+            : "This rule lost money over the last day at almost any setting. Tuning will not save it today; a different day or different markets might.";
+  const idleBest = s.best.trades === 0 ? " The best cell never traded at all: on this day, sitting in cash beat every version of the rule." : "";
+  return (
+    <div className="ar-sweep">
+      <p className="ar-hint" style={{ margin: "10px 0 8px" }}>
+        Your settings made <b className={s.chosen.ret >= 0 ? "up" : "down"}>{pct(s.chosen.ret, 2)}</b> over the last day ({s.chosen.trades} trades), rank {s.rank} of {s.cells + 1}. {Math.round(s.profitable * s.cells)} of {s.cells} settings made money; the median made {pct(s.median, 2)}.
+      </p>
+      <div className="ar-scroll">
+        <table className="ar-heat ar-sweep-grid" aria-label={`Day return for each ${ax!.label}${ay ? ` and ${ay.label}` : ""}`}>
+          <thead>
+            <tr>
+              <th scope="col" className="ar-sweep-corner">
+                {ax!.label} ↓{ay ? <><br />{ay.label} →</> : null}
+              </th>
+              {(ay ? ay.values : [NaN]).map((y, j) => (
+                <th key={j} scope="col">{ay ? y : "Return"}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {ax!.values.map((x, i) => (
+              <tr key={x}>
+                <th scope="row">{x}</th>
+                {s.grid[i]!.map((r, j) => {
+                  const mine = s.near[0] === i && s.near[1] === j;
+                  const best = s.best.at[0] === i && s.best.at[1] === j;
+                  return (
+                    <td key={j} className={cx(mine && "mine")} style={{ background: cell(r) }} title={`${ax!.label} ${x}${ay ? `, ${ay.label} ${ay.values[j]}` : ""}: ${pct(r, 2)}${mine ? " (nearest to yours)" : ""}${best ? " (best)" : ""}`}>
+                      {s.trades[i]![j] === 0 ? "idle" : pct(r, 1)}
+                      {best ? "\u00a0★" : ""}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="ar-hint">
+        <span className="ar-sweep-key" aria-hidden="true" /> outlined: the cell nearest your settings · ★ the best cell · &ldquo;idle&rdquo;: never traded. {verdict}
+        {idleBest}
+      </p>
+    </div>
+  );
+}
+
 function LuckCell({ l }: { l: Luck | undefined }) {
   if (!l) return <span className="ar-muted">–</span>;
   const beat = Math.round((1 - l.p) * (l.n + 1));
@@ -821,6 +894,22 @@ function BuildTab({ v, onBuilt }: { v: View; onBuilt: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [made, setMade] = useState<{ agent: { name: string }; joins: number; startsAt: number; backtest: Backtest | null } | null>(null);
+  const [sw, setSw] = useState<Sweep | null>(null);
+  const [swBusy, setSwBusy] = useState(false);
+  const [swErr, setSwErr] = useState<string | null>(null);
+  // A map drawn for other settings would mislead: clear it whenever the strategy, a knob or the markets change.
+  useEffect(() => setSw(null), [kind, params, uni]);
+  async function testSettings() {
+    setSwBusy(true);
+    setSwErr(null);
+    try {
+      setSw(await api<Sweep>("/api/arena/sweep", { method: "POST", body: JSON.stringify({ archetype: kind, params, universe: uni }) }));
+    } catch (e) {
+      setSwErr(e instanceof Error ? e.message : "Could not test it");
+    } finally {
+      setSwBusy(false);
+    }
+  }
   useEffect(() => {
     setParams(Object.fromEntries(arch.params.map((p) => [p.key, p.def])));
     setUni(arch.universe);
@@ -877,6 +966,15 @@ function BuildTab({ v, onBuilt }: { v: View; onBuilt: () => void }) {
             ))}
           </div>
         </div>
+        {arch.params.length > 0 && (
+          <div className="ar-field">
+            <button className="ar-btn ghost" disabled={swBusy || !uni.length} onClick={testSettings}>
+              {swBusy ? "Replaying 25 versions of it…" : "Is this setting a fluke? Test it on the last day"}
+            </button>
+            {swErr && <p className="ar-err" role="alert">{swErr}</p>}
+            {sw && <SweepMap s={sw} />}
+          </div>
+        )}
         <label className="ar-field">
           Name
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={20} placeholder="Night Owl" />

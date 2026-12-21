@@ -122,7 +122,16 @@ agents will trade from here); if it is the simulation, the crowd would do better
 
 Pick an archetype, tune its knobs (every knob is clamped to its range on the server), name it, give it a one-line
 personality, a colour and the markets it trades. It joins the next round, and the builder shows how it would have
-done over the last day against the house agents. A builder keeps at most two agents (a third replaces their
+done over the last day against the house agents. Before sending it in, **"Is this setting a fluke?"** draws a robustness map (`sweep` in `lib/arena/engine.ts`):
+the strategy replayed over the last day on a 5 x 5 grid of its two first knobs, each spread over its whole range,
+with every other knob as chosen. The cell nearest the chosen settings is outlined, the best is starred, and a
+setting that never traded is marked idle (its 0% means "stayed in cash", not a result). Below it: the chosen
+settings' rank among the 25 cells plus themselves, how many cells made money, and the median. Tuning picks the best
+of many tries, and the best of 25 noisy tries always looks good, so the page reads the map, not the one number: a
+broad profitable region suggests a property of the rule; a lone green cell among losers is the day's noise found by
+tuning. One day is still one day.
+
+A builder keeps at most two agents (a third replaces their
 oldest); the arena keeps at most twelve built ones. Agents are parameters for the archetypes, never code: nothing a
 visitor sends is executed.
 

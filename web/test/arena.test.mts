@@ -400,3 +400,28 @@ test("luck test: random portfolios in the same markets set the bar; Holm's corre
   const idle = E.luckTest([{ ...bt.rows[0]!, id: "z", stats: { ...bt.rows[0]!.stats, trades: 0 } }], [{ ...spec("hodl", ["crypto"]), id: "z" }], tape, { n: 5 });
   assert.deepEqual(idle, {});
 });
+
+test("sweep: a 5 x 5 grid of the first two knobs, the chosen settings placed on it, ranked against it", () => {
+  assert.deepEqual(E.axisValues(10, 50, 5, 5), [10, 20, 30, 40, 50]);
+  assert.deepEqual(E.axisValues(1, 3, 1, 5), [1, 2, 3], "snapped to the step and de-duplicated");
+  assert.deepEqual(E.axisValues(0.5, 1, 0.25, 3), [0.5, 0.75, 1]);
+  const tape = tapeOf(asset("BTC", chop(700, 0.02, 31)), asset("ETH", chop(700, 0.015, 32)));
+  const info = ARCHETYPES.meanrev;
+  const [k1, k2] = Object.keys(info.params);
+  const xs = E.axisValues(info.params[k1!]!.min, info.params[k1!]!.max, info.params[k1!]!.step, 5);
+  const ys = E.axisValues(info.params[k2!]!.min, info.params[k2!]!.max, info.params[k2!]!.step, 5);
+  const s = { ...spec("meanrev", ["crypto"]), params: { [k1!]: xs[1]!, [k2!]: ys[3]! } };
+  const sw = E.sweep(s, tape, { warm: 240, every: 5, k: 5 })!;
+  assert.equal(sw.axes.length, 2);
+  assert.equal(sw.grid.length, xs.length);
+  assert.ok(sw.grid.every((row) => row.length === ys.length));
+  assert.deepEqual(sw.near, [1, 3]);
+  assert.ok(Math.abs(sw.grid[1]![3]! - sw.chosen.ret) < 1e-4, "settings on the grid replay to the same result as their cell");
+  assert.ok(sw.rank >= 1 && sw.rank <= sw.cells);
+  assert.equal(sw.best.ret, Math.max(...sw.grid.flat()));
+  assert.equal(sw.best.trades, sw.trades[sw.best.at[0]]![sw.best.at[1]]);
+  assert.ok(sw.trades.flat().every((n, i) => n > 0 || sw.grid.flat()[i] === 0), "a cell that never traded ends exactly flat");
+  assert.ok(sw.profitable >= 0 && sw.profitable <= 1);
+  assert.equal(sw.cells, xs.length * ys.length);
+  assert.equal(E.sweep(spec("hodl", ["crypto"]), tape), null, "nothing to sweep without knobs");
+});

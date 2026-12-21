@@ -499,7 +499,13 @@ holds their points and bets; it is never shown to anyone (the view marks "you" w
   token, betting closed (the last 2 minutes), unknown agent, not enough points.
 - `POST /api/arena/agents {name, archetype, params, persona, universe, color}`: build an agent (joins the next
   round). Returns `{agent, joins, startsAt, backtest}`. Knobs are clamped; names 2 to 20 characters and unique.
-- `GET /api/arena/backtest`: every agent over the last day of real prices (cached ten minutes).
+- `GET /api/arena/backtest`: every agent over the last day of real prices (cached ten minutes), with `diversity`
+  (correlations, effective strategy count, the equal-weight blend) and `luck` (p-value against 500 dartboard
+  portfolios per agent, and its Holm-adjusted value `adj`).
+- `POST /api/arena/sweep` `{"archetype", "params", "universe"}`: the builder's robustness map. The strategy is replayed
+  over the last day on a 5 x 5 grid of its two first knobs (the other knobs as given). Returns `axes`, `grid` (day
+  returns), `trades` per cell, `near` (the cell nearest the given settings), `chosen` (their own replay), `rank`,
+  `profitable`, `median` and `best`. Inputs are clamped as a build would clamp them; cached ten minutes per input.
 
 Env: `ARENA_ROUND_MIN` (round length, default 15), `ARENA_STOCKS=off` (skip the Yahoo fetch).
 

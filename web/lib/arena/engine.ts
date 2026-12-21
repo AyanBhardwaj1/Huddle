@@ -3,7 +3,7 @@
 // A round: every agent starts with the same bankroll at the same moment and trades the live tape until the round
 // ends; the best equity wins. Each step every agent decides on the same prices, and the engine fills its trades with
 // the same fee and slippage, so the only difference between agents is how they think.
-import { ARCHETYPES, universeOf, type AgentSpec } from "./agents";
+import { ARCHETYPES, paramsOf, universeOf, type AgentSpec } from "./agents";
 import { type Book, START_CASH, type Stats, type Tape, type Trade, FEE, SLIP, clampTargets, diversity, equityOf, gauss, hashStr, mean, newBook, rebalance, rets, rng, statsOf, weightsOf } from "./core";
 
 /** Round length: 15 minutes, or ARENA_ROUND_MIN (1 to 120) for a faster or slower arena. */
@@ -322,4 +322,91 @@ export function downsample<T>(xs: T[], max: number): T[] {
   const out: T[] = [];
   for (let i = 0; i < max; i++) out.push(xs[Math.round((i * (xs.length - 1)) / (max - 1))]!);
   return out;
+}
+
+// ---------------------------------------------------------------- robustness: is this setting a fluke?
+
+export interface SweepAxis {
+  key: string;
+  label: string;
+  values: number[];
+}
+
+export interface Sweep {
+  /** One or two knobs, each swept over `k` values across its whole range; the other knobs stay as chosen. */
+  axes: SweepAxis[];
+  /** Day return for every combination: grid[i][j] for x = axes[0].values[i], y = axes[1]?.values[j] (one column for a single knob). */
+  grid: number[][];
+  /** The cell closest to the chosen settings, and the chosen settings' own replay. */
+  near: [number, number];
+  chosen: { ret: number; sharpe: number; maxDd: number; trades: number };
+  /** Share of the grid that made money, and the grid's median return. */
+  profitable: number;
+  median: number;
+  /** Trades made in each cell (a cell with none never left cash: its 0% is "do nothing", not a result). */
+  trades: number[][];
+  /** The best cell and its return. */
+  best: { at: [number, number]; ret: number; trades: number };
+  /** Rank of the chosen settings among all cells plus itself (1 = best). */
+  rank: number;
+  cells: number;
+}
+
+const snap = (x: number, lo: number, step: number) => Math.round((Math.round((x - lo) / step) * step + lo) * 1e6) / 1e6;
+
+/** k values spread evenly over [min, max], snapped to the knob's step and de-duplicated. */
+export function axisValues(min: number, max: number, step: number, k: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < k; i++) {
+    const v = snap(min + ((max - min) * i) / Math.max(1, k - 1), min, step);
+    if (!out.includes(v)) out.push(Math.min(max, Math.max(min, v)));
+  }
+  return out;
+}
+
+/**
+ * Replay one agent over the day on a grid of its two first knobs (every other knob as chosen) and see where the
+ * chosen settings sit. A setting that only works in one cell, with its neighbours losing, is a fluke the day happened
+ * to reward; a broad profitable region is a property of the rule. The best of 25 tries always looks good, which is
+ * why the rank and the grid's median are shown next to it.
+ */
+export function sweep(spec: AgentSpec, tape: Tape, opts: { warm?: number; every?: number; k?: number } = {}): Sweep | null {
+  const warm = opts.warm ?? 240;
+  const every = opts.every ?? 5;
+  const k = opts.k ?? 5;
+  const info = ARCHETYPES[spec.archetype];
+  const chosen = paramsOf(spec);
+  const knobs = Object.entries(info.params).slice(0, 2);
+  if (!knobs.length) return null;
+  const axes: SweepAxis[] = knobs.map(([key, p]) => ({ key, label: p.label, values: axisValues(p.min, p.max, p.step, k) }));
+  const xs = axes[0]!.values;
+  const ys = axes[1]?.values ?? [NaN];
+  const specs: AgentSpec[] = [{ ...spec, id: `${spec.id}#chosen`, params: chosen }];
+  for (const x of xs) for (const y of ys) specs.push({ ...spec, id: `${spec.id}#${x}:${y}`, params: { ...chosen, [axes[0]!.key]: x, ...(axes[1] ? { [axes[1].key]: y } : {}) } });
+  const rp = replay(specs, tape, warm, every);
+  if (!rp) return null;
+  const ret = (r: Replayed) => Math.round((r.eq[r.eq.length - 1]! / START_CASH - 1) * 1e5) / 1e5;
+  const [mine, ...cells] = rp.runs;
+  const grid = xs.map((_, i) => ys.map((_, j) => ret(cells[i * ys.length + j]!)));
+  const trades = xs.map((_, i) => ys.map((_, j) => cells[i * ys.length + j]!.trades.length));
+  const flat = grid.flat();
+  const nearest = (vals: number[], v: number) => vals.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(vals[b]! - v) ? i : b), 0);
+  const near: [number, number] = [nearest(xs, chosen[axes[0]!.key]!), axes[1] ? nearest(ys, chosen[axes[1].key]!) : 0];
+  let best: Sweep["best"] = { at: [0, 0], ret: -Infinity, trades: 0 };
+  grid.forEach((row, i) => row.forEach((r, j) => r > best.ret && (best = { at: [i, j], ret: r, trades: trades[i]![j]! })));
+  const st = statsOf(mine!.eq, mine!.trades, every);
+  const sorted = [...flat].sort((a, b) => a - b);
+  const mr = ret(mine!);
+  return {
+    axes,
+    grid,
+    trades,
+    near,
+    chosen: { ret: mr, sharpe: st.sharpe, maxDd: st.maxDd, trades: mine!.trades.length },
+    profitable: flat.filter((x) => x > 0).length / flat.length,
+    median: sorted[Math.floor(sorted.length / 2)]!,
+    best,
+    rank: 1 + flat.filter((x) => x > mr + 1e-12).length,
+    cells: flat.length,
+  };
 }
