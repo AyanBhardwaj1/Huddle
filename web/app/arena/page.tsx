@@ -6,13 +6,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
+import { moveTo, sizeBet } from "@/lib/arena/market";
 
 type View = {
   now: number;
   round: { id: number; start: number; end: number; step: number; open: boolean; closesAt: number; len: number; stepMs: number };
   tape: { id: string; label: string; kind: string; source: string; last: number | null; chg: number; spark: number[] }[];
   agents: Agent[];
-  market: { b: number; open: boolean };
+  market: { b: number; propB?: number; open: boolean };
   me: { pid: string; name: string; points: number; shares: Record<string, number>; spent: number; won: number } | null;
   bettors: { pid: string; name: string; points: number }[];
   history: { id: number; winner: string; name: string; color: string; ret: number; at: number; priced: number | null; tied?: string[] }[];
@@ -338,8 +339,11 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
   // What this bet costs per share and what the simulation thinks, for the chosen kind.
   const mkt = !a ? null : kind === "win" ? a.price : kind === "profit" ? a.prop.yes : a.prop.yes === null ? null : 1 - a.prop.yes;
   const fair = !a ? null : kind === "win" ? a.fair : kind === "profit" ? a.prop.fair : a.prop.fair === null ? null : 1 - a.prop.fair;
-  // A small bet's shares are about points / price (the market moves on bigger ones).
-  const est = mkt ? Math.floor(amt / mkt) : 0;
+  // The LMSR's depth for this kind of bet, and the exact shares `amt` buys: the price after spending c points is
+  // t = 1 − (1 − p) e^(−c/b), and moveTo gives the shares for that move.
+  const depth = kind === "win" ? v.market.b : v.market.propB ?? 500;
+  const est = mkt && mkt > 0 && mkt < 1 ? Math.floor(moveTo(mkt, 1 - (1 - mkt) * Math.exp(-amt / depth), depth).shares) : 0;
+  const sizing = mkt !== null && fair !== null ? sizeBet(mkt, fair, depth, me?.points ?? 1000) : null;
   async function bet() {
     if (!a) return;
     setBusy(true);
@@ -392,6 +396,30 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
             <p className="ar-hint">
               Market {odds(mkt)} · fair {odds(fair)}. {fair !== null && mkt !== null ? (fair > mkt + 0.02 ? "The simulation thinks the crowd is underrating this." : fair < mkt - 0.02 ? "The crowd likes this more than the simulation does." : "Market and simulation agree.") : ""}
             </p>
+            {mkt !== null && fair !== null && (
+              <div className="ar-sizing">
+                {sizing && sizing.fair.points >= 1 ? (
+                  <>
+                    <p>
+                      <b>Bet to fair:</b> {Math.floor(sizing.fair.points)} points moves the price to {odds(sizing.fair.to)}, worth about <b className="up">+{sizing.fair.ev.toFixed(1)}</b> points on average if the simulation is right. That is the most a bet here is worth.
+                    </p>
+                    <p>
+                      <b>Kelly:</b> {Math.max(1, Math.floor(sizing.kelly.points))} points (+{sizing.kelly.ev.toFixed(1)} on average) grows your points fastest over many bets without risking a wipe-out.
+                    </p>
+                    <div className="ar-chips" role="group" aria-label="Suggested sizes">
+                      <button className="ar-chip" aria-pressed={amt === Math.max(1, Math.floor(sizing.kelly.points))} onClick={() => setAmt(Math.max(1, Math.floor(sizing.kelly.points)))}>
+                        Kelly · {Math.max(1, Math.floor(sizing.kelly.points))}
+                      </button>
+                      <button className="ar-chip" aria-pressed={amt === Math.floor(sizing.fair.points)} onClick={() => setAmt(Math.floor(sizing.fair.points))}>
+                        To fair · {Math.floor(sizing.fair.points)}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p>No edge by the simulation: the market already prices this at or above its fair odds, so every point bet here is expected to lose a little. The simulation assumes every agent freezes; bet only if you think it will trade better from here.</p>
+                )}
+              </div>
+            )}
             <div className="ar-chips" role="group" aria-label="Points to bet">
               {[10, 50, 100, 250].map((x) => (
                 <button key={x} className="ar-chip" aria-pressed={amt === x} onClick={() => setAmt(x)}>

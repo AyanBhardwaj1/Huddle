@@ -136,6 +136,9 @@
 .ar-sweep-key { display: inline-block; width: 14px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
 .ar-sweep-corner { text-align: left !important; font-size: 0.6875rem; line-height: 1.3; white-space: nowrap; padding-right: 8px !important; }
 .ar-sweep-grid tbody th { font-variant-numeric: tabular-nums; }
+.ar-sizing { margin: 8px 0; padding: 10px 12px; border-radius: var(--k-r-chip); background: var(--k-canvas-deep); font-size: 0.8125rem; color: var(--k-ink-2); }
+.ar-sizing p { margin: 0 0 6px; }
+.ar-sizing .ar-chips { margin-top: 4px; }
 .ar-div { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--k-rule); }
 .ar-div-stats { margin: 0 0 14px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .ar-heat { border-collapse: separate; border-spacing: 2px; font-size: 0.75rem; font-variant-numeric: tabular-nums; }

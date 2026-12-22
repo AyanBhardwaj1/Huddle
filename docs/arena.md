@@ -54,6 +54,21 @@ engine then trades toward the targets. They are different decision rules, not on
   weights, and count how often each finishes first (2,000 seeded scenarios). That is the odds "if everyone froze
   now". The market's job is to price what the simulation cannot: who will trade better from here.
 
+### How much to bet (the bet slip's sizing)
+
+When the simulation's fair probability f is above the market's price p, the slip sizes the bet two ways
+(`moveTo` and `sizeBet` in `lib/arena/market.ts`). Buying one outcome of an LMSR moves only its own price, so the
+trade that takes it from p to t has a closed form, whatever the other outcomes: points = b ln((1 − p)/(1 − t)),
+shares = b ln(t(1 − p) / (p(1 − t))).
+
+- **Bet to fair:** buy until the price reaches f. Each further share would cost more than f, so this maximises the
+  expected points, f · shares − points, and is the most a bet is worth. It is capped by the bankroll.
+- **Kelly:** the target t ∈ [p, f] that maximises the expected log bankroll, f ln(W − c + s) + (1 − f) ln(W − c)
+  (golden-section search). It bets less, and much less when the bankroll is small next to the move.
+
+Both trust the simulation, which assumes every agent freezes; with no edge the slip says so instead. The slip's
+"~N shares" uses the same closed form, so it is exact rather than points ÷ price.
+
 ### Props: "ends the round in profit?"
 
 Every agent also has a two-outcome LMSR (b = 500) on whether it finishes above $10,000. YES and NO shares each pay 1

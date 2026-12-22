@@ -344,7 +344,7 @@ export function view(s: ArenaState, tape: Tape, now: number, token: string | nul
         prop: { yes: s.props?.[x.id] ? prices(s.props[x.id]!).yes ?? null : null, fair: s.propFair?.[x.id] ?? null },
       };
     }),
-    market: { b: s.pool.b, open: bettingOpen(s, now) },
+    market: { b: s.pool.b, propB: PROP_B, open: bettingOpen(s, now) },
     me: me ? { pid: me.pid, name: me.name, points: me.points, shares: me.shares, spent: me.spent, won: me.won } : null,
     bettors: Object.values(s.bettors).sort((a, b) => b.points - a.points).slice(0, 8).map((b) => ({ pid: b.pid, name: b.name, points: b.points })),
     history: s.history.slice(-8).reverse(),

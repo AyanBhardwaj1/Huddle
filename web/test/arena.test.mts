@@ -425,3 +425,35 @@ test("sweep: a 5 x 5 grid of the first two knobs, the chosen settings placed on 
   assert.equal(sw.cells, xs.length * ys.length);
   assert.equal(E.sweep(spec("hodl", ["crypto"]), tape), null, "nothing to sweep without knobs");
 });
+
+test("bet sizing: the LMSR move to a target price in closed form; bet to fair and Kelly", () => {
+  // The closed form agrees with the pool's own cost function, for a multi-outcome market and for a binary prop.
+  for (const prior of [{ a: 0.12, b: 0.3, c: 0.58 }, { yes: 0.4, no: 0.6 }]) {
+    const pool = M.openPool(prior, 600);
+    const id = Object.keys(prior)[0]!;
+    const p = M.prices(pool)[id]!;
+    const m = M.moveTo(p, 0.25 + p / 2, pool.b);
+    assert.ok(Math.abs(M.costOf(pool, id, m.shares) - m.points) < 1e-6, "same cost as C(q') − C(q)");
+    const after = { ...pool, q: { ...pool.q, [id]: pool.q[id]! + m.shares } };
+    assert.ok(Math.abs(M.prices(after)[id]! - (0.25 + p / 2)) < 1e-9, "and it lands exactly on the target");
+  }
+  assert.deepEqual(M.moveTo(0.3, 0.2, 600), { points: 0, shares: 0 }, "never sells");
+
+  assert.equal(M.sizeBet(0.3, 0.3, 600, 1000), null, "no edge, no bet");
+  assert.equal(M.sizeBet(0.3, 0.25, 600, 1000), null);
+  const s = M.sizeBet(0.1, 0.2, 600, 1000)!;
+  assert.ok(Math.abs(s.fair.to - 0.2) < 1e-9, "with room in the bankroll, bet until the price is fair");
+  assert.ok(Math.abs(s.fair.points - 600 * Math.log(0.9 / 0.8)) < 1e-9);
+  assert.ok(s.fair.ev > 0 && s.kelly.ev > 0 && s.kelly.ev <= s.fair.ev + 1e-9, "fair maximises expected points");
+  assert.ok(s.kelly.points > 0 && s.kelly.points < s.fair.points, "Kelly bets less");
+  // Kelly is the growth optimum: nudging its target either way lowers expected log bankroll.
+  const growth = (t: number) => {
+    const m = M.moveTo(0.1, t, 600);
+    return 0.2 * Math.log(1000 - m.points + m.shares) + 0.8 * Math.log(1000 - m.points);
+  };
+  assert.ok(growth(s.kelly.to) >= growth(s.kelly.to - 0.005) && growth(s.kelly.to) >= growth(s.kelly.to + 0.005));
+  // A small bankroll caps the "to fair" bet at what it can afford, and Kelly shrinks with it.
+  const poor = M.sizeBet(0.1, 0.6, 600, 50)!;
+  assert.ok(poor.fair.points <= 50 + 1e-9 && poor.fair.to < 0.6);
+  assert.ok(poor.kelly.points < poor.fair.points);
+});

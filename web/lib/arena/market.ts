@@ -61,6 +61,62 @@ export function buy(p: Pool, id: string, points: number): number {
   return s;
 }
 
+// ---------------------------------------------------------------- sizing a bet against the fair odds
+
+/**
+ * In an LMSR, buying outcome i moves only its own price (and scales the others down together), so the trade that
+ * takes its price from p to t has a closed form that does not depend on the other outcomes:
+ *   points = b ln((1 − p) / (1 − t)),   shares = b ln(t (1 − p) / (p (1 − t))).
+ * (Z' = S₋ᵢ / (1 − t) with S₋ᵢ = (1 − p) Z, so the cost b ln(Z'/Z) is b ln((1 − p)/(1 − t)).)
+ */
+export function moveTo(p: number, t: number, b: number): { points: number; shares: number } {
+  if (!(p > 0 && p < 1 && t > 0 && t < 1) || t <= p) return { points: 0, shares: 0 };
+  return { points: b * Math.log((1 - p) / (1 - t)), shares: b * Math.log((t * (1 - p)) / (p * (1 - t))) };
+}
+
+export interface BetSize {
+  points: number;
+  shares: number;
+  /** Expected profit in points if the fair probability is right: f · shares − points. */
+  ev: number;
+  /** The price the market is left at. */
+  to: number;
+}
+
+/**
+ * Two ways to size a bet when you trust a fair probability f above the market's price p:
+ * - **to fair**: keep buying while each next share is worth more than it costs, i.e. until the price reaches f.
+ *   That maximises expected points (risk-neutral), and it is the most anyone should ever pay.
+ * - **Kelly**: maximise expected log bankroll, f ln(W − c + s) + (1 − f) ln(W − c), over the target price t ∈ [p, f]
+ *   (golden-section search; the objective is concave in t). It bets less, and much less when the bankroll is small
+ *   next to the move, because losing the whole stake hurts more than winning the same amount helps.
+ * Both are null when there is no edge (f ≤ p) or the bankroll cannot cover a point.
+ */
+export function sizeBet(p: number, f: number, b: number, bankroll: number): { fair: BetSize; kelly: BetSize } | null {
+  if (!(p > 0 && p < 1 && f > 0 && f < 1) || f <= p + 1e-6 || bankroll < 1) return null;
+  const at = (t: number): BetSize => {
+    const m = moveTo(p, t, b);
+    return { ...m, ev: f * m.shares - m.points, to: t };
+  };
+  // The budget caps the target: the most the bankroll can buy, from points = b ln((1 − p)/(1 − t)).
+  const tMax = Math.min(f, 1 - (1 - p) * Math.exp(-bankroll / b));
+  const growth = (t: number) => {
+    const m = moveTo(p, t, b);
+    const left = bankroll - m.points;
+    return left <= 0 ? -Infinity : f * Math.log(left + m.shares) + (1 - f) * Math.log(left);
+  };
+  let lo = p;
+  let hi = Math.min(tMax, f);
+  const g = (Math.sqrt(5) - 1) / 2;
+  for (let i = 0; i < 80; i++) {
+    const a = hi - g * (hi - lo);
+    const c = lo + g * (hi - lo);
+    if (growth(a) < growth(c)) lo = a;
+    else hi = c;
+  }
+  return { fair: at(Math.min(f, tMax)), kelly: at((lo + hi) / 2) };
+}
+
 // ---------------------------------------------------------------- Monte Carlo fair odds
 
 export interface Holder {
