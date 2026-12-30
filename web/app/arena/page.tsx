@@ -14,7 +14,7 @@ type View = {
   tape: { id: string; label: string; kind: string; source: string; last: number | null; chg: number; spark: number[] }[];
   agents: Agent[];
   market: { b: number; propB?: number; open: boolean };
-  me: { pid: string; name: string; points: number; shares: Record<string, number>; spent: number; won: number } | null;
+  me: { pid: string; name: string; points: number; shares: Record<string, number>; value?: Record<string, number>; spent: number; won: number } | null;
   bettors: { pid: string; name: string; points: number }[];
   history: { id: number; winner: string; name: string; color: string; ret: number; at: number; priced: number | null; tied?: string[] }[];
   season: Season;
@@ -344,6 +344,20 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
   const depth = kind === "win" ? v.market.b : v.market.propB ?? 500;
   const est = mkt && mkt > 0 && mkt < 1 ? Math.floor(moveTo(mkt, 1 - (1 - mkt) * Math.exp(-amt / depth), depth).shares) : 0;
   const sizing = mkt !== null && fair !== null ? sizeBet(mkt, fair, depth, me?.points ?? 1000) : null;
+  const [selling, setSelling] = useState<string | null>(null);
+  async function cashOut(key: string, label: string) {
+    setSelling(key);
+    setMsg(null);
+    try {
+      const r = await api<{ points: number }>("/api/arena/sell", { method: "POST", body: JSON.stringify({ key }) });
+      setMsg({ ok: true, text: `Cashed out ${label} for ${r.points} points.` });
+      onDone();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "That cash-out did not go through" });
+    } finally {
+      setSelling(null);
+    }
+  }
   async function bet() {
     if (!a) return;
     setBusy(true);
@@ -433,7 +447,7 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
             <button className="ar-btn quiet" onClick={() => setPick(null)}>Cancel</button>
           </>
         ) : (
-          <p className="ar-hint" style={{ margin: 0 }}>Open an agent in the standings and tap <b>Bet</b>. Each share pays 1 point if that agent finishes the round on top.</p>
+          <p className="ar-hint" style={{ margin: 0 }}>Open an agent in the standings and tap <b>Bet</b>. Each share pays 1 point if that agent finishes the round on top. Changed your mind? <b>Cash out</b> sells a bet back to the market at its price now, until betting closes.</p>
         )}
         {msg && <p className={msg.ok ? "ar-ok" : "ar-err"} role="status">{msg.text}</p>}
       </div>
@@ -442,10 +456,17 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
           {myBets.map(([key, s]) => {
             const m = /^p(y|n):(.+)$/.exec(key);
             const ag = v.agents.find((x) => x.id === (m ? m[2] : key));
+            const label = `${ag?.name ?? key} ${m ? (m[1] === "y" ? "in profit" : "flat or down") : "wins"}`;
+            const now = me?.value?.[key];
             return (
               <li key={key}>
-                <span>{ag?.name ?? key} {m ? (m[1] === "y" ? "in profit" : "flat or down") : "wins"}</span>
+                <span>{label}</span>
                 <span className="hd-num">{Math.floor(s)} shares · pays {Math.floor(s)}</span>
+                {now !== undefined && v.round.open && (
+                  <button className="ar-chip ar-cash" disabled={selling !== null} onClick={() => cashOut(key, label)} aria-label={`Cash out ${label} for ${now} points`}>
+                    {selling === key ? "Cashing out…" : `Cash out · ${now}`}
+                  </button>
+                )}
               </li>
             );
           })}

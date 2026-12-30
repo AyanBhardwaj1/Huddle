@@ -457,3 +457,45 @@ test("bet sizing: the LMSR move to a target price in closed form; bet to fair an
   assert.ok(poor.fair.points <= 50 + 1e-9 && poor.fair.to < 0.6);
   assert.ok(poor.kelly.points < poor.fair.points);
 });
+
+test("cash out: selling back refunds exactly what a bet cost at the same prices; the crowd's move is the profit or loss", async () => {
+  // Market level: LMSR is path independent, so buy then sell at once is a round trip to the same pool.
+  const pool = M.openPool({ a: 0.2, b: 0.3, c: 0.5 }, 600);
+  const q0 = { ...pool.q };
+  const s1 = M.buy(pool, "a", 120);
+  assert.ok(Math.abs(M.sellValue(pool, "a", s1) - 120) < 1e-6);
+  assert.ok(Math.abs(M.sell(pool, "a", s1) - 120) < 1e-6);
+  for (const k of Object.keys(q0)) assert.ok(Math.abs(pool.q[k]! - q0[k]!) < 1e-9, "pool back where it was");
+  // If others push the price up in between, the seller makes points; if they push it down, the seller loses some.
+  const s2 = M.buy(pool, "a", 100);
+  M.buy(pool, "a", 300);
+  assert.ok(M.sellValue(pool, "a", s2) > 100, "price went up: cash out for a profit");
+  const s3 = M.buy(pool, "b", 100);
+  M.buy(pool, "c", 400);
+  assert.ok(M.sellValue(pool, "b", s3) < 100, "price went down: cash out for less");
+  assert.equal(M.sellValue(pool, "nobody", 10), 0);
+  assert.equal(M.sell(pool, "a", 0), 0);
+
+  // Service level: winner and prop holdings, whole points, only while betting is open.
+  const S = await import("../lib/arena/service.ts");
+  const s = S.initial(T0);
+  const tok = "token-cashout-aaaaaaaaaaaaaaaa";
+  S.placeBet(s, tok, "Sam", "trend-rider", 100, T0 + 1000);
+  S.placeBet(s, tok, "Sam", "trend-rider", 50, T0 + 1000, "profit");
+  const b = s.bettors[tok]!;
+  assert.equal(b.points, S.START_POINTS - 150);
+  const vals = S.cashValues(s, b);
+  assert.ok(vals["trend-rider"]! >= 99 && vals["trend-rider"]! <= 100, `floor of an exact refund: ${vals["trend-rider"]}`);
+  assert.ok(vals["py:trend-rider"]! >= 49 && vals["py:trend-rider"]! <= 50);
+  assert.throws(() => S.cashOut(s, tok, "rubber-band", T0 + 2000), /no shares/);
+  assert.throws(() => S.cashOut(s, "token-nobody-bbbbbbbbbbbbbbbbb", "trend-rider", T0 + 2000), /no bets/);
+  assert.throws(() => S.cashOut(s, tok, "trend-rider", s.round.end - 60_000), /closed/);
+  const got = S.cashOut(s, tok, "trend-rider", T0 + 2000);
+  assert.equal(got, vals["trend-rider"]);
+  assert.equal(b.points, S.START_POINTS - 150 + got);
+  assert.equal(b.shares["trend-rider"], undefined, "holding is gone");
+  assert.throws(() => S.cashOut(s, tok, "trend-rider", T0 + 2000), /no shares/, "and cannot be sold twice");
+  const prop = S.cashOut(s, tok, "py:trend-rider", T0 + 2000);
+  assert.equal(b.points, S.START_POINTS - 150 + got + prop);
+  assert.ok(b.points <= S.START_POINTS, "a round trip never mints points");
+});

@@ -61,6 +61,23 @@ export function buy(p: Pool, id: string, points: number): number {
   return s;
 }
 
+/**
+ * Points the pool pays now for `shares` of `id` sold back: C(q) − C(q − shares·e_id). LMSR costs are path
+ * independent, so selling what you just bought refunds exactly what it cost: there is no spread to cross, only the
+ * price move the crowd made in between.
+ */
+export function sellValue(p: Pool, id: string, shares: number): number {
+  if (!(id in p.q) || !(shares > 0)) return 0;
+  return Math.max(0, cost(p) - cost(p, { ...p.q, [id]: p.q[id]! - shares }));
+}
+
+/** Sell: moves the pool, returns the points paid (before any rounding by the caller). */
+export function sell(p: Pool, id: string, shares: number): number {
+  const v = sellValue(p, id, shares);
+  if (v > 0) p.q[id] = p.q[id]! - shares;
+  return v;
+}
+
 // ---------------------------------------------------------------- sizing a bet against the fair odds
 
 /**

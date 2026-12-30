@@ -54,6 +54,14 @@ engine then trades toward the targets. They are different decision rules, not on
   weights, and count how often each finishes first (2,000 seeded scenarios). That is the odds "if everyone froze
   now". The market's job is to price what the simulation cannot: who will trade better from here.
 
+### Cash out (selling a bet back)
+
+Until betting closes, any holding can be sold back to its market (`sellValue` / `sell` in `lib/arena/market.ts`,
+`cashOut` in the service, `POST /api/arena/sell`). Selling s shares of outcome i pays C(q) − C(q − s·eᵢ). LMSR costs
+are path independent, so a bet sold back before anyone else trades refunds exactly what it cost: there is no spread,
+and what you make or lose is only the move the crowd made in between. Payouts are rounded down to whole points, so a
+round trip can never mint points. The bet slip shows each holding's value now on its "Cash out" button.
+
 ### How much to bet (the bet slip's sizing)
 
 When the simulation's fair probability f is above the market's price p, the slip sizes the bet two ways

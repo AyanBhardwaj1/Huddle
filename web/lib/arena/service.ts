@@ -12,7 +12,7 @@ import { START_CASH, hashStr, last, statsOf, type Tape } from "./core";
 import { ROUND_MS, STEP_MS, backtest, downsample, holm, luckTest, newRound, standings, stepRound, sweep, type Luck, type Round } from "./engine";
 import { fetchTape, type Sampled } from "./live";
 import { CLAUDE_EVERY, askClaudeTrader } from "./claude";
-import { buy, openPool, prices, simulate, type Pool } from "./market";
+import { buy, openPool, prices, sell, sellValue, simulate, type Pool } from "./market";
 import { calibView, careerRows, newSeason, recordRound, type Season } from "./season";
 
 const STATE_KEY = "arena:state:v1";
@@ -266,6 +266,42 @@ export function placeBet(s: ArenaState, token: string | null, name: unknown, age
   return sh;
 }
 
+/** The pool and outcome a bet key trades in: "<agent>" is the winner market, "py:<agent>" / "pn:<agent>" its prop. */
+function poolOf(s: ArenaState, key: string): { pool: Pool; id: string } | null {
+  const m = /^p(y|n):(.+)$/.exec(key);
+  if (!m) return key in s.pool.q ? { pool: s.pool, id: key } : null;
+  const pool = s.props?.[m[2]!];
+  return pool ? { pool, id: m[1] === "y" ? "yes" : "no" } : null;
+}
+
+/** What each of a bettor's holdings would pay if sold back to its market now (whole points, rounded down). */
+export function cashValues(s: ArenaState, b: Bettor): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [key, sh] of Object.entries(b.shares)) {
+    const at = sh > 0.01 ? poolOf(s, key) : null;
+    if (at) out[key] = Math.floor(sellValue(at.pool, at.id, sh));
+  }
+  return out;
+}
+
+/**
+ * Cash out: sell every share of one holding back to its market while betting is open, for the LMSR's price now.
+ * Rounded down to whole points, so the house never pays a fraction it did not take in.
+ */
+export function cashOut(s: ArenaState, token: string | null, key: unknown, now: number): number {
+  const b = token ? s.bettors[token] : undefined;
+  if (!b || b.round !== s.round.id) throw new ApiError(400, "You have no bets in this round");
+  if (!bettingOpen(s, now)) throw new ApiError(400, "Betting is closed: holdings now ride to the end of the round");
+  const k = String(key ?? "");
+  const sh = b.shares[k] ?? 0;
+  const at = sh > 0.01 ? poolOf(s, k) : null;
+  if (!at) throw new ApiError(400, "You hold no shares of that");
+  const pts = Math.floor(sell(at.pool, at.id, sh));
+  delete b.shares[k];
+  b.points += pts;
+  return pts;
+}
+
 const TAGS = ["crypto", "gold", "stock", "prediction", "all"];
 
 /** Build an agent: an archetype, its knobs, a name, a persona, a universe. Joins the next round. */
@@ -345,7 +381,7 @@ export function view(s: ArenaState, tape: Tape, now: number, token: string | nul
       };
     }),
     market: { b: s.pool.b, propB: PROP_B, open: bettingOpen(s, now) },
-    me: me ? { pid: me.pid, name: me.name, points: me.points, shares: me.shares, spent: me.spent, won: me.won } : null,
+    me: me ? { pid: me.pid, name: me.name, points: me.points, shares: me.round === s.round.id ? me.shares : {}, value: me.round === s.round.id ? cashValues(s, me) : {}, spent: me.spent, won: me.won } : null,
     bettors: Object.values(s.bettors).sort((a, b) => b.points - a.points).slice(0, 8).map((b) => ({ pid: b.pid, name: b.name, points: b.points })),
     history: s.history.slice(-8).reverse(),
     season: s.season ? { agents: careerRows(s.season), calib: calibView(s.season.calib) } : { agents: [], calib: calibView(newSeason().calib) },
@@ -391,6 +427,20 @@ export async function arenaBet(token: string | null, name: unknown, agent: unkno
     const shares = placeBet(s, token, name, agent, points, now, kind);
     await save(s);
     return { shares, view: view(s, got.tape, now, token, got.notes) };
+  });
+}
+
+export async function arenaSell(token: string | null, key: unknown) {
+  const now = Date.now();
+  const peek = await load(now);
+  const got = await getTape(now, peek.sampled);
+  if (!got) throw new ApiError(503, "Live prices are unreachable right now");
+  return withLock("arena", async () => {
+    const s = await load(now);
+    advance(s, got.tape, now);
+    const points = cashOut(s, token, key, now);
+    await save(s);
+    return { points, view: view(s, got.tape, now, token, got.notes) };
   });
 }
 

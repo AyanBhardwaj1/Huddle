@@ -497,6 +497,10 @@ holds their points and bets; it is never shown to anyone (the view marks "you" w
   on top; the default), `profit` (ends above $10,000) or `loss` (does not); each agent's view carries
   `prop: {yes, fair}` for the profit market. Errors: no
   token, betting closed (the last 2 minutes), unknown agent, not enough points.
+- `POST /api/arena/sell {key}`: cash out one holding while betting is open. `key` is the agent id (a winner bet),
+  `py:<agent>` (ends in profit) or `pn:<agent>` (flat or down); every share of it is sold back to its LMSR market for
+  C(q) − C(q − shares), rounded down to whole points. `{points, view}`. The view's `me.value` gives each holding's
+  cash-out value now, keyed like `me.shares`.
 - `POST /api/arena/agents {name, archetype, params, persona, universe, color}`: build an agent (joins the next
   round). Returns `{agent, joins, startsAt, backtest}`. Knobs are clamped; names 2 to 20 characters and unique.
 - `GET /api/arena/backtest`: every agent over the last day of real prices (cached ten minutes), with `diversity`

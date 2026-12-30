@@ -85,11 +85,11 @@ This README is the main reference for anyone working on the repo. The original s
 
 ---
 
-## Status (Dec 29, 2026)
+## Status (Dec 30, 2026)
 
 | Piece | State |
 |---|---|
-| Website (lobby, games, five play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (224 tests at the last deploy; 239 on the branch) and `npm run build` pass. |
+| Website (lobby, games, five play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (224 tests at the last deploy; 240 on the branch) and `npm run build` pass. |
 | Kiosk firmware (ESP32-S3 touchscreen) | **Flashed and running on the real box.** Everything added since is delivered through the screen JSON, so it works on the flashed firmware without a reflash. The new logo on the boot and connecting screens shows after the next flash. |
 | Speaker ESP32 + I2S amp | **Running on the box**: plays the room sounds and the ElevenLabs announcer from `/api/kiosk/audio`. |
 | NFC | A passive NFC sticker holding `https://<site>/k/1`: tap to join, and after the final whistle tap to collect. |
@@ -97,7 +97,7 @@ This README is the main reference for anyone working on the repo. The original s
 | QuickNode | **Live**: a QuickNode webhook watches the treasury's USDC account on devnet and delivers each deposit to `/api/quicknode/webhook`. The Streams filter is in the repo too. |
 | ElevenLabs | **Live**: Flash TTS announcer with per-sport and per-game voices, cached and pre-warmed. |
 | Gemini Prediction Markets | **Live**: public read API (no key), real prices in the replays and the demo game, Gemini odds mode. |
-| AI Agent Arena (Dec 5): `/arena` | **Built and tested on the branch.** Eleven agents with different decision rules (trend, mean reversion, breakouts, a market-making grid, Kelly, fading shocks, pairs arbitrage, risk parity, steam chasing in prediction markets, a noise trader, buy and hold) plus Claude when a key is set, trading live Gemini crypto, gold and sports prediction contracts (stocks from Yahoo when reachable) in 15-minute rounds. Free-point betting on the round winner through an LMSR market next to Monte Carlo fair odds, a 24-hour backtest, and an agent builder. Added Dec 13 to 22: a **Season** tab (careers across rounds, and a crowd-vs-simulation forecast scorecard with Brier score, log loss and favourite hit rate); in the backtest, **how different the agents are** (correlation heatmap, effective number of strategies, a one-fund blend) and **"Beat the darts?"**, a luck test against 500 random dartboard portfolios with Holm's correction; in the builder, a **robustness map** (`POST /api/arena/sweep`, a 5 x 5 grid over the two first knobs) that shows whether a setting is a fluke; and on the bet slip, **bet sizing** against the fair odds (bet to fair and Kelly, from the LMSR's closed form) with an exact share estimate. Open on PR #1 (not merged or deployed). See `docs/arena.md`. |
+| AI Agent Arena (Dec 5): `/arena` | **Built and tested on the branch.** Eleven agents with different decision rules (trend, mean reversion, breakouts, a market-making grid, Kelly, fading shocks, pairs arbitrage, risk parity, steam chasing in prediction markets, a noise trader, buy and hold) plus Claude when a key is set, trading live Gemini crypto, gold and sports prediction contracts (stocks from Yahoo when reachable) in 15-minute rounds. Free-point betting on the round winner through an LMSR market next to Monte Carlo fair odds, a 24-hour backtest, and an agent builder. Added Dec 13 to 22: a **Season** tab (careers across rounds, and a crowd-vs-simulation forecast scorecard with Brier score, log loss and favourite hit rate); in the backtest, **how different the agents are** (correlation heatmap, effective number of strategies, a one-fund blend) and **"Beat the darts?"**, a luck test against 500 random dartboard portfolios with Holm's correction; in the builder, a **robustness map** (`POST /api/arena/sweep`, a 5 x 5 grid over the two first knobs) that shows whether a setting is a fluke; and on the bet slip, **bet sizing** against the fair odds (bet to fair and Kelly, from the LMSR's closed form) with an exact share estimate. Dec 30: **cash out**, selling a bet back to its market before betting closes (`POST /api/arena/sell`). Open on PR #1 (not merged or deployed). See `docs/arena.md`. |
 | Calls only, sharpened crowd, Last one standing (Nov 29) | **Built and tested on the branch, not deployed yet.** `npm test` (224) and `npm run build` pass; CI is green. On the box everything is screen JSON (call lists, the crowd's call as the chance, "2 still standing", the sharpened pill) except two small firmware changes that need a reflash: call points drawn in place of $0.00 amounts (`label`), and "Calls are in" instead of "Trading closed" on a Calls only lock. Both were checked on the desktop simulator, not on the real box. |
 | Micromarkets (Nov 27): ladders, `/live`, `/host`, `/solo`, `/math`, Live pick, live scores and self-settling live questions | **Built and tested on the `claude/intelligent-darwin-a3l7eu` branch, not deployed yet.** `npm test` and `npm run build` pass. `/live` needs outbound access to `api.gemini.com` and `site.api.espn.com` (both public, no key). Nothing new on the box needs a reflash. |
 | Coinbase Onramp (`MONEY_MODE=coinbase`) | Written against Coinbase's docs, not run (needs CDP keys). Solana is the money path we demo. |
@@ -683,7 +683,7 @@ The box's speaker is the room's announcer. The website decides every sound; the 
 
 ## Known limitations / next steps
 
-- No selling of shares; one question at a time per lobby; max 12 players per lobby.
+- No selling of shares in a lobby (the arena's free-point bets can be cashed out); one question at a time per lobby; max 12 players per lobby.
 - Lobbies expire 24 h after their last change (Redis TTL). Balances are not tied to accounts across lobbies.
 - Anyone at the kiosk can tap the result (fine for friends; add a host PIN if needed).
 - Phones authenticate with a random token in `localStorage`. Clearing it means rejoining as a new player (old balance stays on the old player).
