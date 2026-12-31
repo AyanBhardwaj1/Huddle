@@ -8,6 +8,7 @@ import { Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
 import { moveTo, sizeBet } from "@/lib/arena/market";
 import { Qr } from "@/components/Qr";
+import { canon, verifyProofAsync, type Entry, type Step } from "@/lib/arena/ledger-core";
 
 type View = {
   now: number;
@@ -129,7 +130,7 @@ function token(): string {
 
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   // Every arena read and write goes to this page's league: the query for the view, the body for actions.
-  if (LEAGUE && path === "/api/arena") path += `?league=${LEAGUE}`;
+  if (LEAGUE && (path === "/api/arena" || path === "/api/arena/statement")) path += `?league=${LEAGUE}`;
   if (LEAGUE && typeof init.body === "string" && /^\/api\/arena\/(bet|sell|agents|order|cancel)$/.test(path)) {
     init = { ...init, body: JSON.stringify({ ...JSON.parse(init.body), league: LEAGUE }) };
   }
@@ -160,7 +161,7 @@ function Spark({ ys, w = 120, h = 34, color = "currentColor", base, className, f
 export default function ArenaPage() {
   const [v, setV] = useState<View | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [tab, setTab] = useState<"live" | "season" | "backtest" | "build">("live");
+  const [tab, setTab] = useState<"live" | "season" | "statement" | "backtest" | "build">("live");
   const [open, setOpen] = useState<string | null>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -254,9 +255,9 @@ export default function ArenaPage() {
         )}
 
         <div className="ar-tabs" role="tablist" aria-label="Arena">
-          {(["live", "season", "backtest", "build"] as const).map((t) => (
+          {(["live", "season", "statement", "backtest", "build"] as const).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} className="ar-tab" onClick={() => setTab(t)}>
-              {t === "live" ? "Live round" : t === "season" ? "Season" : t === "backtest" ? "Last 24 hours" : "Build an agent"}
+              {t === "live" ? "Live round" : t === "season" ? "Season" : t === "statement" ? "Statement" : t === "backtest" ? "Last 24 hours" : "Build an agent"}
             </button>
           ))}
         </div>
@@ -295,6 +296,7 @@ export default function ArenaPage() {
           </div>
         )}
         {v && tab === "season" && <SeasonTab s={v.season} />}
+        {v && tab === "statement" && <StatementTab v={v} />}
         {v && tab === "backtest" && <BacktestTab />}
         {v && tab === "build" && <BuildTab v={v} onBuilt={load} />}
       </main>
@@ -921,6 +923,191 @@ function LeagueBar({ v, league }: { v: View | null; league: string | null }) {
       )}
       {msg && <p className="ar-err" role="status">{msg}</p>}
     </section>
+  );
+}
+
+type Statement = {
+  pid: string;
+  name: string;
+  points: number;
+  locked: number;
+  from: number;
+  league: string | null;
+  lines: { entry: Entry; cash: number; locked: number; balance: number; lockedBalance: number; proof: Step[] | null }[];
+  seals: { round: number; root: string; count: number; first: number; last: number; head: string; t: number }[];
+};
+
+async function sha256Hex(x: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const KIND_LABEL: Record<string, string> = { join: "Joined", bet: "Bet", cashout: "Cash-out", order: "Order", cancel: "Cancel", payout: "Payout", bailout: "Top-up" };
+
+/**
+ * Your ledger statement (docs/prd/03-ledger.md): every entry that moved your points, running balances, and a check
+ * that runs in this browser: each entry's SHA-256 is recomputed from its canonical form, and each sealed entry's
+ * Merkle proof is folded up to its round's published root. Nothing here trusts the server's word for it.
+ */
+function StatementTab({ v }: { v: View }) {
+  const [st, setSt] = useState<Statement | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [check, setCheck] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setSt(await api<Statement>("/api/arena/statement"));
+      setErr(null);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not load your statement");
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load, v.round.id]);
+  async function verify(tamper = false) {
+    if (!st) return;
+    setBusy(true);
+    setCheck(null);
+    try {
+      if (!globalThis.crypto?.subtle) throw new Error("This browser only allows SHA-256 on https or localhost pages");
+      const roots = new Map(st.seals.map((x) => [x.round, x.root]));
+      let hashes = 0;
+      let proven = 0;
+      const bad: number[] = [];
+      for (const [i, l] of st.lines.entries()) {
+        // The tamper test changes one posting by a single point, as a dishonest server might, and checks again.
+        const e = tamper && i === 0 ? { ...l.entry, post: l.entry.post.map(([a, x], k) => [a, k === 0 ? x + 1 : x] as [string, number]) } : l.entry;
+        const { hash, ...rest } = e;
+        const h = await sha256Hex(canon(rest));
+        if (h !== hash) {
+          bad.push(e.n);
+          continue;
+        }
+        hashes++;
+        const root = roots.get(e.round);
+        if (l.proof && root) {
+          if (await verifyProofAsync(hash, l.proof, root, sha256Hex)) proven++;
+          else bad.push(e.n);
+        }
+      }
+      setCheck(
+        bad.length
+          ? { ok: false, text: `${tamper ? "Tamper test: " : ""}entry ${bad.slice(0, 3).map((n) => `#${n}`).join(", ")} does not match its hash${tamper ? " after changing it by one point. That is the point: an edited entry cannot pass." : ". Something changed it after it was written."}` }
+          : { ok: true, text: `Checked in this browser: all ${hashes} entries match their SHA-256 hashes, and ${proven} sealed entr${proven === 1 ? "y is" : "ies are"} proven inside ${((n) => `${n} round seal${n === 1 ? "" : "s"}`)(new Set(st.lines.filter((l) => l.proof).map((l) => l.entry.round)).size)} by Merkle proof.${st.lines.length - proven > 0 ? ` ${st.lines.length - proven} from the round in play are sealed when it settles.` : ""}` },
+      );
+    } catch (e) {
+      setCheck({ ok: false, text: e instanceof Error ? e.message : "Could not check" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function csv() {
+    const r = await fetch(`/api/arena/statement?format=csv${LEAGUE ? `&league=${LEAGUE}` : ""}`, { headers: { "x-arena-token": token() } });
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `huddle-statement-${LEAGUE ?? "public"}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  if (err) return <p className="ar-err">{err}</p>;
+  if (!st) return <p className="ar-muted">Loading your statement…</p>;
+  const sealed = new Set(st.seals.map((x) => x.round));
+  return (
+    <div className="ar-statement">
+      <section className="ar-card" aria-labelledby="ar-st-h">
+        <h2 id="ar-st-h" className="ar-card-h">
+          Statement <small>{st.name} · {v.league ? v.league.name : "public arena"}</small>
+        </h2>
+        <dl className="ar-kv ar-st-kv">
+          <div>
+            <dt>Spendable</dt>
+            <dd className="hd-num">{st.points.toLocaleString("en-US")}</dd>
+          </div>
+          <div>
+            <dt>Locked in bids</dt>
+            <dd className="hd-num">{st.locked.toLocaleString("en-US")}</dd>
+          </div>
+          <div>
+            <dt>Entries</dt>
+            <dd className="hd-num">{st.lines.length}</dd>
+          </div>
+          <div>
+            <dt>Ledger balance</dt>
+            <dd className={cx("hd-num", st.lines[0] && st.lines[0].balance === st.points ? "up" : "down")}>{st.lines[0]?.balance.toLocaleString("en-US") ?? "–"}</dd>
+          </div>
+        </dl>
+        <p className="ar-hint">
+          Every change to your points is a double-entry journal entry, hash chained to the one before it. When a round settles its entries are sealed with a Merkle root. The check below recomputes all of it here, in your browser.
+        </p>
+        <div className="ar-chips" role="group" aria-label="Statement actions">
+          <button className="ar-chip" disabled={busy || !st.lines.length} onClick={() => verify(false)}>
+            {busy ? "Checking…" : "Verify in my browser"}
+          </button>
+          <button className="ar-chip" disabled={busy || !st.lines.length} onClick={() => verify(true)}>
+            Tamper test
+          </button>
+          <button className="ar-chip" disabled={!st.lines.length} onClick={csv}>
+            Download CSV
+          </button>
+        </div>
+        {check && <p className={check.ok ? "ar-ok" : "ar-err"} role="status">{check.text}</p>}
+      </section>
+      <section className="ar-card" aria-labelledby="ar-st-lines">
+        <h2 id="ar-st-lines" className="ar-card-h">
+          Entries <small>newest first</small>
+        </h2>
+        {st.lines.length === 0 ? (
+          <p className="ar-empty">Nothing yet. Your first bet will be the first line.</p>
+        ) : (
+          <div className="ar-scroll">
+            <table className="ar-ledger">
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">When</th>
+                  <th scope="col">What</th>
+                  <th scope="col">Points</th>
+                  <th scope="col">Balance</th>
+                  <th scope="col" title="Sealed in its round's Merkle root">Seal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {st.lines.map((l) => (
+                  <tr key={l.entry.n}>
+                    <td className="hd-num ar-muted">{l.entry.n}</td>
+                    <td className="hd-num ar-muted">R{l.entry.round} · {new Date(l.entry.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</td>
+                    <td>
+                      <b>{KIND_LABEL[l.entry.kind] ?? l.entry.kind}</b> <span className="ar-muted">{l.entry.memo}</span>
+                      {l.locked !== 0 && <span className="ar-muted"> · locked {l.locked > 0 ? "+" : "−"}{Math.abs(l.locked)}</span>}
+                    </td>
+                    <td className={cx("hd-num", l.cash > 0 ? "up" : l.cash < 0 ? "down" : "")}>{l.cash > 0 ? "+" : l.cash < 0 ? "−" : ""}{Math.abs(l.cash)}</td>
+                    <td className="hd-num">{l.balance}</td>
+                    <td>{l.proof ? "✓" : sealed.has(l.entry.round) ? "–" : "open"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      {st.seals.length > 0 && (
+        <section className="ar-card" aria-labelledby="ar-st-seals">
+          <h2 id="ar-st-seals" className="ar-card-h">
+            Round seals <small>Merkle roots, public</small>
+          </h2>
+          <ul className="ar-list">
+            {st.seals.slice(0, 8).map((x) => (
+              <li key={x.round}>
+                <span className="grow">Round {x.round} · {x.count} entries</span>
+                <code className="ar-hash" title={x.root}>{x.root.slice(0, 16)}…</code>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
 

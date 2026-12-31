@@ -514,6 +514,12 @@ holds their points and bets; it is never shown to anyone (the view marks "you" w
   shares}}` (null when the book was not used). The view adds `book: {<key>: {bids, asks}}` ([price, lots] levels,
   best first), `trades` (the last 12 book trades, names only) and `me.orders` / `me.locked`; `me.value` is the
   routed cash-out value.
+- Ledger (docs/prd/03-ledger.md): `GET /api/arena/statement[?league=CODE][&format=csv]` returns your statement:
+  `{pid, name, points, locked, from, league, lines: [{entry: {n, t, round, kind, memo, post: [[account, points]],
+  prev, hash}, cash, locked, balance, lockedBalance, proof: [{h, side}] | null}], seals: [{round, root, count, first,
+  last, head, t}]}`, newest first. `hash = SHA-256(canon(entry))` with `canon` in `lib/arena/ledger-core.ts`; `proof`
+  folds the entry's hash up to its round seal's Merkle `root`. Every entry's postings sum to zero. `format=csv`
+  downloads the same lines. The view adds `seals` (the last three roots).
 - `POST /api/arena/sell {key}`: cash out one holding while betting is open. `key` is the agent id (a winner bet),
   `py:<agent>` (ends in profit) or `pn:<agent>` (flat or down); every share of it is sold back to its LMSR market for
   C(q) − C(q − shares), rounded down to whole points. `{points, view}`. The view's `me.value` gives each holding's

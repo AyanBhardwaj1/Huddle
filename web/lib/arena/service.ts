@@ -14,6 +14,8 @@ import { fetchTape, type Sampled } from "./live";
 import { CLAUDE_EVERY, askClaudeTrader } from "./claude";
 import { buy, openPool, prices, sell, sellValue, simulate, type Pool } from "./market";
 import { calibView, careerRows, newSeason, recordRound, type Season } from "./season";
+import { flushLedger, journal, post, readLedger, statement, type Seal } from "./ledger";
+import { type Entry } from "./ledger-core";
 import { LOT, MAX_LOTS, depth, match, newBook, routeBuy, routeSell, sideOf, type Book, type Fill, type Leg, type Order, type Route, type Side } from "./book";
 
 const STATE_KEY = "arena:state:v1";
@@ -73,6 +75,11 @@ export interface ArenaState {
   league?: League;
   /** The exchange: resting limit orders and recent book trades (docs/prd/02-exchange.md). */
   book?: Book;
+  /** The ledger (docs/prd/03-ledger.md): entries not yet flushed, the chain head and count, the latest seals. */
+  jbuf?: Entry[];
+  jhead?: string;
+  jseq?: number;
+  seals?: Seal[];
   v: 1;
   round: Round;
   pool: Pool;
@@ -148,7 +155,7 @@ async function load(now: number, code: string | null = null): Promise<ArenaState
   if (raw) {
     try {
       const s = JSON.parse(raw) as ArenaState;
-      if (s.v === 1) return s;
+      if (s.v === 1) return openLedger(s, now);
     } catch {
       /* a broken record starts over */
     }
@@ -157,7 +164,22 @@ async function load(now: number, code: string | null = null): Promise<ArenaState
   return initial(now);
 }
 
+/** An arena that predates the ledger opens it with one entry: every member's balance as it stands. */
+export function openLedger(s: ArenaState, now: number): ArenaState {
+  if (s.jseq !== undefined || !Object.keys(s.bettors).length) return s;
+  const legs: [string, number][] = [];
+  for (const [tok, b] of Object.entries(s.bettors)) {
+    legs.push([`m:${b.pid}`, b.points]);
+    const locked = (s.book?.orders ?? []).filter((o) => o.owner === tok && o.side === "bid").reduce((x, o) => x + o.left * o.px, 0);
+    if (locked) legs.push([`m:${b.pid}:locked`, locked]);
+  }
+  post(s, "join", "opening balances (the ledger starts here)", now, legs);
+  return s;
+}
+
 async function save(s: ArenaState): Promise<void> {
+  // The ledger first, under the same lock: if the state write fails after it, the next write re-flushes nothing new.
+  if (s.jbuf?.length) await flushLedger(s, Date.now());
   if (s.league) await kvSet(keyOf(s.league.code), JSON.stringify(s), { px: LEAGUE_TTL_MS });
   else await kvSet(STATE_KEY, JSON.stringify(s));
 }
@@ -205,7 +227,7 @@ export async function getTape(now: number, sampled: Sampled | null): Promise<{ t
 /** End the round: crown the best equity, pay the bettors, start the next round with the current roster. */
 export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | null {
   // Open orders go back to their owners before anything pays (a no-op if betting already closed them).
-  cancelAll(s);
+  cancelAll(s, now);
   if (s.book) s.book.tape = [];
   const st = standings(s.round, tape);
   const top = st[0];
@@ -225,6 +247,32 @@ export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | n
       s.closedFair ?? null,
     );
   }
+  journal(s, "payout", `round ${s.round.id} settled: ${out?.name ?? "no winner"}`.slice(0, 120), now, () => payRound(s, st, tied));
+  const f = freshRound(s.round.id + 1, now, roster(s));
+  s.round = f.round;
+  s.pool = f.pool;
+  s.odds = f.odds;
+  s.props = f.props;
+  s.propFair = f.propFair;
+  s.closedAt = null;
+  s.closedFair = null;
+  s.claude.lastStep = 0;
+  const floor = s.league ? Math.max(20, Math.round(s.league.start / 5)) : BAILOUT;
+  journal(s, "bailout", `round ${s.round.id} starts: anyone under ${floor} points is topped up`, now, () => {
+    for (const b of Object.values(s.bettors)) {
+      if (b.round !== s.round.id) {
+        b.round = s.round.id;
+        b.shares = {};
+        b.spent = 0;
+      }
+      if (b.points < floor) b.points = floor;
+    }
+  });
+  return out;
+}
+
+/** Pay a settled round: winner shares (split across a tie) and both sides of every prop. */
+function payRound(s: ArenaState, st: ReturnType<typeof standings>, tied: ReturnType<typeof standings>) {
   for (const b of Object.values(s.bettors)) {
     if (b.round !== s.round.id) continue;
     if (b.spent > 0) b.played = (b.played ?? 0) + 1;
@@ -245,25 +293,6 @@ export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | n
     b.won += Math.floor(won);
     b.points += Math.floor(won);
   }
-  const f = freshRound(s.round.id + 1, now, roster(s));
-  s.round = f.round;
-  s.pool = f.pool;
-  s.odds = f.odds;
-  s.props = f.props;
-  s.propFair = f.propFair;
-  s.closedAt = null;
-  s.closedFair = null;
-  s.claude.lastStep = 0;
-  for (const b of Object.values(s.bettors)) {
-    if (b.round !== s.round.id) {
-      b.round = s.round.id;
-      b.shares = {};
-      b.spent = 0;
-    }
-    const floor = s.league ? Math.max(20, Math.round(s.league.start / 5)) : BAILOUT;
-    if (b.points < floor) b.points = floor;
-  }
-  return out;
 }
 
 export function bettingOpen(s: ArenaState, now: number): boolean {
@@ -282,7 +311,7 @@ export function advance(s: ArenaState, tape: Tape, now: number): { stepped: bool
     s.odds = sim.win;
     s.propFair = sim.profit;
     if (!bettingOpen(s, now) && !s.closedAt) {
-      cancelAll(s);
+      cancelAll(s, now);
       s.closedAt = prices(s.pool);
       s.closedFair = { ...s.odds };
     }
@@ -290,18 +319,22 @@ export function advance(s: ArenaState, tape: Tape, now: number): { stepped: bool
   return { stepped, settled };
 }
 
-function bettorFor(s: ArenaState, token: string | null, name?: unknown): Bettor | null {
+function bettorFor(s: ArenaState, token: string | null, name?: unknown, now = Date.now()): Bettor | null {
   if (!token || token.length < 16 || token.length > 80) return null;
   let b = s.bettors[token];
   if (!b) {
-    if (Object.keys(s.bettors).length >= (s.league ? MAX_LEAGUE_MEMBERS : 500)) {
-      // Forget the quietest bettor (fewest points) to keep the record small.
-      const [k] = Object.entries(s.bettors).sort((x, y) => x[1].points - y[1].points)[0]!;
-      delete s.bettors[k];
-      if (s.book) s.book.orders = s.book.orders.filter((o) => o.owner !== k);
-    }
-    b = { pid: hashStr(token).toString(36), name: cleanName(name) || "Guest", points: s.league?.start ?? START_POINTS, round: s.round.id, shares: {}, spent: 0, won: 0, played: 0 };
-    s.bettors[token] = b;
+    const start = s.league?.start ?? START_POINTS;
+    b = journal(s, "join", `joined with ${start} points`, now, () => {
+      if (Object.keys(s.bettors).length >= (s.league ? MAX_LEAGUE_MEMBERS : 500)) {
+        // Forget the quietest bettor (fewest points) to keep the record small (journaled: their points go back).
+        const [k] = Object.entries(s.bettors).sort((x, y) => x[1].points - y[1].points)[0]!;
+        delete s.bettors[k];
+        if (s.book) s.book.orders = s.book.orders.filter((o) => o.owner !== k);
+      }
+      const nb: Bettor = { pid: hashStr(token).toString(36), name: cleanName(name) || "Guest", points: start, round: s.round.id, shares: {}, spent: 0, won: 0, played: 0 };
+      s.bettors[token] = nb;
+      return nb;
+    });
   } else if (typeof name === "string" && cleanName(name)) b.name = cleanName(name);
   if (b.round !== s.round.id) {
     b.round = s.round.id;
@@ -319,7 +352,22 @@ export type BetKind = "win" | "profit" | "loss";
  * not). Returns the shares bought; each pays 1 point if it comes true.
  */
 export function placeBet(s: ArenaState, token: string | null, name: unknown, agent: unknown, points: unknown, now: number, kind: unknown = "win"): number {
-  const b = bettorFor(s, token, name);
+  bettorFor(s, token, name, now);
+  return journal(
+    s,
+    "bet",
+    (sh) => {
+      const r = lastRoute;
+      const k = kind === "profit" ? "ends in profit" : kind === "loss" ? "ends flat or down" : "wins";
+      return `${r?.used ?? Math.floor(Number(points))} points on ${nameOf(s, String(agent))} ${k}: ${Math.floor(sh)} shares${r && r.legs.some((l) => l.src === "book") ? ` (${r.legs.filter((l) => l.src === "book").reduce((a, l) => a + (l.src === "book" ? l.lots : 0), 0)} lots from the book)` : ""}`;
+    },
+    now,
+    () => placeBetRaw(s, token, name, agent, points, now, kind),
+  );
+}
+
+function placeBetRaw(s: ArenaState, token: string | null, name: unknown, agent: unknown, points: unknown, now: number, kind: unknown): number {
+  const b = bettorFor(s, token, name, now);
   if (!b) throw new ApiError(400, "Open the arena page to get your points first");
   if (!bettingOpen(s, now)) throw new ApiError(400, "Betting is closed for this round. The next one starts soon");
   const id = String(agent ?? "");
@@ -340,6 +388,13 @@ export function placeBet(s: ArenaState, token: string | null, name: unknown, age
   b.shares[key] = (b.shares[key] ?? 0) + sh;
   lastRoute = { ...route, total: sh };
   return sh;
+}
+
+const nameOf = (s: ArenaState, id: string) => s.round.runs[id]?.spec.name ?? id;
+/** "Trend Rider wins" / "Trend Rider in profit" / "Trend Rider flat or down" for a bet key. */
+function labelOf(s: ArenaState, key: string): string {
+  const m = /^p(y|n):(.+)$/.exec(key);
+  return m ? `${nameOf(s, m[2]!)} ${m[1] === "y" ? "in profit" : "flat or down"}` : `${nameOf(s, key)} wins`;
 }
 
 /** The route of the last placeBet or cashOut (for the response; the state never holds it). */
@@ -389,7 +444,22 @@ export const MAX_ORDERS = 400;
  * never against your own), and the rest rests. Returns the order as it stands and its fills.
  */
 export function placeOrder(s: ArenaState, token: string | null, body: Record<string, unknown>, now: number): { order: Order | null; fills: Fill[] } {
-  const b = bettorFor(s, token, body.name);
+  bettorFor(s, token, body.name, now);
+  return journal(
+    s,
+    "order",
+    (r) => {
+      const filled = r.fills.reduce((a, f) => a + f.lots, 0);
+      const n = Number(body.lots);
+      return `${body.side === "ask" ? "ask" : "bid"} ${n} lot${n === 1 ? "" : "s"} of ${labelOf(s, String(body.key))} at ${Number(body.px)}: ${filled} filled${r.order ? `, ${r.order.left} resting` : ""}`;
+    },
+    now,
+    () => placeOrderRaw(s, token, body, now),
+  );
+}
+
+function placeOrderRaw(s: ArenaState, token: string | null, body: Record<string, unknown>, now: number): { order: Order | null; fills: Fill[] } {
+  const b = bettorFor(s, token, body.name, now);
   if (!b) throw new ApiError(400, "Open the arena page to get your points first");
   if (!bettingOpen(s, now)) throw new ApiError(400, "Betting is closed for this round. The next one starts soon");
   const key = String(body.key ?? "");
@@ -435,20 +505,24 @@ function refund(s: ArenaState, o: Order) {
   else b.shares[o.key] = (b.shares[o.key] ?? 0) + o.left * LOT;
 }
 
-export function cancelOrder(s: ArenaState, token: string | null, id: unknown): Order {
+export function cancelOrder(s: ArenaState, token: string | null, id: unknown, now = Date.now()): Order {
   const bk = bookOf(s);
   const o = bk.orders.find((x) => x.id === Number(id) && x.owner === token);
   if (!o) throw new ApiError(404, "No such open order");
-  refund(s, o);
-  bk.orders = bk.orders.filter((x) => x !== o);
-  return o;
+  return journal(s, "cancel", `cancelled ${o.side === "bid" ? "bid" : "ask"} #${o.id}: ${o.left} lot${o.left === 1 ? "" : "s"} of ${labelOf(s, o.key)} at ${o.px}`, now, () => {
+    refund(s, o);
+    bk.orders = bk.orders.filter((x) => x !== o);
+    return o;
+  });
 }
 
 /** Cancel every open order and give back what it locked (betting close and settlement). */
-export function cancelAll(s: ArenaState) {
+export function cancelAll(s: ArenaState, now = Date.now()) {
   if (!s.book?.orders.length) return;
-  for (const o of s.book.orders) refund(s, o);
-  s.book.orders = [];
+  journal(s, "cancel", `betting closed: ${s.book.orders.length} open order${s.book.orders.length === 1 ? "" : "s"} returned`, now, () => {
+    for (const o of s.book!.orders) refund(s, o);
+    s.book!.orders = [];
+  });
 }
 
 /** The pool and outcome a bet key trades in: "<agent>" is the winner market, "py:<agent>" / "pn:<agent>" its prop. */
@@ -476,6 +550,10 @@ const tokenOf = (s: ArenaState, b: Bettor) => Object.keys(s.bettors).find((k) =>
  * Rounded down to whole points, so the house never pays a fraction it did not take in.
  */
 export function cashOut(s: ArenaState, token: string | null, key: unknown, now: number): number {
+  return journal(s, "cashout", (pts) => `cashed out ${labelOf(s, String(key))} for ${pts} points`, now, () => cashOutRaw(s, token, key, now));
+}
+
+function cashOutRaw(s: ArenaState, token: string | null, key: unknown, now: number): number {
   const b = token ? s.bettors[token] : undefined;
   if (!b || b.round !== s.round.id) throw new ApiError(400, "You have no bets in this round");
   if (!bettingOpen(s, now)) throw new ApiError(400, "Betting is closed: holdings now ride to the end of the round");
@@ -587,6 +665,7 @@ export function view(s: ArenaState, tape: Tape, now: number, token: string | nul
     market: { b: s.pool.b, propB: PROP_B, open: bettingOpen(s, now) },
     me: me ? { pid: me.pid, name: me.name, points: me.points, shares: me.round === s.round.id ? me.shares : {}, value: me.round === s.round.id ? cashValues(s, me) : {}, spent: me.spent, won: me.won, orders: (s.book?.orders ?? []).filter((o) => o.owner === token).map((o) => ({ id: o.id, key: o.key, side: o.side, px: o.px, lots: o.lots, left: o.left })), locked: (s.book?.orders ?? []).filter((o) => o.owner === token && o.side === "bid").reduce((a, o) => a + o.left * o.px, 0) } : null,
     book: Object.fromEntries([...new Set((s.book?.orders ?? []).map((o) => o.key))].map((k) => [k, depth(s.book!, k)])),
+    seals: (s.seals ?? []).slice(-3).reverse().map((x) => ({ round: x.round, root: x.root, count: x.count })),
     trades: (s.book?.tape ?? []).slice(-12).reverse().map((f) => ({ key: f.key, px: f.px, lots: f.lots, buyer: f.buyerName, seller: f.sellerName, t: f.t, mine: !!token && (f.buyer === token || f.seller === token) })),
     bettors: Object.values(s.bettors).sort((a, b) => b.points - a.points).slice(0, s.league ? 50 : 8).map((b) => ({ pid: b.pid, name: b.name, points: b.points, won: b.won, played: b.played ?? 0 })),
     league: s.league ? { code: s.league.code, name: s.league.name, start: s.league.start, members: Object.keys(s.bettors).length, created: s.league.created, mine: !!token && hashStr(token).toString(36) === s.league.owner } : null,
@@ -618,7 +697,7 @@ export async function arenaNow(token: string | null, league: unknown = null): Pr
     s.notes = got.notes;
     const { stepped, settled } = advance(s, got.tape, now);
     const fresh = !!token && !s.bettors[token];
-    if (token) bettorFor(s, token);
+    if (token) bettorFor(s, token, undefined, now);
     if (stepped || settled || fresh) await save(s);
     return view(s, got.tape, now, token, got.notes);
   });
@@ -667,6 +746,17 @@ function routeSummary(r: Route) {
     book: { lots: book.reduce((a, l) => a + (l.src === "book" ? l.lots : 0), 0), points: book.reduce((a, l) => a + l.points, 0) },
     amm: { points: Math.round(amm.reduce((a, l) => a + l.points, 0) * 100) / 100, shares: Math.round(amm.reduce((a, l) => a + l.shares, 0) * 100) / 100 },
   };
+}
+
+/** A member's ledger statement (docs/prd/03-ledger.md): entries, running balances, seals and Merkle proofs. */
+export async function arenaStatement(token: string | null, league: unknown) {
+  const now = Date.now();
+  const code = codeFrom(league);
+  const s = await load(now, code);
+  const b = token ? s.bettors[token] : undefined;
+  if (!b) throw new ApiError(404, "You have no points here yet: open the arena first");
+  const st = await readLedger(s);
+  return { ...statement(st, b.pid), name: b.name, points: b.points, locked: (s.book?.orders ?? []).filter((o) => o.owner === token && o.side === "bid").reduce((a, o) => a + o.left * o.px, 0), league: s.league?.code ?? null };
 }
 
 export async function arenaOrder(token: string | null, body: Record<string, unknown>) {

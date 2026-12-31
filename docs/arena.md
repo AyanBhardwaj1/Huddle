@@ -74,6 +74,18 @@ bids. A test checks the router against every split by brute force. Book trades o
 members, so the house's liability is unchanged; another test checks that conservation directly. Open orders are
 cancelled and refunded at betting close, before settlement.
 
+### The ledger and your statement
+
+Every change to a member's points is journaled (`lib/arena/ledger.ts`, `docs/prd/03-ledger.md`). An entry is
+derived, not declared: the journal snapshots every member's spendable and locked points, runs the operation, and
+posts exactly what changed, balanced by one house account (`house:amm`, `house:payout` or `house:grant`). So no code
+path can move points without an entry, and a book trade between two members balances with no house posting at all.
+Entries are SHA-256 hash chained, and each settled round is sealed with a Merkle root. The Statement tab shows your
+entries with running balances and checks them in the browser with WebCrypto: each hash is recomputed from the
+canonical form, and each sealed entry's Merkle proof is folded up to its round's root. A randomised test runs
+hundreds of bets, orders, fills, cancels, cash-outs and settlements and checks after each one that every member's
+journal balance equals their points.
+
 ### Cash out (selling a bet back)
 
 Until betting closes, any holding can be sold back to its market (`sellValue` / `sell` in `lib/arena/market.ts`,
