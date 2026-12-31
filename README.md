@@ -21,6 +21,7 @@ Everything runs on **one website** (Next.js on Vercel, Upstash Redis). The kiosk
 | Host from a phone or laptop (no box needed) | https://huddle-live-eight.vercel.app/host (`?box=1` drives the real box) |
 | Play solo on one phone (a replayed real game against the market) | https://huddle-live-eight.vercel.app/solo |
 | Live odds board (Gemini prices + micromarkets inside each game) | https://huddle-live-eight.vercel.app/live |
+| AI Agent Arena: AI traders with different brains trade live markets; bet on the round, build your own | https://huddle-live-eight.vercel.app/arena |
 | The math, hands on (six labs: ladders, learning rates, Kelly, liquidity-sensitive depth, in-play pricing, totals) | https://huddle-live-eight.vercel.app/math |
 | Box screen in a browser (with the box speaker's audio) | https://huddle-live-eight.vercel.app/kiosk?id=1 |
 | Phone (join and play) | `https://huddle-live-eight.vercel.app/l/CODE` (CODE = the 4-letter party code on the box) |
@@ -84,11 +85,11 @@ This README is the main reference for anyone working on the repo. The original s
 
 ---
 
-## Status (Nov 20, 2026)
+## Status (Dec 31, 2026)
 
 | Piece | State |
 |---|---|
-| Website (lobby, games, five play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (224 tests) and `npm run build` pass. |
+| Website (lobby, games, five play modes, phone, TV, box preview, kiosk API) | **Live on Vercel** at https://huddle-live-eight.vercel.app with Upstash Redis. `npm test` (224 tests at the last deploy; 260 on the branch) and `npm run build` pass. |
 | Kiosk firmware (ESP32-S3 touchscreen) | **Flashed and running on the real box.** Everything added since is delivered through the screen JSON, so it works on the flashed firmware without a reflash. The new logo on the boot and connecting screens shows after the next flash. |
 | Speaker ESP32 + I2S amp | **Running on the box**: plays the room sounds and the ElevenLabs announcer from `/api/kiosk/audio`. |
 | NFC | A passive NFC sticker holding `https://<site>/k/1`: tap to join, and after the final whistle tap to collect. |
@@ -96,6 +97,7 @@ This README is the main reference for anyone working on the repo. The original s
 | QuickNode | **Live**: a QuickNode webhook watches the treasury's USDC account on devnet and delivers each deposit to `/api/quicknode/webhook`. The Streams filter is in the repo too. |
 | ElevenLabs | **Live**: Flash TTS announcer with per-sport and per-game voices, cached and pre-warmed. |
 | Gemini Prediction Markets | **Live**: public read API (no key), real prices in the replays and the demo game, Gemini odds mode. |
+| AI Agent Arena (Dec 5): `/arena` | **Built and tested on the branch.** Eleven agents with different decision rules (trend, mean reversion, breakouts, a market-making grid, Kelly, fading shocks, pairs arbitrage, risk parity, steam chasing in prediction markets, a noise trader, buy and hold) plus Claude when a key is set, trading live Gemini crypto, gold and sports prediction contracts (stocks from Yahoo when reachable) in 15-minute rounds. Free-point betting on the round winner through an LMSR market next to Monte Carlo fair odds, a 24-hour backtest, and an agent builder. Added Dec 13 to 22: a **Season** tab (careers across rounds, and a crowd-vs-simulation forecast scorecard with Brier score, log loss and favourite hit rate); in the backtest, **how different the agents are** (correlation heatmap, effective number of strategies, a one-fund blend) and **"Beat the darts?"**, a luck test against 500 random dartboard portfolios with Holm's correction; in the builder, a **robustness map** (`POST /api/arena/sweep`, a 5 x 5 grid over the two first knobs) that shows whether a setting is a fluke; and on the bet slip, **bet sizing** against the fair odds (bet to fair and Kelly, from the LMSR's closed form) with an exact share estimate. Dec 30: **cash out**, selling a bet back to its market before betting closes (`POST /api/arena/sell`). Dec 31: **leagues**, private arenas for a group of friends with their own markets and table, joined by link, QR or code, and an **exchange**: a limit order book between players next to the market maker, with one-tap bets and cash-outs routed to the best price, and a **ledger**: double-entry, hash-chained, sealed per round with a Merkle root, with a statement you can verify in your browser and download as CSV, a **risk view** (VaR and expected shortfall of your whole slip from the simulation's own futures, a what-if for the bet you are about to place, and the market maker's book), and an installable **practice arena** that runs the agents, market and fair odds entirely in the browser, offline, on a saved day of real prices (`docs/prd/`). Open on PR #1 (not merged or deployed). See `docs/arena.md`. |
 | Calls only, sharpened crowd, Last one standing (Nov 29) | **Built and tested on the branch, not deployed yet.** `npm test` (224) and `npm run build` pass; CI is green. On the box everything is screen JSON (call lists, the crowd's call as the chance, "2 still standing", the sharpened pill) except two small firmware changes that need a reflash: call points drawn in place of $0.00 amounts (`label`), and "Calls are in" instead of "Trading closed" on a Calls only lock. Both were checked on the desktop simulator, not on the real box. |
 | Micromarkets (Nov 27): ladders, `/live`, `/host`, `/solo`, `/math`, Live pick, live scores and self-settling live questions | **Built and tested on the `claude/intelligent-darwin-a3l7eu` branch, not deployed yet.** `npm test` and `npm run build` pass. `/live` needs outbound access to `api.gemini.com` and `site.api.espn.com` (both public, no key). Nothing new on the box needs a reflash. |
 | Coinbase Onramp (`MONEY_MODE=coinbase`) | Written against Coinbase's docs, not run (needs CDP keys). Solana is the money path we demo. |
@@ -106,11 +108,14 @@ This README is the main reference for anyone working on the repo. The original s
 
 ```
 README.md                  <- you are here (all context)
-docs/                      <- original spec PDF
+docs/                      <- original spec PDF, micromarkets.md and arena.md (the math, explained), research notes
+  prd/                     <- product requirements for the standalone app: leagues, exchange, ledger, offline, risk
 web/                       <- the website (Next.js 16, TypeScript). Vercel root directory = web
   config/games.json        <- games, clips, questions, lock timestamps (edit this to add games)
   lib/lmsr.ts              <- pricing math (pure functions, shared by server and phones)
   lib/micro/               <- micromarket math engine: combinatorial LMSR, ladders, LS-LMSR, Bayesian hazard, blending, Kelly (docs/micromarkets.md)
+  lib/arena/               <- AI Agent Arena (docs/arena.md): agents, engine (replay, backtest, luck test, sweep), market (LMSR, Monte Carlo fair odds, bet sizing), book (order book, smart routing), ledger (journal, hash chain, Merkle seals), practice (in-browser arena, compact tapes), risk (slip VaR/ES, house book), season, service (leagues)
+  app/arena                <- the /arena page: live round, season, last 24 hours, build an agent
   lib/lobby.ts             <- lobby state machine, trades, payouts, public view
   lib/kiosk.ts             <- what the kiosk shows + what each kiosk tap does
   lib/money.ts             <- demo money, Coinbase Onramp, USDC payouts
@@ -129,7 +134,7 @@ web/                       <- the website (Next.js 16, TypeScript). Vercel root 
   components/              <- huddle/ (the shared kit: Roll, LockRing, SplitBar, Kinetic, Burst, Avatar, motion), phone/, tv/, KioskView (same layout as firmware), Qr, client helpers
   public/sounds/*.wav      <- room sounds (join, tap, start, lastcall, lock, win, lose, siren, cheer, coin; start/lock/siren/cheer per sport)
   scripts/make-sounds.mjs  <- remakes them (synthesized: whistles, drums, buzzers, per sport; ElevenLabs Sound Effects with a key)
-  test/lmsr.test.mts       <- pricing tests
+  test/*.test.mts          <- tests (npm test): pricing, micromarkets, arena, and more
 firmware/kiosk_screen/     <- Arduino sketch for the Waveshare ESP32-S3-Touch-LCD-4.3
   kiosk_screen.ino         <- setup/loop
   config.h                 <- pins, panel timings, app settings
@@ -167,6 +172,7 @@ Then open:
 | http://localhost:3000/l/ABCD | Phone page for lobby ABCD. Add `?seat=2` to be a second player in the same browser |
 | http://localhost:3000/watch/ABCD | Watch page (click "Start the watch party" once to allow sound) |
 | http://localhost:3000/k/1 | What the NFC tag opens: redirects to kiosk 1's current lobby |
+| http://localhost:3000/arena | AI Agent Arena: watch the agents trade live, bet free points, build your own (needs outbound access to `api.gemini.com`) |
 
 Try a full round without hardware: open `/kiosk?id=1`, tap **Football**, open the lobby link in two tabs (`?seat=2` on the second), join, add test money, tap **Start question 1** on the kiosk, buy YES/NO on the phones, wait for the lock (or tap **Lock now**), tap **It was YES**.
 
@@ -678,7 +684,7 @@ The box's speaker is the room's announcer. The website decides every sound; the 
 
 ## Known limitations / next steps
 
-- No selling of shares; one question at a time per lobby; max 12 players per lobby.
+- No selling of shares in a lobby (the arena's free-point bets can be cashed out); one question at a time per lobby; max 12 players per lobby.
 - Lobbies expire 24 h after their last change (Redis TTL). Balances are not tied to accounts across lobbies.
 - Anyone at the kiosk can tap the result (fine for friends; add a host PIN if needed).
 - Phones authenticate with a random token in `localStorage`. Clearing it means rejoining as a new player (old balance stays on the old player).

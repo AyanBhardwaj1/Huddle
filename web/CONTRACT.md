@@ -483,6 +483,70 @@ untraded opening price).
 points, calls, best streak, beat-the-room count, rank among callers, and the money result when the night had money).
 Public data only, addressed by the public player id; 404 for an unknown player.
 
+## AI Agent Arena (`/api/arena`)
+
+Every request carries `x-arena-token`: the viewer's own random token (40 characters, kept in local storage). It
+holds their points and bets; it is never shown to anyone (the view marks "you" with a public id).
+
+- `GET /api/arena`: the live view, `{now, round: {id, start, end, step, open, closesAt, len, stepMs}, tape: [{id,
+  label, kind, source, last, chg, spark}], agents: [{id, name, color, persona, style, logic, formula, params,
+  universe, custom, rank, mine, equity, ret, sharpe, maxDd, hit, trades, weights, why, whyAt, curve, recent, price,
+  fair}], market, me, bettors, history, notes, builder, claude}`. Each call steps the engine when a step is due
+  (every 10 s) and settles a finished round.
+- `POST /api/arena/bet {agent, points, kind?, name?}`: buy shares with points. `kind` is `win` (finishes the round
+  on top; the default), `profit` (ends above $10,000) or `loss` (does not); each agent's view carries
+  `prop: {yes, fair}` for the profit market. Errors: no
+  token, betting closed (the last 2 minutes), unknown agent, not enough points.
+- Leagues (docs/prd/01-leagues.md): `POST /api/arena/leagues {name, start}` starts a private arena and returns
+  `{league: {code, name, start, owner, created}}`. Then `GET /api/arena?league=CODE`, and `league: CODE` in the body
+  of `bet`, `sell` and `agents`, play inside it: its own rounds, pools, members (starting at `start` points, topped up
+  to start/5), custom agents and season, on the same live prices. The view adds `league: {code, name, start, members,
+  created, mine}` (null in the public arena), and `bettors` lists up to 50 members with `won` and `played`. An
+  unknown code is a 404; a malformed one is a 404 too, never the public arena. Codes are 5 characters from
+  `ABCDEFGHJKMNPQRSTUVWXYZ23456789`; a league expires 30 days after its last write.
+- Exchange (docs/prd/02-exchange.md): `POST /api/arena/order {key, side: "bid"|"ask", lots, px, league?}` places
+  a limit order of `lots` lots (100 shares each, 1 to 1,000) at `px` points a lot (1 to 99). A bid locks lots × px
+  points, an ask locks lots × 100 of your shares. It trades at once against crossing orders at their price (best
+  price, then oldest; never against your own) and the rest rests. `{order (null when fully filled), fills: [{key, px,
+  lots, buyer, seller}], view}`. `POST /api/arena/cancel {id, league?}` cancels one and returns what it locked.
+  Every open order is cancelled and refunded when betting closes. `bet` and `sell` now route between the book and
+  the market maker for the best price and return `route: {total, ammOnly, gain, book: {lots, points}, amm: {points,
+  shares}}` (null when the book was not used). The view adds `book: {<key>: {bids, asks}}` ([price, lots] levels,
+  best first), `trades` (the last 12 book trades, names only) and `me.orders` / `me.locked`; `me.value` is the
+  routed cash-out value.
+- Ledger (docs/prd/03-ledger.md): `GET /api/arena/statement[?league=CODE][&format=csv]` returns your statement:
+  `{pid, name, points, locked, from, league, lines: [{entry: {n, t, round, kind, memo, post: [[account, points]],
+  prev, hash}, cash, locked, balance, lockedBalance, proof: [{h, side}] | null}], seals: [{round, root, count, first,
+  last, head, t}]}`, newest first. `hash = SHA-256(canon(entry))` with `canon` in `lib/arena/ledger-core.ts`; `proof`
+  folds the entry's hash up to its round seal's Merkle `root`. Every entry's postings sum to zero. `format=csv`
+  downloads the same lines. The view adds `seals` (the last three roots).
+- Practice (docs/prd/04-offline.md): `GET /api/arena/tape` returns the server's last day of 1-minute prices in
+  compact form, `{v: 1, at, assets: [{id, label, kind, source, t0, px: [...]}]}` (prices at a fixed one-minute step
+  from `t0`), for `/arena/practice` to save on the device. Everything else in practice runs in the browser
+  (`lib/arena/practice.ts`); nothing is sent back.
+- Risk (docs/prd/05-risk.md): `POST /api/arena/risk {league?, key?, points?}` returns `{before, after, minutes,
+  sims, round, house}`. `before` is your slip's report `{n, ev, sd, basis, pZero, pBelow, var95, es95, q: [5%, 25%,
+  50%, 75%, 95%], shape: [{lo, hi, p}]}` over 1,500 of the fair-odds simulation's futures, settled as the round
+  would; `basis` is what cashing the slip out gets now, and VaR/ES are losses against it. With `key` and `points`,
+  `after` is the same with that bet added (a dry run of the smart router; basis plus the points). The view carries
+  `house: {ifWins, worst, worstId, best, expected, bound, collected}`: the market maker's result if each agent
+  wins, its worst case, its expectation under the fair odds, and the LMSR bound b ln N.
+- `POST /api/arena/sell {key}`: cash out one holding while betting is open. `key` is the agent id (a winner bet),
+  `py:<agent>` (ends in profit) or `pn:<agent>` (flat or down); every share of it is sold back to its LMSR market for
+  C(q) − C(q − shares), rounded down to whole points. `{points, view}`. The view's `me.value` gives each holding's
+  cash-out value now, keyed like `me.shares`.
+- `POST /api/arena/agents {name, archetype, params, persona, universe, color}`: build an agent (joins the next
+  round). Returns `{agent, joins, startsAt, backtest}`. Knobs are clamped; names 2 to 20 characters and unique.
+- `GET /api/arena/backtest`: every agent over the last day of real prices (cached ten minutes), with `diversity`
+  (correlations, effective strategy count, the equal-weight blend) and `luck` (p-value against 500 dartboard
+  portfolios per agent, and its Holm-adjusted value `adj`).
+- `POST /api/arena/sweep` `{"archetype", "params", "universe"}`: the builder's robustness map. The strategy is replayed
+  over the last day on a 5 x 5 grid of its two first knobs (the other knobs as given). Returns `axes`, `grid` (day
+  returns), `trades` per cell, `near` (the cell nearest the given settings), `chosen` (their own replay), `rank`,
+  `profitable`, `median` and `best`. Inputs are clamped as a build would clamp them; cached ten minutes per input.
+
+Env: `ARENA_ROUND_MIN` (round length, default 15), `ARENA_STOCKS=off` (skip the Yahoo fetch).
+
 ## Env vars
 
 | Var | Needed for | Default |
