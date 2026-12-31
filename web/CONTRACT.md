@@ -504,6 +504,16 @@ holds their points and bets; it is never shown to anyone (the view marks "you" w
   created, mine}` (null in the public arena), and `bettors` lists up to 50 members with `won` and `played`. An
   unknown code is a 404; a malformed one is a 404 too, never the public arena. Codes are 5 characters from
   `ABCDEFGHJKMNPQRSTUVWXYZ23456789`; a league expires 30 days after its last write.
+- Exchange (docs/prd/02-exchange.md): `POST /api/arena/order {key, side: "bid"|"ask", lots, px, league?}` places
+  a limit order of `lots` lots (100 shares each, 1 to 1,000) at `px` points a lot (1 to 99). A bid locks lots × px
+  points, an ask locks lots × 100 of your shares. It trades at once against crossing orders at their price (best
+  price, then oldest; never against your own) and the rest rests. `{order (null when fully filled), fills: [{key, px,
+  lots, buyer, seller}], view}`. `POST /api/arena/cancel {id, league?}` cancels one and returns what it locked.
+  Every open order is cancelled and refunded when betting closes. `bet` and `sell` now route between the book and
+  the market maker for the best price and return `route: {total, ammOnly, gain, book: {lots, points}, amm: {points,
+  shares}}` (null when the book was not used). The view adds `book: {<key>: {bids, asks}}` ([price, lots] levels,
+  best first), `trades` (the last 12 book trades, names only) and `me.orders` / `me.locked`; `me.value` is the
+  routed cash-out value.
 - `POST /api/arena/sell {key}`: cash out one holding while betting is open. `key` is the agent id (a winner bet),
   `py:<agent>` (ends in profit) or `pn:<agent>` (flat or down); every share of it is sold back to its LMSR market for
   C(q) − C(q − shares), rounded down to whole points. `{points, view}`. The view's `me.value` gives each holding's

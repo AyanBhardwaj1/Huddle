@@ -15,7 +15,9 @@ type View = {
   tape: { id: string; label: string; kind: string; source: string; last: number | null; chg: number; spark: number[] }[];
   agents: Agent[];
   market: { b: number; propB?: number; open: boolean };
-  me: { pid: string; name: string; points: number; shares: Record<string, number>; value?: Record<string, number>; spent: number; won: number } | null;
+  me: { pid: string; name: string; points: number; shares: Record<string, number>; value?: Record<string, number>; spent: number; won: number; orders?: MyOrder[]; locked?: number } | null;
+  book?: Record<string, { bids: [number, number][]; asks: [number, number][] }>;
+  trades?: { key: string; px: number; lots: number; buyer: string; seller: string; t: number; mine: boolean }[];
   bettors: { pid: string; name: string; points: number; won?: number; played?: number }[];
   league?: { code: string; name: string; start: number; members: number; created: number; mine: boolean } | null;
   history: { id: number; winner: string; name: string; color: string; ret: number; at: number; priced: number | null; tied?: string[] }[];
@@ -39,6 +41,20 @@ type Agent = {
   price: number | null; fair: number | null;
   prop: { yes: number | null; fair: number | null };
 };
+type MyOrder = { id: number; key: string; side: "bid" | "ask"; px: number; lots: number; left: number };
+type RouteSum = { total: number; ammOnly: number; gain: number; book: { lots: number; points: number }; amm: { points: number; shares: number } };
+/** "Trend Rider wins" / "… in profit" / "… flat or down" for a bet key. */
+function keyLabel(v: View, key: string): string {
+  const m = /^p(y|n):(.+)$/.exec(key);
+  const ag = v.agents.find((x) => x.id === (m ? m[2] : key));
+  return `${ag?.name ?? key} ${m ? (m[1] === "y" ? "in profit" : "flat or down") : "wins"}`;
+}
+/** Where a routed bet went, in one sentence. */
+function routeLine(r: RouteSum | null | undefined, unit: "shares" | "points"): string {
+  if (!r || r.book.lots === 0) return "";
+  const via = `${r.book.lots} lot${r.book.lots === 1 ? "" : "s"} from the order book${r.amm.points >= 1 || r.amm.shares >= 1 ? " and the rest through the market maker" : ""}`;
+  return ` Routed ${via}: ${r.gain > 0 ? `${Math.floor(r.gain)} more ${unit}` : "the same"} than the market maker alone.`;
+}
 type Forecast = { brier: number | null; log: number | null; top: number | null };
 type Season = {
   agents: { id: string; name: string; color: string; rounds: number; wins: number; winRate: number; meanRet: number; sdRet: number | null; t: number | null; best: number; worst: number; beatMonkey: number | null }[];
@@ -114,7 +130,7 @@ function token(): string {
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   // Every arena read and write goes to this page's league: the query for the view, the body for actions.
   if (LEAGUE && path === "/api/arena") path += `?league=${LEAGUE}`;
-  if (LEAGUE && typeof init.body === "string" && /^\/api\/arena\/(bet|sell|agents)$/.test(path)) {
+  if (LEAGUE && typeof init.body === "string" && /^\/api\/arena\/(bet|sell|agents|order|cancel)$/.test(path)) {
     init = { ...init, body: JSON.stringify({ ...JSON.parse(init.body), league: LEAGUE }) };
   }
   const r = await fetch(path, { ...init, headers: { "content-type": "application/json", "x-arena-token": token(), ...(init.headers ?? {}) } });
@@ -399,8 +415,8 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
     setSelling(key);
     setMsg(null);
     try {
-      const r = await api<{ points: number }>("/api/arena/sell", { method: "POST", body: JSON.stringify({ key }) });
-      setMsg({ ok: true, text: `Cashed out ${label} for ${r.points} points.` });
+      const r = await api<{ points: number; route?: RouteSum | null }>("/api/arena/sell", { method: "POST", body: JSON.stringify({ key }) });
+      setMsg({ ok: true, text: `Cashed out ${label} for ${r.points} points.${routeLine(r.route, "points")}` });
       onDone();
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : "That cash-out did not go through" });
@@ -418,8 +434,8 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
       } catch {
         /* private mode */
       }
-      const r = await api<{ shares: number }>("/api/arena/bet", { method: "POST", body: JSON.stringify({ agent: a.id, points: amt, kind, name: name.trim() || undefined }) });
-      setMsg({ ok: true, text: `${Math.floor(r.shares)} shares: pays ${Math.floor(r.shares)} points if ${a.name} ${kind === "win" ? "wins the round" : kind === "profit" ? "ends in profit" : "does not end in profit"}.` });
+      const r = await api<{ shares: number; route?: RouteSum | null }>("/api/arena/bet", { method: "POST", body: JSON.stringify({ agent: a.id, points: amt, kind, name: name.trim() || undefined }) });
+      setMsg({ ok: true, text: `${Math.floor(r.shares)} shares: pays ${Math.floor(r.shares)} points if ${a.name} ${kind === "win" ? "wins the round" : kind === "profit" ? "ends in profit" : "does not end in profit"}.${routeLine(r.route, "shares")}` });
       onDone();
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : "That bet did not go through" });
@@ -495,12 +511,14 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
               {busy ? "Betting…" : `Bet ${amt} for ~${est} shares`}
             </button>
             <button className="ar-btn quiet" onClick={() => setPick(null)}>Cancel</button>
+            <BookPanel v={v} k={kind === "win" ? a.id : `${kind === "profit" ? "py" : "pn"}:${a.id}`} mkt={mkt} name={name} onDone={onDone} />
           </>
         ) : (
           <p className="ar-hint" style={{ margin: 0 }}>Open an agent in the standings and tap <b>Bet</b>. Each share pays 1 point if that agent finishes the round on top. Changed your mind? <b>Cash out</b> sells a bet back to the market at its price now, until betting closes.</p>
         )}
         {msg && <p className={msg.ok ? "ar-ok" : "ar-err"} role="status">{msg.text}</p>}
       </div>
+      {(me?.orders?.length ?? 0) > 0 && <MyOrders v={v} onDone={onDone} />}
       {myBets.length > 0 && (
         <ul className="ar-mybets" aria-label="Your bets this round">
           {myBets.map(([key, s]) => {
@@ -523,6 +541,152 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * The order book for one outcome (docs/prd/02-exchange.md): depth on both sides with the market maker's price
+ * between them, a limit-order ticket, and the last book trades. Lots of 100 shares at whole points a lot.
+ */
+function BookPanel({ v, k, mkt, name, onDone }: { v: View; k: string; mkt: number | null; name: string; onDone: () => void }) {
+  const [side, setSide] = useState<"bid" | "ask">("bid");
+  const ammLot = mkt === null ? 50 : Math.min(99, Math.max(1, Math.round(mkt * 100)));
+  const [px, setPx] = useState(ammLot);
+  const [lots, setLots] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => setPx(ammLot), [k]); // eslint-disable-line react-hooks/exhaustive-deps
+  const d = v.book?.[k] ?? { bids: [], asks: [] };
+  const held = Math.floor((v.me?.shares[k] ?? 0) / 100);
+  const trades = (v.trades ?? []).filter((t) => t.key === k).slice(0, 4);
+  async function place() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<{ order: MyOrder | null; fills: { px: number; lots: number }[] }>("/api/arena/order", { method: "POST", body: JSON.stringify({ key: k, side, lots, px, name: name.trim() || undefined }) });
+      const filled = r.fills.reduce((a, f) => a + f.lots, 0);
+      setMsg({ ok: true, text: filled ? `${filled} lot${filled === 1 ? "" : "s"} traded at once${r.order ? `; ${r.order.left} resting at ${px}` : ""}.` : `Resting: ${side === "bid" ? "buy" : "sell"} ${lots} at ${px}. It fills when someone takes it, or comes back when betting closes.` });
+      onDone();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "That order did not go through" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  const levels = Math.max(d.bids.length, d.asks.length, 1);
+  return (
+    <div className="ar-book">
+      <button className="ar-book-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>Order book</span>
+        <small className="ar-muted">
+          {d.bids.length || d.asks.length ? `bid ${d.bids[0]?.[0] ?? "–"} · ask ${d.asks[0]?.[0] ?? "–"} · market maker ${ammLot}` : `no orders yet · market maker ${ammLot}`}
+        </small>
+      </button>
+      {open && (
+        <>
+          <table className="ar-depth" aria-label="Order book: lots at each price">
+            <thead>
+              <tr>
+                <th scope="col">Bids (lots)</th>
+                <th scope="col">Price</th>
+                <th scope="col">Asks (lots)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...d.asks].reverse().map(([p, n]) => (
+                <tr key={`a${p}`}>
+                  <td />
+                  <td className="hd-num">{p}</td>
+                  <td className="hd-num down">{n}</td>
+                </tr>
+              ))}
+              <tr className="ar-depth-mm">
+                <td colSpan={3}>market maker {ammLot}</td>
+              </tr>
+              {d.bids.map(([p, n]) => (
+                <tr key={`b${p}`}>
+                  <td className="hd-num up">{n}</td>
+                  <td className="hd-num">{p}</td>
+                  <td />
+                </tr>
+              ))}
+              {levels === 1 && !d.bids.length && !d.asks.length && (
+                <tr>
+                  <td colSpan={3} className="ar-muted">Nobody has posted an order yet. Be the first.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          <div className="ar-chips" role="radiogroup" aria-label="Order side">
+            <button className="ar-chip" role="radio" aria-checked={side === "bid"} aria-pressed={side === "bid"} onClick={() => setSide("bid")}>
+              Buy (bid)
+            </button>
+            <button className="ar-chip" role="radio" aria-checked={side === "ask"} aria-pressed={side === "ask"} onClick={() => setSide("ask")} disabled={held < 1} title={held < 1 ? "You need at least 1 lot (100 shares) to sell" : undefined}>
+              Sell (ask){held > 0 ? ` · ${held} held` : ""}
+            </button>
+          </div>
+          <div className="ar-ticket">
+            <label className="ar-field">
+              Price per lot
+              <input type="number" inputMode="numeric" min={1} max={99} value={px} onChange={(e) => setPx(Math.max(1, Math.min(99, Math.round(Number(e.target.value) || 1))))} />
+            </label>
+            <label className="ar-field">
+              Lots
+              <input type="number" inputMode="numeric" min={1} max={side === "ask" ? Math.max(1, held) : 1000} value={lots} onChange={(e) => setLots(Math.max(1, Math.min(1000, Math.round(Number(e.target.value) || 1))))} />
+            </label>
+          </div>
+          <p className="ar-hint">
+            A lot is 100 shares and pays 100 points if it comes true. {side === "bid" ? `This bid locks ${lots * px} points until it fills or you cancel.` : `This ask locks ${lots * 100} of your shares and pays ${lots * px} points if taken.`} One-tap bets and cash-outs already route through the book when it beats the market maker.
+          </p>
+          <button className="ar-btn" disabled={busy || !v.round.open || (side === "ask" && lots > held)} onClick={place}>
+            {busy ? "Placing…" : `${side === "bid" ? "Bid" : "Offer"} ${lots} lot${lots === 1 ? "" : "s"} at ${px}`}
+          </button>
+          {msg && <p className={msg.ok ? "ar-ok" : "ar-err"} role="status">{msg.text}</p>}
+          {trades.length > 0 && (
+            <ul className="ar-list ar-book-tape" aria-label="Last book trades">
+              {trades.map((t, i) => (
+                <li key={i}>
+                  <span className="grow">{t.buyer} bought {t.lots} from {t.seller}</span>
+                  <span className="hd-num">@{t.px}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function MyOrders({ v, onDone }: { v: View; onDone: () => void }) {
+  const [busy, setBusy] = useState<number | null>(null);
+  async function cancel(id: number) {
+    setBusy(id);
+    try {
+      await api("/api/arena/cancel", { method: "POST", body: JSON.stringify({ id }) });
+      onDone();
+    } catch {
+      /* the next poll shows the truth */
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <ul className="ar-mybets" aria-label="Your open orders">
+      {(v.me?.orders ?? []).map((o) => (
+        <li key={o.id}>
+          <span>
+            {o.side === "bid" ? "Buy" : "Sell"} {o.left}
+            {o.left !== o.lots ? ` of ${o.lots}` : ""} · {keyLabel(v, o.key)}
+          </span>
+          <span className="hd-num">@{o.px}</span>
+          <button className="ar-chip ar-cash" disabled={busy !== null} onClick={() => cancel(o.id)} aria-label={`Cancel order ${o.id}`}>
+            {busy === o.id ? "Cancelling…" : "Cancel"}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

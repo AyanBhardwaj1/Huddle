@@ -14,6 +14,7 @@ import { fetchTape, type Sampled } from "./live";
 import { CLAUDE_EVERY, askClaudeTrader } from "./claude";
 import { buy, openPool, prices, sell, sellValue, simulate, type Pool } from "./market";
 import { calibView, careerRows, newSeason, recordRound, type Season } from "./season";
+import { LOT, MAX_LOTS, depth, match, newBook, routeBuy, routeSell, sideOf, type Book, type Fill, type Leg, type Order, type Route, type Side } from "./book";
 
 const STATE_KEY = "arena:state:v1";
 const TAPE_KEY = "arena:tape:v1";
@@ -70,6 +71,8 @@ export interface Settled {
 
 export interface ArenaState {
   league?: League;
+  /** The exchange: resting limit orders and recent book trades (docs/prd/02-exchange.md). */
+  book?: Book;
   v: 1;
   round: Round;
   pool: Pool;
@@ -201,6 +204,9 @@ export async function getTape(now: number, sampled: Sampled | null): Promise<{ t
 
 /** End the round: crown the best equity, pay the bettors, start the next round with the current roster. */
 export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | null {
+  // Open orders go back to their owners before anything pays (a no-op if betting already closed them).
+  cancelAll(s);
+  if (s.book) s.book.tape = [];
   const st = standings(s.round, tape);
   const top = st[0];
   // A dead heat (often several agents that never traded, all at exactly $10,000) is shared: each tied agent's
@@ -276,6 +282,7 @@ export function advance(s: ArenaState, tape: Tape, now: number): { stepped: bool
     s.odds = sim.win;
     s.propFair = sim.profit;
     if (!bettingOpen(s, now) && !s.closedAt) {
+      cancelAll(s);
       s.closedAt = prices(s.pool);
       s.closedFair = { ...s.odds };
     }
@@ -291,6 +298,7 @@ function bettorFor(s: ArenaState, token: string | null, name?: unknown): Bettor 
       // Forget the quietest bettor (fewest points) to keep the record small.
       const [k] = Object.entries(s.bettors).sort((x, y) => x[1].points - y[1].points)[0]!;
       delete s.bettors[k];
+      if (s.book) s.book.orders = s.book.orders.filter((o) => o.owner !== k);
     }
     b = { pid: hashStr(token).toString(36), name: cleanName(name) || "Guest", points: s.league?.start ?? START_POINTS, round: s.round.id, shares: {}, spent: 0, won: 0, played: 0 };
     s.bettors[token] = b;
@@ -320,21 +328,127 @@ export function placeBet(s: ArenaState, token: string | null, name: unknown, age
   const pts = Math.floor(Number(points));
   if (!Number.isFinite(pts) || pts < 1) throw new ApiError(400, "Bet at least 1 point");
   if (pts > b.points) throw new ApiError(400, `You have ${b.points} points`);
-  let sh: number;
-  let key: string;
-  if (k === "win") {
-    sh = buy(s.pool, id, pts);
-    key = id;
-  } else {
-    const pool = ((s.props ??= {})[id] ??= openPool({ yes: 0.5, no: 0.5 }, PROP_B));
-    sh = buy(pool, k === "profit" ? "yes" : "no", pts);
-    key = `${k === "profit" ? "py" : "pn"}:${id}`;
-  }
+  const key = k === "win" ? id : `${k === "profit" ? "py" : "pn"}:${id}`;
+  if (k !== "win") (s.props ??= {})[id] ??= openPool({ yes: 0.5, no: 0.5 }, PROP_B);
+  const at = poolOf(s, key)!;
+  // Smart routing: the book's asks where they are cheaper than the market maker, the market maker elsewhere.
+  const route = routeBuy(at.pool, at.id, sideOf(bookOf(s), key, "ask", token!), pts);
+  const sh = execBuy(s, token!, b, key, at, route.legs, now);
   if (sh <= 0) throw new ApiError(400, "That bet did not go through");
-  b.points -= pts;
-  b.spent += pts;
+  b.points -= route.used;
+  b.spent += route.used;
   b.shares[key] = (b.shares[key] ?? 0) + sh;
+  lastRoute = { ...route, total: sh };
   return sh;
+}
+
+/** The route of the last placeBet or cashOut (for the response; the state never holds it). */
+let lastRoute: Route | null = null;
+export const takeRoute = (): Route | null => {
+  const r = lastRoute;
+  lastRoute = null;
+  return r;
+};
+
+function bookOf(s: ArenaState): Book {
+  return (s.book ??= newBook());
+}
+
+function tapeFill(s: ArenaState, f: Fill) {
+  const bk = bookOf(s);
+  bk.tape.push(f);
+  if (bk.tape.length > 40) bk.tape.splice(0, bk.tape.length - 40);
+}
+
+/** Run a buy route: take each ask leg from its order (paying its owner), buy the rest from the market maker. */
+function execBuy(s: ArenaState, token: string, b: Bettor, key: string, at: { pool: Pool; id: string }, legs: Leg[], now: number): number {
+  let sh = 0;
+  for (const l of legs) {
+    if (l.src === "amm") sh += buy(at.pool, at.id, l.points);
+    else {
+      const o = bookOf(s).orders.find((x) => x.id === l.order)!;
+      o.left -= l.lots;
+      const seller = s.bettors[o.owner];
+      if (seller) seller.points += l.lots * o.px;
+      sh += l.lots * LOT;
+      tapeFill(s, { key, px: o.px, lots: l.lots, buyer: token, seller: o.owner, buyerName: b.name, sellerName: o.name, maker: "ask", t: now });
+    }
+  }
+  bookOf(s).orders = bookOf(s).orders.filter((o) => o.left > 0);
+  return sh;
+}
+
+// ---------------------------------------------------------------- limit orders
+
+export const MAX_ORDERS_EACH = 20;
+export const MAX_ORDERS = 400;
+
+/**
+ * A limit order: `lots` lots of `key` at `px` points a lot. A bid locks lots × px points; an ask locks the
+ * lots × LOT shares it sells. It trades at once against crossing orders (at their price, best and oldest first,
+ * never against your own), and the rest rests. Returns the order as it stands and its fills.
+ */
+export function placeOrder(s: ArenaState, token: string | null, body: Record<string, unknown>, now: number): { order: Order | null; fills: Fill[] } {
+  const b = bettorFor(s, token, body.name);
+  if (!b) throw new ApiError(400, "Open the arena page to get your points first");
+  if (!bettingOpen(s, now)) throw new ApiError(400, "Betting is closed for this round. The next one starts soon");
+  const key = String(body.key ?? "");
+  const m = /^p(y|n):(.+)$/.exec(key);
+  if (m && m[2]! in s.pool.q) (s.props ??= {})[m[2]!] ??= openPool({ yes: 0.5, no: 0.5 }, PROP_B);
+  if (!poolOf(s, key)) throw new ApiError(400, "No such market in this round");
+  const side: Side = body.side === "ask" ? "ask" : body.side === "bid" ? "bid" : (() => { throw new ApiError(400, "Side must be bid or ask"); })();
+  const px = Number(body.px);
+  const lots = Number(body.lots);
+  if (!Number.isInteger(px) || px < 1 || px > 99) throw new ApiError(400, "Price must be 1 to 99 points a lot");
+  if (!Number.isInteger(lots) || lots < 1 || lots > MAX_LOTS) throw new ApiError(400, `Lots must be 1 to ${MAX_LOTS}`);
+  const bk = bookOf(s);
+  if (bk.orders.filter((o) => o.owner === token).length >= MAX_ORDERS_EACH) throw new ApiError(400, `You have ${MAX_ORDERS_EACH} open orders: cancel one first`);
+  if (bk.orders.length >= MAX_ORDERS) throw new ApiError(400, "The book is full this round");
+  if (side === "bid") {
+    if (lots * px > b.points) throw new ApiError(400, `That bid locks ${lots * px} points; you have ${b.points}`);
+    b.points -= lots * px;
+    b.spent += lots * px;
+  } else {
+    const have = b.shares[key] ?? 0;
+    if (lots * LOT > have + 1e-9) throw new ApiError(400, `You hold ${Math.floor(have)} shares: ${Math.floor(have / LOT)} lot${Math.floor(have / LOT) === 1 ? "" : "s"} to sell`);
+    b.shares[key] = have - lots * LOT;
+    if (b.shares[key]! < 1e-9) delete b.shares[key];
+  }
+  const o: Order = { id: ++bk.seq, key, side, px, lots, left: lots, owner: token!, name: b.name, t: now };
+  const fills = match(bk, o);
+  for (const f of fills) {
+    const buyer = s.bettors[f.buyer];
+    const seller = s.bettors[f.seller];
+    if (buyer) buyer.shares[key] = (buyer.shares[key] ?? 0) + f.lots * LOT;
+    if (seller) seller.points += f.lots * f.px;
+    // An incoming bid locked its own price; it traded at the (lower or equal) resting price.
+    if (side === "bid" && buyer) buyer.points += f.lots * (px - f.px);
+    tapeFill(s, f);
+  }
+  return { order: o.left > 0 ? o : null, fills };
+}
+
+function refund(s: ArenaState, o: Order) {
+  const b = s.bettors[o.owner];
+  if (!b) return;
+  if (o.side === "bid") b.points += o.left * o.px;
+  else b.shares[o.key] = (b.shares[o.key] ?? 0) + o.left * LOT;
+}
+
+export function cancelOrder(s: ArenaState, token: string | null, id: unknown): Order {
+  const bk = bookOf(s);
+  const o = bk.orders.find((x) => x.id === Number(id) && x.owner === token);
+  if (!o) throw new ApiError(404, "No such open order");
+  refund(s, o);
+  bk.orders = bk.orders.filter((x) => x !== o);
+  return o;
+}
+
+/** Cancel every open order and give back what it locked (betting close and settlement). */
+export function cancelAll(s: ArenaState) {
+  if (!s.book?.orders.length) return;
+  for (const o of s.book.orders) refund(s, o);
+  s.book.orders = [];
 }
 
 /** The pool and outcome a bet key trades in: "<agent>" is the winner market, "py:<agent>" / "pn:<agent>" its prop. */
@@ -350,10 +464,12 @@ export function cashValues(s: ArenaState, b: Bettor): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [key, sh] of Object.entries(b.shares)) {
     const at = sh > 0.01 ? poolOf(s, key) : null;
-    if (at) out[key] = Math.floor(sellValue(at.pool, at.id, sh));
+    if (at) out[key] = routeSell(at.pool, at.id, s.book ? sideOf(s.book, key, "bid", tokenOf(s, b)) : [], sh).total;
   }
   return out;
 }
+
+const tokenOf = (s: ArenaState, b: Bettor) => Object.keys(s.bettors).find((k) => s.bettors[k] === b);
 
 /**
  * Cash out: sell every share of one holding back to its market while betting is open, for the LMSR's price now.
@@ -367,9 +483,26 @@ export function cashOut(s: ArenaState, token: string | null, key: unknown, now: 
   const sh = b.shares[k] ?? 0;
   const at = sh > 0.01 ? poolOf(s, k) : null;
   if (!at) throw new ApiError(400, "You hold no shares of that");
-  const pts = Math.floor(sell(at.pool, at.id, sh));
+  // Smart routing again: bids that pay more than the market maker take whole lots, the market maker the rest.
+  const route = routeSell(at.pool, at.id, sideOf(bookOf(s), k, "bid", token!), sh);
+  let book = 0;
+  let amm = 0;
+  for (const l of route.legs) {
+    if (l.src === "amm") amm += sell(at.pool, at.id, l.shares);
+    else {
+      const o = bookOf(s).orders.find((x) => x.id === l.order)!;
+      o.left -= l.lots;
+      const buyer = s.bettors[o.owner];
+      if (buyer) buyer.shares[k] = (buyer.shares[k] ?? 0) + l.lots * LOT;
+      book += l.lots * o.px;
+      tapeFill(s, { key: k, px: o.px, lots: l.lots, buyer: o.owner, seller: token!, buyerName: o.name, sellerName: b.name, maker: "bid", t: now });
+    }
+  }
+  bookOf(s).orders = bookOf(s).orders.filter((o) => o.left > 0);
+  const pts = book + Math.floor(amm);
   delete b.shares[k];
   b.points += pts;
+  lastRoute = { ...route, total: pts };
   return pts;
 }
 
@@ -452,7 +585,9 @@ export function view(s: ArenaState, tape: Tape, now: number, token: string | nul
       };
     }),
     market: { b: s.pool.b, propB: PROP_B, open: bettingOpen(s, now) },
-    me: me ? { pid: me.pid, name: me.name, points: me.points, shares: me.round === s.round.id ? me.shares : {}, value: me.round === s.round.id ? cashValues(s, me) : {}, spent: me.spent, won: me.won } : null,
+    me: me ? { pid: me.pid, name: me.name, points: me.points, shares: me.round === s.round.id ? me.shares : {}, value: me.round === s.round.id ? cashValues(s, me) : {}, spent: me.spent, won: me.won, orders: (s.book?.orders ?? []).filter((o) => o.owner === token).map((o) => ({ id: o.id, key: o.key, side: o.side, px: o.px, lots: o.lots, left: o.left })), locked: (s.book?.orders ?? []).filter((o) => o.owner === token && o.side === "bid").reduce((a, o) => a + o.left * o.px, 0) } : null,
+    book: Object.fromEntries([...new Set((s.book?.orders ?? []).map((o) => o.key))].map((k) => [k, depth(s.book!, k)])),
+    trades: (s.book?.tape ?? []).slice(-12).reverse().map((f) => ({ key: f.key, px: f.px, lots: f.lots, buyer: f.buyerName, seller: f.sellerName, t: f.t, mine: !!token && (f.buyer === token || f.seller === token) })),
     bettors: Object.values(s.bettors).sort((a, b) => b.points - a.points).slice(0, s.league ? 50 : 8).map((b) => ({ pid: b.pid, name: b.name, points: b.points, won: b.won, played: b.played ?? 0 })),
     league: s.league ? { code: s.league.code, name: s.league.name, start: s.league.start, members: Object.keys(s.bettors).length, created: s.league.created, mine: !!token && hashStr(token).toString(36) === s.league.owner } : null,
     history: s.history.slice(-8).reverse(),
@@ -499,8 +634,9 @@ export async function arenaBet(token: string | null, name: unknown, agent: unkno
     const s = await load(now, code);
     advance(s, got.tape, now);
     const shares = placeBet(s, token, name, agent, points, now, kind);
+    const route = takeRoute();
     await save(s);
-    return { shares, view: view(s, got.tape, now, token, got.notes) };
+    return { shares, route: route && routeSummary(route), view: view(s, got.tape, now, token, got.notes) };
   });
 }
 
@@ -514,8 +650,47 @@ export async function arenaSell(token: string | null, key: unknown, league: unkn
     const s = await load(now, code);
     advance(s, got.tape, now);
     const points = cashOut(s, token, key, now);
+    const route = takeRoute();
     await save(s);
-    return { points, view: view(s, got.tape, now, token, got.notes) };
+    return { points, route: route && routeSummary(route), view: view(s, got.tape, now, token, got.notes) };
+  });
+}
+
+/** Where a routed bet or cash-out went: points or shares through the book and the market maker, and the gain. */
+function routeSummary(r: Route) {
+  const book = r.legs.filter((l) => l.src === "book");
+  const amm = r.legs.filter((l) => l.src === "amm");
+  return {
+    total: r.total,
+    ammOnly: r.ammOnly,
+    gain: r.total - r.ammOnly,
+    book: { lots: book.reduce((a, l) => a + (l.src === "book" ? l.lots : 0), 0), points: book.reduce((a, l) => a + l.points, 0) },
+    amm: { points: Math.round(amm.reduce((a, l) => a + l.points, 0) * 100) / 100, shares: Math.round(amm.reduce((a, l) => a + l.shares, 0) * 100) / 100 },
+  };
+}
+
+export async function arenaOrder(token: string | null, body: Record<string, unknown>) {
+  return arenaWrite(body.league, (s, now) => placeOrder(s, token, body, now), token);
+}
+
+export async function arenaCancel(token: string | null, body: Record<string, unknown>) {
+  return arenaWrite(body.league, (s) => ({ order: cancelOrder(s, token, body.id) }), token);
+}
+
+/** Load, advance, change, save, and return the change with the viewer's new view: one write under the lock. */
+async function arenaWrite<T>(league: unknown, fn: (s: ArenaState, now: number) => T, token: string | null) {
+  const now = Date.now();
+  const code = codeFrom(league);
+  const peek = await load(now, code);
+  const got = await getTape(now, peek.sampled);
+  if (!got) throw new ApiError(503, "Live prices are unreachable right now");
+  return withLock(lockOf(code), async () => {
+    const s = await load(now, code);
+    advance(s, got.tape, now);
+    const out = fn(s, now);
+    await save(s);
+    const strip = (o: unknown) => (o && typeof o === "object" && "owner" in o ? { ...(o as Order), owner: undefined } : o);
+    return { ...(out as object), ...(out && typeof out === "object" && "order" in out ? { order: strip((out as { order: unknown }).order) } : {}), ...(out && typeof out === "object" && "fills" in out ? { fills: (out as { fills: Fill[] }).fills.map((f) => ({ key: f.key, px: f.px, lots: f.lots, buyer: f.buyerName, seller: f.sellerName })) } : {}), view: view(s, got.tape, now, token, got.notes) };
   });
 }
 

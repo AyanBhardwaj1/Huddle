@@ -12,7 +12,7 @@ when the work teaches us something.
 | # | Document | Theme | State |
 |---|---|---|---|
 | 1 | [Leagues](01-leagues.md): private arenas for a group of friends | multiplayer | built |
-| 2 | [Exchange](02-exchange.md): a limit order book next to the market maker, with smart routing | fintech | planned |
+| 2 | [Exchange](02-exchange.md): a limit order book next to the market maker, with smart routing | fintech | built |
 | 3 | [Ledger](03-ledger.md): every point accounted for, double entry, a tamper-evident statement | fintech | planned |
 | 4 | [Offline](04-offline.md): installable app, practice mode that runs in the browser with no server | local | planned |
 | 5 | [Risk](05-risk.md): what your book can lose, and why | fintech | planned |

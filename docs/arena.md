@@ -62,6 +62,18 @@ prop markets, members, custom agents and season are its own, stored at `arena:le
 only the live prices and the house agents' logic are shared. Codes avoid look-alikes (no 0/O, 1/I/L) and are drawn
 by rejection sampling, so all 31 symbols are equally likely. The Claude agent plays only in the public arena.
 
+### The exchange (order book and smart routing)
+
+Next to the market maker there is a limit order book (`lib/arena/book.ts`, `docs/prd/02-exchange.md`). Contracts
+trade in lots of 100 shares at whole points per lot, so book trades never round. Matching is price-time priority at
+the resting order's price with self-trade prevention. One-tap bets and cash-outs are routed: the router buys from
+the market maker while its price is below the best ask, takes the ask once it is no dearer, and repeats. It is exact
+because buying one LMSR outcome from price p to t costs b ln((1 − p)/(1 − t)) whatever the other outcomes are, so
+the points the market maker absorbs before reaching the ask are known in closed form. Selling mirrors it against
+bids. A test checks the router against every split by brute force. Book trades only move shares and points between
+members, so the house's liability is unchanged; another test checks that conservation directly. Open orders are
+cancelled and refunded at betting close, before settlement.
+
 ### Cash out (selling a bet back)
 
 Until betting closes, any holding can be sold back to its market (`sellValue` / `sell` in `lib/arena/market.ts`,
