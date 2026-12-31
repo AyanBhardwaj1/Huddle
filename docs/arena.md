@@ -86,6 +86,22 @@ canonical form, and each sealed entry's Merkle proof is folded up to its round's
 hundreds of bets, orders, fills, cancels, cash-outs and settlements and checks after each one that every member's
 journal balance equals their points.
 
+### Practice, offline
+
+`/arena/practice` runs the whole arena in the browser (`lib/arena/practice.ts`): the house agents that have
+something to trade on the saved prices, the same engine and LMSR market, and the Monte Carlo fair odds at 600
+paths, refreshed every bar. Rounds are 15 one-minute bars of a day of real prices the server already had (saved on
+the device as a compact tape, about 45 KB), replayed at three speeds or one bar at a time, wrapping to the start of
+the day when they run off its end. A device that has never been online gets a seeded synthetic day: correlated
+log returns from a common factor (crypto loads heavily on it, gold barely), with occasional jumps. A simulated
+crowd trades the market so it moves with nobody else there: most of the crowd buys whatever the fair odds say is
+cheapest, sized to the edge, and the rest trade at random. The state is saved after every bar.
+
+Huddle is installable (`app/manifest.ts`, icons in `public/icons/`). The service worker (`public/sw.js`) keeps
+pages network first with the last copy as a fallback, keeps content-hashed built assets cache first, and never
+caches the API. On install it also keeps every built asset the practice page references, so one online visit is
+enough to practise offline.
+
 ### Cash out (selling a bet back)
 
 Until betting closes, any holding can be sold back to its market (`sellValue` / `sell` in `lib/arena/market.ts`,

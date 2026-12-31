@@ -207,6 +207,7 @@ export default function ArenaPage() {
         </a>
         <span className="ar-role">AI Agent Arena</span>
         <nav className="ar-nav" aria-label="Elsewhere">
+          <a href="/arena/practice">Practice</a>
           <a href="/live">Live odds</a>
           <a href="/math">The math</a>
         </nav>

@@ -238,3 +238,27 @@
   .ar-ledger th:nth-child(2), .ar-ledger td:nth-child(2) { display: none; }
   .ar-ledger td:nth-child(3) { overflow-wrap: anywhere; }
 }
+
+/* Practice arena */
+.pr-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 2px; vertical-align: 1px; }
+.pr-dot.on { background: var(--k-green); }
+.pr-dot.off { background: var(--k-gold); }
+.pr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.pr-row .ar-chips { margin-top: 0; }
+.pr-play { width: auto; min-width: 120px; margin-top: 0; padding: 0 22px; }
+.ar-chip[aria-pressed="true"] { background: var(--k-ink); color: var(--k-canvas); }
+.ar-chip:disabled { opacity: 0.45; cursor: default; }
+.pr-link { padding: 0; margin-top: 10px; border: 0; background: none; color: var(--k-ink-2); font: inherit; font-size: 0.875rem; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.pr-agents { list-style: none; margin: 0; padding: 0; display: grid; }
+.pr-agent { display: grid; grid-template-columns: 28px minmax(0, 1fr) 84px 72px auto; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--k-rule); }
+.pr-agent:first-child { border-top: 0; }
+.pr-who { display: grid; min-width: 0; }
+.pr-who .ar-style { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.pr-acts .ar-chip { min-height: 36px; padding: 0 12px; }
+.pr-cash { box-shadow: inset 0 0 0 1px var(--ag, var(--k-green)) !important; }
+@media (min-width: 1000px) { .pr-grid { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; } }
+@media (max-width: 600px) {
+  .pr-agent { grid-template-columns: 22px minmax(0, 1fr) 70px 58px; }
+  .pr-acts { grid-column: 2 / -1; justify-content: flex-start; }
+}

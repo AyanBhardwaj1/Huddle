@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import "@/components/huddle/huddle.css";
+import { ServiceWorker } from "@/components/ServiceWorker";
 
 // Bundled fonts (no runtime CDN). Variable axes are declared so font-weight / font-stretch interpolate.
 const head = localFont({
@@ -29,6 +30,7 @@ export const metadata: Metadata = {
   title: "Huddle",
   description: "Call the next play with your friends. A tiny prediction market for your watch party.",
   applicationName: "Huddle",
+  appleWebApp: { capable: true, title: "Huddle", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
@@ -42,7 +44,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${head.variable} ${num.variable} ${body.variable}`}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <ServiceWorker />
+      </body>
     </html>
   );
 }
