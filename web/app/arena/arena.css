@@ -192,3 +192,20 @@
 .ar-banner b { color: var(--k-gold); }
 .ar-feed .ar-side-tag { display: inline-block; width: auto; margin: 0 4px; vertical-align: 1px; }
 .ar-side-tag.buy, .ar-side-tag.sell { display: inline-block; grid-template-columns: none; }
+
+/* Leagues */
+.ar-kicker { margin: 0 0 4px; font-size: 0.8125rem; font-weight: 800; letter-spacing: 0.02em; color: var(--k-green); }
+.ar-league { margin: 14px 0 4px; padding: 12px 14px; border-radius: var(--k-r-panel); background: var(--k-card); box-shadow: inset 0 0 0 1px var(--k-rule); }
+.ar-league-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.ar-league-where { margin: 0; font-size: 0.9375rem; min-width: 0; }
+.ar-code { display: inline-block; padding: 1px 8px; border-radius: 6px; background: var(--k-canvas-deep); box-shadow: inset 0 0 0 1px var(--k-rule-strong); font-weight: 800; letter-spacing: 0.12em; }
+.ar-chip-link { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.ar-league-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 0.8125rem; }
+.ar-league-panel { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--k-rule); max-width: 560px; }
+.ar-league-share { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; max-width: none; }
+.ar-league-share > div { flex: 1 1 260px; min-width: 0; }
+.ar-league-share p { margin: 0; font-size: 0.875rem; color: var(--k-ink-2); overflow-wrap: anywhere; }
+.ar-qr { border-radius: 10px; flex: none; }
+.ar-table li { display: flex; align-items: center; gap: 8px; }
+.ar-table li.me { color: var(--k-green); }
+.ar-rank { width: 1.6em; text-align: right; flex: none; }

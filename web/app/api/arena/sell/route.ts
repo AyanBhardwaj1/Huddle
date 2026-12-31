@@ -10,6 +10,6 @@ export async function POST(req: Request) {
   return handle(async () => {
     await rateLimit(req, "host");
     const body = await readBody(req);
-    return json(await arenaSell(req.headers.get("x-arena-token"), body.key));
+    return json(await arenaSell(req.headers.get("x-arena-token"), body.key, body.league));
   });
 }

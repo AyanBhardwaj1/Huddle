@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Wordmark } from "@/components/huddle";
 import { cx } from "@/components/phone/ui";
 import { moveTo, sizeBet } from "@/lib/arena/market";
+import { Qr } from "@/components/Qr";
 
 type View = {
   now: number;
@@ -15,7 +16,8 @@ type View = {
   agents: Agent[];
   market: { b: number; propB?: number; open: boolean };
   me: { pid: string; name: string; points: number; shares: Record<string, number>; value?: Record<string, number>; spent: number; won: number } | null;
-  bettors: { pid: string; name: string; points: number }[];
+  bettors: { pid: string; name: string; points: number; won?: number; played?: number }[];
+  league?: { code: string; name: string; start: number; members: number; created: number; mine: boolean } | null;
   history: { id: number; winner: string; name: string; color: string; ret: number; at: number; priced: number | null; tied?: string[] }[];
   season: Season;
   notes: string[];
@@ -67,6 +69,25 @@ type Luck = { p: number; adj: number; n: number; median: number; p90: number };
 type Backtest = { diversity?: Diversity; luck?: Record<string, Luck>; rows: { id: string; name: string; color: string; mine?: boolean; stats: { ret: number; sharpe: number; maxDd: number; trades: number; hit: number | null }; curve: number[] }[]; bars: number; from: number; to: number };
 
 const TOKEN_KEY = "huddle:arena-token";
+const LEAGUES_KEY = "huddle:arena-leagues";
+/** The league this page plays in (from ?league=CODE), or null for the public arena. Set once on load. */
+let LEAGUE: string | null = null;
+type Recent = { code: string; name: string };
+function recentLeagues(): Recent[] {
+  try {
+    const j = JSON.parse(localStorage.getItem(LEAGUES_KEY) ?? "[]") as Recent[];
+    return Array.isArray(j) ? j.filter((x) => x && typeof x.code === "string").slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+function rememberLeague(r: Recent) {
+  try {
+    localStorage.setItem(LEAGUES_KEY, JSON.stringify([r, ...recentLeagues().filter((x) => x.code !== r.code)].slice(0, 8)));
+  } catch {
+    /* private mode */
+  }
+}
 const NAME_KEY = "huddle:arena-name";
 const pct = (x: number, d = 1) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(d)}%`;
 const odds = (p: number | null) => (p === null ? "–" : p < 0.005 ? "<1%" : p > 0.995 ? ">99%" : `${Math.round(p * 100)}%`);
@@ -91,6 +112,11 @@ function token(): string {
 }
 
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // Every arena read and write goes to this page's league: the query for the view, the body for actions.
+  if (LEAGUE && path === "/api/arena") path += `?league=${LEAGUE}`;
+  if (LEAGUE && typeof init.body === "string" && /^\/api\/arena\/(bet|sell|agents)$/.test(path)) {
+    init = { ...init, body: JSON.stringify({ ...JSON.parse(init.body), league: LEAGUE }) };
+  }
   const r = await fetch(path, { ...init, headers: { "content-type": "application/json", "x-arena-token": token(), ...(init.headers ?? {}) } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((j as { error?: string }).error || `HTTP ${r.status}`);
@@ -123,6 +149,13 @@ export default function ArenaPage() {
   const [pick, setPick] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const skew = useRef(0);
+  // undefined until the URL has been read (after hydration), then the league code or null.
+  const [league, setLeague] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get("league");
+    LEAGUE = c ? c.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5) || null : null;
+    setLeague(LEAGUE);
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -135,6 +168,7 @@ export default function ArenaPage() {
     }
   }, []);
   useEffect(() => {
+    if (league === undefined) return;
     load();
     const t = setInterval(load, 3000);
     const c = setInterval(() => setNow(Date.now()), 500);
@@ -142,7 +176,10 @@ export default function ArenaPage() {
       clearInterval(t);
       clearInterval(c);
     };
-  }, [load]);
+  }, [load, league]);
+  useEffect(() => {
+    if (v?.league) rememberLeague({ code: v.league.code, name: v.league.name });
+  }, [v?.league?.code, v?.league?.name]); // eslint-disable-line react-hooks/exhaustive-deps
   const serverNow = now + skew.current;
 
   return (
@@ -160,6 +197,7 @@ export default function ArenaPage() {
       <main className="ar-main" id="main">
         <section className="ar-hero" aria-labelledby="ar-h">
           <div>
+            {v?.league && <p className="ar-kicker">League · {v.league.name}</p>}
             <h1 id="ar-h" className="ar-h">Bet on the bots.</h1>
             <p className="ar-lead">
               {v ? v.agents.length : "A dozen"} AI traders with different brains trade the same live markets with the same $10,000. Trend riders, dip buyers, a market maker, a Kelly bettor, a pairs arbitrageur, a monkey with darts{v?.claude ? ", and Claude" : ""}. Bet points on who finishes the round on top, or build your own and send it in.
@@ -173,6 +211,8 @@ export default function ArenaPage() {
             </div>
           )}
         </section>
+
+        {league !== undefined && <LeagueBar v={v} league={league} />}
 
         {v && (
           <section aria-label="Live markets">
@@ -206,7 +246,17 @@ export default function ArenaPage() {
         </div>
 
         {v && <WinnerBanner v={v} />}
-        {err && !v && <p className="ar-err">{err}</p>}
+        {err && !v && (
+          <p className="ar-err">
+            {err}
+            {league && (
+              <>
+                {" "}
+                <a href="/arena">Go to the public arena</a>
+              </>
+            )}
+          </p>
+        )}
         {!v && !err && <p className="ar-muted">Loading the arena…</p>}
 
         {v && tab === "live" && (
@@ -550,17 +600,162 @@ function HistoryCard({ v }: { v: View }) {
       )}
       {v.bettors.length > 0 && (
         <>
-          <h3 className="ar-card-h" style={{ marginTop: 16, fontSize: "1.0625rem" }}>Best bettors</h3>
-          <ol className="ar-list">
-            {v.bettors.map((b) => (
-              <li key={b.pid}>
+          <h3 className="ar-card-h" style={{ marginTop: 16, fontSize: "1.0625rem" }}>
+            {v.league ? "League table" : "Best bettors"} {v.league && <small>{v.league.members} member{v.league.members === 1 ? "" : "s"}</small>}
+          </h3>
+          <ol className={cx("ar-list", v.league && "ar-table")}>
+            {v.bettors.map((b, i) => (
+              <li key={b.pid} className={cx(v.me?.pid === b.pid && "me")}>
+                {v.league && <span className="ar-muted hd-num ar-rank">{i + 1}</span>}
                 <span className="grow">{b.name}{v.me?.pid === b.pid ? " (you)" : ""}</span>
+                {v.league && (
+                  <span className="ar-muted hd-num" title="Points won last round · rounds played">
+                    {b.won ? `+${b.won}` : "–"} · {b.played ?? 0}r
+                  </span>
+                )}
                 <span className="hd-num">{b.points}</span>
               </li>
             ))}
           </ol>
         </>
       )}
+    </section>
+  );
+}
+
+/** Where you are playing: the public arena or a league, with share, join and start-a-league controls. */
+function LeagueBar({ v, league }: { v: View | null; league: string | null }) {
+  const [mode, setMode] = useState<"none" | "start" | "join" | "share">("none");
+  const [name, setName] = useState("");
+  const [start, setStart] = useState(1000);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [recent, setRecent] = useState<Recent[]>([]);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setRecent(recentLeagues()), [v?.league?.code]);
+  const link = typeof window !== "undefined" && league ? `${window.location.origin}/arena?league=${league}` : "";
+  async function create() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<{ league: { code: string; name: string } }>("/api/arena/leagues", { method: "POST", body: JSON.stringify({ name, start }) });
+      rememberLeague({ code: r.league.code, name: r.league.name });
+      window.location.href = `/arena?league=${r.league.code}`;
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Could not start the league");
+      setBusy(false);
+    }
+  }
+  function join() {
+    const c = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (c.length !== 5) return setMsg("A league code is 5 letters and digits");
+    window.location.href = `/arena?league=${c}`;
+  }
+  async function share() {
+    try {
+      if (navigator.share) await navigator.share({ title: `Join ${v?.league?.name ?? "my league"} on Huddle`, url: link });
+      else {
+        await navigator.clipboard.writeText(link);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }
+    } catch {
+      /* dismissed */
+    }
+  }
+  const others = recent.filter((r) => r.code !== league);
+  return (
+    <section className="ar-league" aria-label="Where you are playing">
+      <div className="ar-league-row">
+        <p className="ar-league-where">
+          {league ? (
+            <>
+              <b>{v?.league?.name ?? "League"}</b> <span className="ar-code hd-num">{league}</span>
+              {v?.league && <span className="ar-muted"> · {v.league.members} playing · start {v.league.start.toLocaleString("en-US")} points</span>}
+            </>
+          ) : (
+            <>
+              <b>Public arena</b> <span className="ar-muted">· everyone on Huddle. Start a league to play with just your friends.</span>
+            </>
+          )}
+        </p>
+        <div className="ar-chips" role="group" aria-label="League">
+          {league && (
+            <button className="ar-chip" aria-pressed={mode === "share"} onClick={() => setMode(mode === "share" ? "none" : "share")}>
+              Invite
+            </button>
+          )}
+          <button className="ar-chip" aria-pressed={mode === "start"} onClick={() => setMode(mode === "start" ? "none" : "start")}>
+            Start a league
+          </button>
+          <button className="ar-chip" aria-pressed={mode === "join"} onClick={() => setMode(mode === "join" ? "none" : "join")}>
+            Join with a code
+          </button>
+          {league && (
+            <a className="ar-chip ar-chip-link" href="/arena">
+              Public arena
+            </a>
+          )}
+        </div>
+      </div>
+      {others.length > 0 && mode === "none" && (
+        <p className="ar-league-recent">
+          <span className="ar-muted">Your leagues:</span>{" "}
+          {others.map((r) => (
+            <a key={r.code} href={`/arena?league=${r.code}`} className="ar-chip ar-chip-link">
+              {r.name} <span className="hd-num ar-muted">{r.code}</span>
+            </a>
+          ))}
+        </p>
+      )}
+      {mode === "share" && league && (
+        <div className="ar-league-panel ar-league-share">
+          <Qr text={link} size={168} className="ar-qr" />
+          <div>
+            <p>
+              Friends open <b className="hd-num">{link.replace(/^https?:\/\//, "")}</b> or scan this, or type <b className="ar-code hd-num">{league}</b> under &ldquo;Join with a code&rdquo;. Everyone gets the same starting points, and only your league&apos;s bets move your league&apos;s prices.
+            </p>
+            <button className="ar-btn" onClick={share} style={{ maxWidth: 260 }}>
+              {copied ? "Link copied" : "Share the link"}
+            </button>
+          </div>
+        </div>
+      )}
+      {mode === "start" && (
+        <div className="ar-league-panel">
+          <label className="ar-field">
+            League name
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} placeholder="Sunday crew" />
+          </label>
+          <div className="ar-field">
+            Starting points for everyone
+            <div className="ar-chips" role="radiogroup" aria-label="Starting points">
+              {[500, 1000, 2500, 10000].map((x) => (
+                <button key={x} className="ar-chip" role="radio" aria-checked={start === x} aria-pressed={start === x} onClick={() => setStart(x)}>
+                  {x.toLocaleString("en-US")}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button className="ar-btn" disabled={busy || name.trim().length < 2} onClick={create} style={{ maxWidth: 260 }}>
+            {busy ? "Starting…" : "Start the league"}
+          </button>
+          <p className="ar-hint">Its own rounds, markets, table and season on the same live prices. It lasts 30 days after the last bet.</p>
+        </div>
+      )}
+      {mode === "join" && (
+        <div className="ar-league-panel">
+          <label className="ar-field">
+            League code
+            <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={7} placeholder="K7QX2" autoCapitalize="characters" autoComplete="off" spellCheck={false} onKeyDown={(e) => e.key === "Enter" && join()} />
+          </label>
+          <button className="ar-btn" onClick={join} style={{ maxWidth: 260 }}>
+            Join
+          </button>
+        </div>
+      )}
+      {msg && <p className="ar-err" role="status">{msg}</p>}
     </section>
   );
 }

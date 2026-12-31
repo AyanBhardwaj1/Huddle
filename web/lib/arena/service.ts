@@ -40,6 +40,19 @@ export interface Bettor {
   spent: number;
   /** Points won in the last settled round. */
   won: number;
+  /** Rounds this bettor put points into (for a league's table). */
+  played?: number;
+}
+
+/** A private arena's header (docs/prd/01-leagues.md). Absent on the public arena. */
+export interface League {
+  code: string;
+  name: string;
+  /** Starting stake for each member. */
+  start: number;
+  /** Device token hash of whoever created it. */
+  owner: string;
+  created: number;
 }
 
 export interface Settled {
@@ -56,6 +69,7 @@ export interface Settled {
 }
 
 export interface ArenaState {
+  league?: League;
   v: 1;
   round: Round;
   pool: Pool;
@@ -77,8 +91,9 @@ export interface ArenaState {
   claude: { lastStep: number; asking: number };
 }
 
-function roster(s: Pick<ArenaState, "customs">): AgentSpec[] {
-  return [...HOUSE, ...(aiEnabled() ? [CLAUDE_AGENT] : []), ...s.customs];
+function roster(s: Pick<ArenaState, "customs" | "league">): AgentSpec[] {
+  // Claude thinks only in the public arena: one model call per step, not one per league.
+  return [...HOUSE, ...(aiEnabled() && !s.league ? [CLAUDE_AGENT] : []), ...s.customs];
 }
 
 function freshRound(id: number, now: number, specs: AgentSpec[]): { round: Round; pool: Pool; odds: Record<string, number>; props: Record<string, Pool>; propFair: Record<string, number> } {
@@ -93,14 +108,40 @@ function freshRound(id: number, now: number, specs: AgentSpec[]): { round: Round
   };
 }
 
-export function initial(now: number): ArenaState {
-  const base = { customs: [] as AgentSpec[] };
+export function initial(now: number, league?: League): ArenaState {
+  const base = { customs: [] as AgentSpec[], league };
   const f = freshRound(1, now, roster(base));
-  return { v: 1, ...f, closedAt: null, bettors: {}, customs: [], history: [], sampled: { pred: {} }, notes: [], claude: { lastStep: 0, asking: 0 } };
+  return { v: 1, ...(league ? { league } : {}), ...f, closedAt: null, bettors: {}, customs: [], history: [], sampled: { pred: {} }, notes: [], claude: { lastStep: 0, asking: 0 } };
 }
 
-async function load(now: number): Promise<ArenaState> {
-  const raw = await kvGet(STATE_KEY);
+// ---------------------------------------------------------------- leagues
+
+/** No look-alikes (0/O, 1/I/L): 31 symbols, so 31^5 ≈ 28.6 million codes. */
+export const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const LEAGUE_TTL_MS = 30 * 24 * 3600_000;
+export const MAX_LEAGUE_MEMBERS = 200;
+const LEAGUE_PREFIX = "arena:league:";
+
+export function newCode(rand: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {
+  // Rejection sampling keeps every symbol equally likely (256 is not a multiple of 31).
+  let out = "";
+  while (out.length < 5) for (const x of rand(8)) if (x < 248 && out.length < 5) out += CODE_ALPHABET[x % 31];
+  return out;
+}
+
+/** A code as typed: upper case, look-alikes mapped to what they must mean, anything else rejected. */
+export function cleanCode(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const c = String(raw).toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+  // 0 and 1 are never issued; a typed O or I/L is someone misreading nothing, so it cannot match a code.
+  return /^[A-HJ-NP-Z2-9]{5}$/.test(c) ? c : "";
+}
+
+const keyOf = (code: string | null) => (code ? LEAGUE_PREFIX + code : STATE_KEY);
+const lockOf = (code: string | null) => (code ? `arena:${code}` : "arena");
+
+async function load(now: number, code: string | null = null): Promise<ArenaState> {
+  const raw = await kvGet(keyOf(code));
   if (raw) {
     try {
       const s = JSON.parse(raw) as ArenaState;
@@ -109,11 +150,39 @@ async function load(now: number): Promise<ArenaState> {
       /* a broken record starts over */
     }
   }
+  if (code) throw new ApiError(404, `No league ${code}. Check the code, or start a new league`);
   return initial(now);
 }
 
 async function save(s: ArenaState): Promise<void> {
-  await kvSet(STATE_KEY, JSON.stringify(s));
+  if (s.league) await kvSet(keyOf(s.league.code), JSON.stringify(s), { px: LEAGUE_TTL_MS });
+  else await kvSet(STATE_KEY, JSON.stringify(s));
+}
+
+/** Resolve a league code from a request, refusing a malformed one rather than falling back to the public arena. */
+function codeFrom(raw: unknown): string | null {
+  const c = cleanCode(raw);
+  if (c === "") throw new ApiError(404, "That is not a league code (5 letters and digits)");
+  return c;
+}
+
+export function makeLeague(token: string | null, body: Record<string, unknown>, now: number, code: string): ArenaState {
+  if (!token || token.length < 16 || token.length > 80) throw new ApiError(400, "Open the arena page first");
+  const name = String(body.name ?? "").replace(/[^\p{L}\p{N} ._'&!?-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 24);
+  if (name.length < 2) throw new ApiError(400, "Give the league a name (2 to 24 characters)");
+  const start = Math.round(Number(body.start ?? START_POINTS));
+  if (!Number.isFinite(start) || start < 100 || start > 10_000) throw new ApiError(400, "Starting points must be 100 to 10,000");
+  return initial(now, { code, name, start, owner: hashStr(token).toString(36), created: now });
+}
+
+export async function arenaLeague(token: string | null, body: Record<string, unknown>) {
+  const now = Date.now();
+  for (let i = 0; i < 6; i++) {
+    const s = makeLeague(token, body, now, newCode());
+    // nx: a collision (one in millions) draws again instead of overwriting someone's league.
+    if (await kvSet(keyOf(s.league!.code), JSON.stringify(s), { nx: true, px: LEAGUE_TTL_MS })) return { league: s.league };
+  }
+  throw new ApiError(503, "Could not find a free league code. Try again");
 }
 
 /** The tape, at most TAPE_FRESH_MS old; one fetch at a time (others read the kept one). */
@@ -152,6 +221,7 @@ export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | n
   }
   for (const b of Object.values(s.bettors)) {
     if (b.round !== s.round.id) continue;
+    if (b.spent > 0) b.played = (b.played ?? 0) + 1;
     b.won = Math.floor(tied.reduce((a, x) => a + (b.shares[x.id] ?? 0) / tied.length, 0));
     b.points += b.won;
   }
@@ -184,7 +254,8 @@ export function settleRound(s: ArenaState, tape: Tape, now: number): Settled | n
       b.shares = {};
       b.spent = 0;
     }
-    if (b.points < BAILOUT) b.points = BAILOUT;
+    const floor = s.league ? Math.max(20, Math.round(s.league.start / 5)) : BAILOUT;
+    if (b.points < floor) b.points = floor;
   }
   return out;
 }
@@ -216,12 +287,12 @@ function bettorFor(s: ArenaState, token: string | null, name?: unknown): Bettor 
   if (!token || token.length < 16 || token.length > 80) return null;
   let b = s.bettors[token];
   if (!b) {
-    if (Object.keys(s.bettors).length >= 500) {
+    if (Object.keys(s.bettors).length >= (s.league ? MAX_LEAGUE_MEMBERS : 500)) {
       // Forget the quietest bettor (fewest points) to keep the record small.
       const [k] = Object.entries(s.bettors).sort((x, y) => x[1].points - y[1].points)[0]!;
       delete s.bettors[k];
     }
-    b = { pid: hashStr(token).toString(36), name: cleanName(name) || "Guest", points: START_POINTS, round: s.round.id, shares: {}, spent: 0, won: 0 };
+    b = { pid: hashStr(token).toString(36), name: cleanName(name) || "Guest", points: s.league?.start ?? START_POINTS, round: s.round.id, shares: {}, spent: 0, won: 0, played: 0 };
     s.bettors[token] = b;
   } else if (typeof name === "string" && cleanName(name)) b.name = cleanName(name);
   if (b.round !== s.round.id) {
@@ -382,7 +453,8 @@ export function view(s: ArenaState, tape: Tape, now: number, token: string | nul
     }),
     market: { b: s.pool.b, propB: PROP_B, open: bettingOpen(s, now) },
     me: me ? { pid: me.pid, name: me.name, points: me.points, shares: me.round === s.round.id ? me.shares : {}, value: me.round === s.round.id ? cashValues(s, me) : {}, spent: me.spent, won: me.won } : null,
-    bettors: Object.values(s.bettors).sort((a, b) => b.points - a.points).slice(0, 8).map((b) => ({ pid: b.pid, name: b.name, points: b.points })),
+    bettors: Object.values(s.bettors).sort((a, b) => b.points - a.points).slice(0, s.league ? 50 : 8).map((b) => ({ pid: b.pid, name: b.name, points: b.points, won: b.won, played: b.played ?? 0 })),
+    league: s.league ? { code: s.league.code, name: s.league.name, start: s.league.start, members: Object.keys(s.bettors).length, created: s.league.created, mine: !!token && hashStr(token).toString(36) === s.league.owner } : null,
     history: s.history.slice(-8).reverse(),
     season: s.season ? { agents: careerRows(s.season), calib: calibView(s.season.calib) } : { agents: [], calib: calibView(newSeason().calib) },
     notes: [...new Set([...notes, ...s.notes])].slice(0, 3),
@@ -399,13 +471,14 @@ export function view(s: ArenaState, tape: Tape, now: number, token: string | nul
 
 // ---------------------------------------------------------------- entry points for the routes
 
-export async function arenaNow(token: string | null): Promise<ReturnType<typeof view>> {
+export async function arenaNow(token: string | null, league: unknown = null): Promise<ReturnType<typeof view>> {
   const now = Date.now();
-  const peek = await load(now);
+  const code = codeFrom(league);
+  const peek = await load(now, code);
   const got = await getTape(now, peek.sampled);
   if (!got) throw new ApiError(503, "Live prices are unreachable right now. Try again in a minute");
-  return withLock("arena", async () => {
-    const s = await load(now);
+  return withLock(lockOf(code), async () => {
+    const s = await load(now, code);
     s.sampled = got.sampled;
     s.notes = got.notes;
     const { stepped, settled } = advance(s, got.tape, now);
@@ -416,13 +489,14 @@ export async function arenaNow(token: string | null): Promise<ReturnType<typeof 
   });
 }
 
-export async function arenaBet(token: string | null, name: unknown, agent: unknown, points: unknown, kind: unknown = "win") {
+export async function arenaBet(token: string | null, name: unknown, agent: unknown, points: unknown, kind: unknown = "win", league: unknown = null) {
   const now = Date.now();
-  const peek = await load(now);
+  const code = codeFrom(league);
+  const peek = await load(now, code);
   const got = await getTape(now, peek.sampled);
   if (!got) throw new ApiError(503, "Live prices are unreachable right now");
-  return withLock("arena", async () => {
-    const s = await load(now);
+  return withLock(lockOf(code), async () => {
+    const s = await load(now, code);
     advance(s, got.tape, now);
     const shares = placeBet(s, token, name, agent, points, now, kind);
     await save(s);
@@ -430,13 +504,14 @@ export async function arenaBet(token: string | null, name: unknown, agent: unkno
   });
 }
 
-export async function arenaSell(token: string | null, key: unknown) {
+export async function arenaSell(token: string | null, key: unknown, league: unknown = null) {
   const now = Date.now();
-  const peek = await load(now);
+  const code = codeFrom(league);
+  const peek = await load(now, code);
   const got = await getTape(now, peek.sampled);
   if (!got) throw new ApiError(503, "Live prices are unreachable right now");
-  return withLock("arena", async () => {
-    const s = await load(now);
+  return withLock(lockOf(code), async () => {
+    const s = await load(now, code);
     advance(s, got.tape, now);
     const points = cashOut(s, token, key, now);
     await save(s);
@@ -446,10 +521,11 @@ export async function arenaSell(token: string | null, key: unknown) {
 
 export async function arenaBuild(token: string | null, body: Record<string, unknown>) {
   const now = Date.now();
-  const peek = await load(now);
+  const code = codeFrom(body.league);
+  const peek = await load(now, code);
   const got = await getTape(now, peek.sampled);
-  return withLock("arena", async () => {
-    const s = await load(now);
+  return withLock(lockOf(code), async () => {
+    const s = await load(now, code);
     const spec = addAgent(s, token, body);
     await save(s);
     // Instant feedback: how this agent would have done over the last day, against the house.

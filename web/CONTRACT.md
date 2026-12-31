@@ -497,6 +497,13 @@ holds their points and bets; it is never shown to anyone (the view marks "you" w
   on top; the default), `profit` (ends above $10,000) or `loss` (does not); each agent's view carries
   `prop: {yes, fair}` for the profit market. Errors: no
   token, betting closed (the last 2 minutes), unknown agent, not enough points.
+- Leagues (docs/prd/01-leagues.md): `POST /api/arena/leagues {name, start}` starts a private arena and returns
+  `{league: {code, name, start, owner, created}}`. Then `GET /api/arena?league=CODE`, and `league: CODE` in the body
+  of `bet`, `sell` and `agents`, play inside it: its own rounds, pools, members (starting at `start` points, topped up
+  to start/5), custom agents and season, on the same live prices. The view adds `league: {code, name, start, members,
+  created, mine}` (null in the public arena), and `bettors` lists up to 50 members with `won` and `played`. An
+  unknown code is a 404; a malformed one is a 404 too, never the public arena. Codes are 5 characters from
+  `ABCDEFGHJKMNPQRSTUVWXYZ23456789`; a league expires 30 days after its last write.
 - `POST /api/arena/sell {key}`: cash out one holding while betting is open. `key` is the agent id (a winner bet),
   `py:<agent>` (ends in profit) or `pn:<agent>` (flat or down); every share of it is sold back to its LMSR market for
   C(q) − C(q − shares), rounded down to whole points. `{points, view}`. The view's `me.value` gives each holding's

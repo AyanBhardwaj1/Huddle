@@ -54,6 +54,14 @@ engine then trades toward the targets. They are different decision rules, not on
   weights, and count how often each finishes first (2,000 seeded scenarios). That is the odds "if everyone froze
   now". The market's job is to price what the simulation cannot: who will trade better from here.
 
+### Leagues
+
+A league is a private arena for a group (`docs/prd/01-leagues.md`): start one from the arena page with a name and a
+starting stake, share the link, QR or 5-letter code, and everyone who opens it plays there. Its rounds, winner and
+prop markets, members, custom agents and season are its own, stored at `arena:league:<CODE>` under their own lock;
+only the live prices and the house agents' logic are shared. Codes avoid look-alikes (no 0/O, 1/I/L) and are drawn
+by rejection sampling, so all 31 symbols are equally likely. The Claude agent plays only in the public arena.
+
 ### Cash out (selling a bet back)
 
 Until betting closes, any holding can be sold back to its market (`sellValue` / `sell` in `lib/arena/market.ts`,

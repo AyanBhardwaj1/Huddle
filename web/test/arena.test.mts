@@ -499,3 +499,62 @@ test("cash out: selling back refunds exactly what a bet cost at the same prices;
   assert.equal(b.points, S.START_POINTS - 150 + got + prop);
   assert.ok(b.points <= S.START_POINTS, "a round trip never mints points");
 });
+
+test("leagues: codes without look-alikes; separate pools, members, stakes and seasons from the public arena", async () => {
+  const S = await import("../lib/arena/service.ts");
+  for (let i = 0; i < 200; i++) assert.match(S.newCode(), /^[A-HJ-KMNP-Z2-9]{5}$/, "no 0, O, 1, I or L");
+  // Every symbol is reachable and the draw is not lopsided (rejection sampling above 248).
+  const seen = new Map<string, number>();
+  for (let i = 0; i < 3000; i++) for (const c of S.newCode()) seen.set(c, (seen.get(c) ?? 0) + 1);
+  assert.equal(seen.size, 31);
+  const counts = [...seen.values()];
+  assert.ok(Math.max(...counts) / Math.min(...counts) < 1.6, "roughly uniform");
+  assert.equal(S.cleanCode("ab-c d2"), "ABCD2", "spaces and dashes as typed are fine");
+  assert.equal(S.cleanCode("ABC2"), "", "too short");
+  assert.equal(S.cleanCode("abcd2"), "ABCD2");
+  assert.equal(S.cleanCode("ABCO2"), "", "an O can never be in a code");
+  assert.equal(S.cleanCode(null), null, "no code means the public arena");
+
+  const owner = "token-league-owner-aaaaaaaaaaaa";
+  const friend = "token-league-friend-bbbbbbbbbbb";
+  assert.throws(() => S.makeLeague(owner, { name: "x" }, T0, "ABCDE"), /name/);
+  assert.throws(() => S.makeLeague(owner, { name: "Crew", start: 50 }, T0, "ABCDE"), /100 to 10,000/);
+  assert.throws(() => S.makeLeague("short", { name: "Crew" }, T0, "ABCDE"), /arena page/);
+  const lg = S.makeLeague(owner, { name: "  Sunday   crew!! ", start: 5000 }, T0, "ABCDE");
+  assert.equal(lg.league!.name, "Sunday crew!!");
+  const pub = S.initial(T0);
+  S.placeBet(lg, friend, "Alex", "trend-rider", 400, T0 + 1000);
+  S.placeBet(pub, friend, "Alex", "trend-rider", 400, T0 + 1000);
+  assert.equal(lg.bettors[friend]!.points, 5000 - 400, "the league's own starting stake");
+  assert.equal(pub.bettors[friend]!.points, S.START_POINTS - 400);
+  S.placeBet(lg, owner, "Sam", "rubber-band", 2000, T0 + 1000);
+  assert.ok(M.prices(lg.pool)["rubber-band"]! > M.prices(pub.pool)["rubber-band"]!, "only the league's price moved");
+  assert.equal(pub.bettors[owner], undefined, "membership is per league");
+  // No Claude in leagues, whatever the key says.
+  assert.ok(!Object.keys(lg.round.runs).includes("claude"));
+  // The view carries the league header, the owner flag and the member table.
+  const tape = tapeOf(asset("BTC", walk(400, 0.001, 0.002, 41, 40_000)), asset("ETH", walk(400, 0, 0.003, 42, 2_000)));
+  const v = S.view(lg, tape, T0 + 2000, owner);
+  assert.equal(v.league!.code, "ABCDE");
+  assert.equal(v.league!.mine, true);
+  assert.equal(S.view(lg, tape, T0 + 2000, friend).league!.mine, false);
+  assert.equal(v.league!.members, 2);
+  assert.equal(S.view(pub, tape, T0 + 2000, owner).league, null);
+  // Settling a league round counts rounds played and tops members up to a fifth of the stake.
+  for (let t = T0 + E.STEP_MS; t < lg.round.end; t += E.STEP_MS) S.advance(lg, tape, t);
+  lg.bettors[owner]!.points = 3;
+  S.advance(lg, tape, lg.round.end + 1);
+  assert.equal(lg.bettors[owner]!.played, 1);
+  assert.ok(lg.bettors[owner]!.points >= 1000, "bailout is start / 5 in a league");
+  assert.equal(lg.round.id, 2);
+  assert.equal(pub.round.id, 1, "and the public arena kept its own clock");
+});
+
+test("leagues: create, find by code and refuse unknown codes through the store", async () => {
+  const S = await import("../lib/arena/service.ts");
+  const owner = "token-league-store-cccccccccccc";
+  const { league } = await S.arenaLeague(owner, { name: "Test crew", start: 2000 });
+  assert.match(league!.code, /^[A-HJ-KMNP-Z2-9]{5}$/);
+  await assert.rejects(() => S.arenaBet(owner, "Sam", "trend-rider", 10, "win", "ZZZZZ"), /No league ZZZZZ/);
+  await assert.rejects(() => S.arenaBet(owner, "Sam", "trend-rider", 10, "win", "OOPS1"), /not a league code/);
+});
