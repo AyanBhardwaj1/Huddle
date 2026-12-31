@@ -41,17 +41,22 @@ export function costOf(p: Pool, id: string, shares: number): number {
   return cost(p, { ...p.q, [id]: (p.q[id] ?? 0) + shares }) - cost(p);
 }
 
-/** Shares of `id` that `points` buys (bisection on the convex cost). */
+/**
+ * Shares of `id` that `points` buys. Closed form: buying s shares at price p costs b ln(1 − p + p e^(s/b)), so
+ * points c buy s = b ln(1 + (e^(c/b) − 1) / p). Exact at any price (a search with a fixed upper bound short-changed
+ * longshots: under a 2% price, 50 shares a point was not enough).
+ */
 export function sharesFor(p: Pool, id: string, points: number): number {
-  if (!(id in p.q) || points <= 0) return 0;
-  let lo = 0;
-  let hi = points * 50 + 10;
-  for (let i = 0; i < 80; i++) {
-    const mid = (lo + hi) / 2;
-    if (costOf(p, id, mid) > points) hi = mid;
-    else lo = mid;
-  }
-  return lo;
+  if (!(id in p.q) || !(points > 0)) return 0;
+  // In logs, so neither a price that underflows to 0 nor a bet so big that e^(c/b) overflows breaks it:
+  // ln p = q_i/b − ln Σ e^(q_j/b), ln y = ln(e^(c/b) − 1) − ln p, s = b ln(1 + y).
+  const xs = Object.values(p.q).map((v) => v / p.b);
+  const m = Math.max(...xs);
+  const lnp = p.q[id]! / p.b - m - Math.log(xs.reduce((a, v) => a + Math.exp(v - m), 0));
+  const x = points / p.b;
+  const ly = (x > 30 ? x + Math.log1p(-Math.exp(-x)) : Math.log(Math.expm1(x))) - lnp;
+  const s = p.b * (ly > 30 ? ly + Math.log1p(Math.exp(-ly)) : Math.log1p(Math.exp(ly)));
+  return Number.isFinite(s) && s > 0 ? s : 0;
 }
 
 /** Buy: moves the pool, returns the shares. */
@@ -191,34 +196,53 @@ export function fairOdds(holders: Holder[], tape: Tape, minutes: number, sims = 
  * The same simulation, both answers: P(finishes first) and P(finishes above `bankroll`, i.e. in profit) for every
  * holder, from one set of scenarios.
  */
-export function simulate(holders: Holder[], tape: Tape, minutes: number, sims = 3000, seed = 1, bankroll = 10_000): { win: Record<string, number>; profit: Record<string, number> } {
-  if (!holders.length) return { win: {}, profit: {} };
-  const above: Record<string, number> = Object.fromEntries(holders.map((h) => [h.id, 0]));
+/**
+ * The scenario loop under the fair odds and the risk numbers: `sims` futures of the next `minutes`, as correlated
+ * Gaussian log returns, each holder's equity if it held its weights. `fn` gets every scenario's equities, in holder
+ * order (reused between calls: copy it to keep it).
+ */
+export function eachScenario(holders: Holder[], tape: Tape, minutes: number, sims: number, seed: number, fn: (eq: number[]) => void): void {
   const ids = [...new Set(holders.flatMap((h) => Object.keys(h.weights)))].filter((id) => tape.assets[id]);
-  const wins: Record<string, number> = Object.fromEntries(holders.map((h) => [h.id, 0]));
   const t = Math.max(0, minutes);
   const L = ids.length ? cholesky(covariance(tape, ids)) : [];
   const r = rng(seed);
+  const eq = holders.map(() => 0);
   for (let s = 0; s < sims; s++) {
     const z = ids.map(() => gauss(r));
     const ret = ids.map((_, i) => L[i]!.reduce((a, x, k) => a + x * z[k]!, 0) * Math.sqrt(t));
-    let best = -Infinity;
-    let who: string[] = [];
-    for (const h of holders) {
+    holders.forEach((h, j) => {
       let g = 0;
       ids.forEach((id, i) => {
         const w = h.weights[id];
         if (w) g += w * (Math.exp(ret[i]!) - 1);
       });
-      const e = h.equity * (1 + g);
+      eq[j] = h.equity * (1 + g);
+    });
+    fn(eq);
+  }
+}
+
+/**
+ * The same simulation, both answers: P(finishes first) and P(finishes above `bankroll`, i.e. in profit) for every
+ * holder, from one set of scenarios.
+ */
+export function simulate(holders: Holder[], tape: Tape, minutes: number, sims = 3000, seed = 1, bankroll = 10_000): { win: Record<string, number>; profit: Record<string, number> } {
+  if (!holders.length) return { win: {}, profit: {} };
+  const above: Record<string, number> = Object.fromEntries(holders.map((h) => [h.id, 0]));
+  const wins: Record<string, number> = Object.fromEntries(holders.map((h) => [h.id, 0]));
+  eachScenario(holders, tape, minutes, sims, seed, (eq) => {
+    let best = -Infinity;
+    let who: string[] = [];
+    holders.forEach((h, j) => {
+      const e = eq[j]!;
       if (e > bankroll) above[h.id]! += 1;
       if (e > best + 1e-9) {
         best = e;
         who = [h.id];
       } else if (Math.abs(e - best) <= 1e-9) who.push(h.id);
-    }
+    });
     for (const id of who) wins[id]! += 1 / who.length;
-  }
+  });
   const k = holders.length;
   return {
     win: Object.fromEntries(holders.map((h) => [h.id, (wins[h.id]! + 0.5) / (sims + 0.5 * k)])),

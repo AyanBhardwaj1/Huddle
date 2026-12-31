@@ -524,6 +524,13 @@ holds their points and bets; it is never shown to anyone (the view marks "you" w
   compact form, `{v: 1, at, assets: [{id, label, kind, source, t0, px: [...]}]}` (prices at a fixed one-minute step
   from `t0`), for `/arena/practice` to save on the device. Everything else in practice runs in the browser
   (`lib/arena/practice.ts`); nothing is sent back.
+- Risk (docs/prd/05-risk.md): `POST /api/arena/risk {league?, key?, points?}` returns `{before, after, minutes,
+  sims, round, house}`. `before` is your slip's report `{n, ev, sd, basis, pZero, pBelow, var95, es95, q: [5%, 25%,
+  50%, 75%, 95%], shape: [{lo, hi, p}]}` over 1,500 of the fair-odds simulation's futures, settled as the round
+  would; `basis` is what cashing the slip out gets now, and VaR/ES are losses against it. With `key` and `points`,
+  `after` is the same with that bet added (a dry run of the smart router; basis plus the points). The view carries
+  `house: {ifWins, worst, worstId, best, expected, bound, collected}`: the market maker's result if each agent
+  wins, its worst case, its expectation under the fair odds, and the LMSR bound b ln N.
 - `POST /api/arena/sell {key}`: cash out one holding while betting is open. `key` is the agent id (a winner bet),
   `py:<agent>` (ends in profit) or `pn:<agent>` (flat or down); every share of it is sold back to its LMSR market for
   C(q) − C(q − shares), rounded down to whole points. `{points, view}`. The view's `me.value` gives each holding's

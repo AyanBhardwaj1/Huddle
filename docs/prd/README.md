@@ -15,7 +15,7 @@ when the work teaches us something.
 | 2 | [Exchange](02-exchange.md): a limit order book next to the market maker, with smart routing | fintech | built |
 | 3 | [Ledger](03-ledger.md): every point accounted for, double entry, a tamper-evident statement | fintech | built |
 | 4 | [Offline](04-offline.md): installable app, practice mode that runs in the browser with no server | local | built |
-| 5 | [Risk](05-risk.md): what your book can lose, and why | fintech | planned |
+| 5 | [Risk](05-risk.md): what your book can lose, and why | fintech | built |
 
 Principles for all of them:
 

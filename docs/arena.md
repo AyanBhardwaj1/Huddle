@@ -102,6 +102,21 @@ pages network first with the last copy as a fallback, keeps content-hashed built
 caches the API. On install it also keeps every built asset the practice page references, so one online visit is
 enough to practise offline.
 
+### Risk
+
+`lib/arena/risk.ts` (`docs/prd/05-risk.md`). The fair-odds simulation's scenario loop is shared
+(`market.ts eachScenario`), so the risk numbers see the same futures as the fair odds. For each of 1,500 futures the
+whole slip settles as the round would (winner shares split across a dead heat, both sides of every prop), giving
+the distribution of what it pays. The bet slip shows expected payout against cashing out now, the chance it pays
+nothing, 95% VaR and expected shortfall (ES weights the boundary future fractionally, so ES ≥ VaR holds on discrete
+distributions), and the shape; with a bet picked, the same after a dry run of the router adds that bet's shares.
+The house book shows the market maker's result if each agent wins: C(q) − C(q0) collected, minus the shares of that
+agent sold, never below −b ln N.
+
+Building this turned up a bug in `sharesFor`: it searched with an upper bound of 50 shares a point, which
+short-changed small bets on agents priced under about 2%. It now uses the closed form
+s = b ln(1 + (e^(c/b) − 1)/p), computed in logs.
+
 ### Cash out (selling a bet back)
 
 Until betting closes, any holding can be sold back to its market (`sellValue` / `sell` in `lib/arena/market.ts`,

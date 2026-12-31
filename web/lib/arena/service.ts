@@ -16,6 +16,7 @@ import { buy, openPool, prices, sell, sellValue, simulate, type Pool } from "./m
 import { calibView, careerRows, newSeason, recordRound, type Season } from "./season";
 import { flushLedger, journal, post, readLedger, statement, type Seal } from "./ledger";
 import { type Entry } from "./ledger-core";
+import { houseBook, payouts, riskOf, type RiskReport, type Slip } from "./risk";
 import { LOT, MAX_LOTS, depth, match, newBook, routeBuy, routeSell, sideOf, type Book, type Fill, type Leg, type Order, type Route, type Side } from "./book";
 
 const STATE_KEY = "arena:state:v1";
@@ -665,6 +666,7 @@ export function view(s: ArenaState, tape: Tape, now: number, token: string | nul
     market: { b: s.pool.b, propB: PROP_B, open: bettingOpen(s, now) },
     me: me ? { pid: me.pid, name: me.name, points: me.points, shares: me.round === s.round.id ? me.shares : {}, value: me.round === s.round.id ? cashValues(s, me) : {}, spent: me.spent, won: me.won, orders: (s.book?.orders ?? []).filter((o) => o.owner === token).map((o) => ({ id: o.id, key: o.key, side: o.side, px: o.px, lots: o.lots, left: o.left })), locked: (s.book?.orders ?? []).filter((o) => o.owner === token && o.side === "bid").reduce((a, o) => a + o.left * o.px, 0) } : null,
     book: Object.fromEntries([...new Set((s.book?.orders ?? []).map((o) => o.key))].map((k) => [k, depth(s.book!, k)])),
+    house: houseView(s),
     seals: (s.seals ?? []).slice(-3).reverse().map((x) => ({ round: x.round, root: x.root, count: x.count })),
     trades: (s.book?.tape ?? []).slice(-12).reverse().map((f) => ({ key: f.key, px: f.px, lots: f.lots, buyer: f.buyerName, seller: f.sellerName, t: f.t, mine: !!token && (f.buyer === token || f.seller === token) })),
     bettors: Object.values(s.bettors).sort((a, b) => b.points - a.points).slice(0, s.league ? 50 : 8).map((b) => ({ pid: b.pid, name: b.name, points: b.points, won: b.won, played: b.played ?? 0 })),
@@ -746,6 +748,54 @@ function routeSummary(r: Route) {
     book: { lots: book.reduce((a, l) => a + (l.src === "book" ? l.lots : 0), 0), points: book.reduce((a, l) => a + l.points, 0) },
     amm: { points: Math.round(amm.reduce((a, l) => a + l.points, 0) * 100) / 100, shares: Math.round(amm.reduce((a, l) => a + l.shares, 0) * 100) / 100 },
   };
+}
+
+/** The market maker's book on the winner market (docs/prd/05-risk.md), whole points. */
+function houseView(s: ArenaState) {
+  const ids = Object.keys(s.pool.q);
+  const h = houseBook(s.pool, Object.fromEntries(ids.map((id) => [id, 1 / ids.length])), s.odds);
+  return { ifWins: Object.fromEntries(ids.map((id) => [id, Math.round(h.ifWins[id]!)])), worst: Math.round(h.worst), worstId: h.worstId, best: Math.round(h.best), expected: Math.round(h.expected), bound: Math.round(h.bound), collected: Math.round(h.collected) };
+}
+
+export const RISK_SIMS = 1500;
+
+/**
+ * Risk of a slip in this round's remaining minutes (docs/prd/05-risk.md), measured against `basis` (what cashing
+ * the slip out gets now), for the slip as it is and, optionally, with one more routed bet.
+ */
+export function slipRisk(s: ArenaState, tape: Tape, now: number, slip: Slip, basis: number, extra?: { key: string; shares: number; points: number }): { before: RiskReport; after: RiskReport | null; minutes: number; sims: number } {
+  const st = standings(s.round, tape);
+  const minutes = Math.max(0, (s.round.end - now) / 60_000);
+  const after = extra ? { ...slip, [extra.key]: (slip[extra.key] ?? 0) + extra.shares } : null;
+  const [p0, p1] = payouts(st.map((x) => ({ id: x.id, equity: x.equity, weights: x.weights })), tape, minutes, after ? [slip, after] : [slip], RISK_SIMS, hashStr(`risk:${s.round.id}:${s.round.step}`), START_CASH);
+  return { before: riskOf(p0!, basis), after: after ? riskOf(p1!, basis + extra!.points) : null, minutes, sims: RISK_SIMS };
+}
+
+/** POST /api/arena/risk: your slip's risk, and with {key, points} the same with that bet added via a dry-run route. */
+export async function arenaRisk(token: string | null, body: Record<string, unknown>) {
+  const now = Date.now();
+  const code = codeFrom(body.league);
+  const s = await load(now, code);
+  const got = await getTape(now, s.sampled);
+  if (!got) throw new ApiError(503, "Live prices are unreachable right now. Try again in a minute");
+  const b = token ? s.bettors[token] : undefined;
+  const slip: Slip = b && b.round === s.round.id ? Object.fromEntries(Object.entries(b.shares).filter(([, x]) => x > 0.01)) : {};
+  const values = b && b.round === s.round.id ? cashValues(s, b) : {};
+  const basis = Object.values(values).reduce((a, x) => a + x, 0);
+  let extra: { key: string; shares: number; points: number } | undefined;
+  if (body.key !== undefined) {
+    const key = String(body.key);
+    const pts = Math.floor(Number(body.points));
+    if (!Number.isFinite(pts) || pts < 1 || pts > 100_000) throw new ApiError(400, "Points must be a whole number from 1");
+    const m = /^p(y|n):(.+)$/.exec(key);
+    const agent = m ? m[2]! : key;
+    if (!(agent in s.pool.q)) throw new ApiError(400, "No such agent in this round");
+    // A dry run of the smart router on the book as it stands (a prop's pool opens at a coin flip if nobody has bet it).
+    const at = poolOf(s, key) ?? { pool: openPool({ yes: 0.5, no: 0.5 }, PROP_B), id: m![1] === "y" ? "yes" : "no" };
+    const r = routeBuy(at.pool, at.id, sideOf(bookOf(s), key, "ask", token ?? undefined), pts);
+    extra = { key, shares: r.total, points: r.used };
+  }
+  return { ...slipRisk(s, got.tape, now, slip, basis, extra), house: houseView(s), round: s.round.id };
 }
 
 /** A member's ledger statement (docs/prd/03-ledger.md): entries, running balances, seals and Merkle proofs. */

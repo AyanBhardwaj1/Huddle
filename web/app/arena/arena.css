@@ -262,3 +262,35 @@
   .pr-agent { grid-template-columns: 22px minmax(0, 1fr) 70px 58px; }
   .pr-acts { grid-column: 2 / -1; justify-content: flex-start; }
 }
+
+/* Risk (docs/prd/05-risk.md) */
+.ar-risk { margin-top: 12px; padding: 12px; border-radius: var(--k-r-chip); background: var(--k-canvas); box-shadow: inset 0 0 0 1px var(--k-rule); }
+.ar-risk-h { margin: 0 0 8px; font-size: 0.8125rem; line-height: 1.4; }
+.ar-risk-cols { display: grid; gap: 14px; }
+.ar-risk-cols.two { grid-template-columns: 1fr 1fr; }
+.ar-risk-t { margin: 0 0 4px; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--k-ink-2); }
+.ar-risk-kv { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 0; }
+.ar-risk-kv dt { font-size: 0.6875rem; color: var(--k-ink-muted); font-weight: 600; }
+.ar-risk-kv dd { margin: 1px 0 0; font-weight: 800; font-size: 0.9375rem; }
+.ar-risk-kv small { font-size: 0.75rem; font-weight: 700; }
+.ar-shape { list-style: none; margin: 10px 0 0; padding: 0 0 2px; display: flex; align-items: flex-end; gap: 2px; height: 104px; border-bottom: 1px solid var(--k-rule-strong); position: relative; }
+.ar-shape li { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; position: relative; outline: none; }
+.ar-shape li:focus-visible { box-shadow: 0 0 0 2px var(--k-green); border-radius: 4px; }
+.ar-shape-bar { display: block; width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--k-ink-muted); }
+.ar-shape .gain .ar-shape-bar { background: var(--k-green); }
+.ar-shape .loss .ar-shape-bar { background: var(--k-no-600); }
+.ar-shape-p { font-size: 0.6875rem; font-weight: 700; color: var(--k-ink-2); margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.ar-shape-x { position: absolute; top: calc(100% + 4px); font-size: 0.6875rem; color: var(--k-ink-muted); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ar-shape:not(.few) li:first-child .ar-shape-x { left: 0; }
+.ar-shape:not(.few) li:last-child .ar-shape-x { right: 0; }
+.ar-shape { margin-bottom: 20px; }
+.ar-house { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; font-size: 0.875rem; }
+.ar-house li { display: grid; grid-template-columns: 10px minmax(0, 1fr) 72px 52px; align-items: center; gap: 8px; }
+.ar-house .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-house .hd-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ar-house-bar { position: relative; height: 10px; border-left: 0; }
+.ar-house-bar::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--k-rule-strong); }
+.ar-house-bar span { position: absolute; top: 1px; bottom: 1px; }
+.ar-house-bar .gain { background: var(--k-green); border-radius: 0 4px 4px 0; }
+.ar-house-bar .loss { background: var(--k-no-600); border-radius: 4px 0 0 4px; }
+@media (max-width: 420px) { .ar-risk-cols.two { grid-template-columns: 1fr; } }

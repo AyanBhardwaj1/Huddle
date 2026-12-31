@@ -21,6 +21,7 @@ type View = {
   trades?: { key: string; px: number; lots: number; buyer: string; seller: string; t: number; mine: boolean }[];
   bettors: { pid: string; name: string; points: number; won?: number; played?: number }[];
   league?: { code: string; name: string; start: number; members: number; created: number; mine: boolean } | null;
+  house?: House;
   history: { id: number; winner: string; name: string; color: string; ret: number; at: number; priced: number | null; tied?: string[] }[];
   season: Season;
   notes: string[];
@@ -131,7 +132,7 @@ function token(): string {
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   // Every arena read and write goes to this page's league: the query for the view, the body for actions.
   if (LEAGUE && (path === "/api/arena" || path === "/api/arena/statement")) path += `?league=${LEAGUE}`;
-  if (LEAGUE && typeof init.body === "string" && /^\/api\/arena\/(bet|sell|agents|order|cancel)$/.test(path)) {
+  if (LEAGUE && typeof init.body === "string" && /^\/api\/arena\/(bet|sell|agents|order|cancel|risk)$/.test(path)) {
     init = { ...init, body: JSON.stringify({ ...JSON.parse(init.body), league: LEAGUE }) };
   }
   const r = await fetch(path, { ...init, headers: { "content-type": "application/json", "x-arena-token": token(), ...(init.headers ?? {}) } });
@@ -291,6 +292,7 @@ export default function ArenaPage() {
             </section>
             <aside className="ar-side" aria-label="Your bets and the round">
               <BetCard v={v} pick={pick} setPick={setPick} onDone={load} />
+              <HouseCard v={v} />
               <FeedCard v={v} now={serverNow} />
               <HistoryCard v={v} />
             </aside>
@@ -386,6 +388,155 @@ function AgentRow({ a, v, open, onToggle, onBet, picked, now }: { a: Agent; v: V
         </div>
       )}
     </li>
+  );
+}
+
+type Risk = { n: number; ev: number; sd: number; basis: number; pZero: number; pBelow: number; var95: number; es95: number; q: number[]; shape: { lo: number; hi: number; p: number }[] };
+type RiskResp = { before: Risk; after: Risk | null; minutes: number; sims: number; round: number };
+type House = { ifWins: Record<string, number>; worst: number; worstId: string; best: number; expected: number; bound: number; collected: number };
+
+const signed = (x: number) => `${x > 0.5 ? "+" : x < -0.5 ? "−" : ""}${Math.abs(Math.round(x)).toLocaleString("en-US")}`;
+
+/**
+ * What a slip pays at settlement across the simulation's futures (docs/prd/05-risk.md), as columns of P&L against
+ * cashing out now: gains in green, losses in red, break-even in gray. Each column's probability sits on its cap
+ * when the outcomes are few; hover or focus gives the range and probability.
+ */
+function RiskShape({ r, label }: { r: Risk; label: string }) {
+  const max = Math.max(...r.shape.map((b) => b.p), 1e-9);
+  const few = r.shape.every((b) => b.lo === b.hi);
+  const name = (b: Risk["shape"][number]) => (few ? `${signed(b.lo)} points` : `${signed(b.lo)} to ${signed(b.hi)} points`);
+  return (
+    <ol className={cx("ar-shape", few && "few")} aria-label={label}>
+      {r.shape.map((b, i) => {
+        const mid = (b.lo + b.hi) / 2;
+        const tone = Math.abs(mid) < 0.5 ? "flat" : mid > 0 ? "gain" : "loss";
+        const text = `${name(b)}: ${Math.round(b.p * 1000) / 10}% of futures`;
+        return (
+          <li key={i} className={tone} tabIndex={0} title={text} aria-label={text}>
+            {few && b.p >= 0.005 && <span className="ar-shape-p">{Math.round(b.p * 100)}%</span>}
+            <span className="ar-shape-bar" style={{ height: `${Math.max(2, (b.p / max) * 64)}px` }} />
+            {(few || i === 0 || i === r.shape.length - 1) && <span className="ar-shape-x">{signed(few ? b.lo : i === 0 ? b.lo : b.hi)}</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Your slip's risk now, and with the bet you are about to place (a dry run of the router). */
+function RiskPanel({ v, betKey, amt, holding }: { v: View; betKey: string | null; amt: number; holding: boolean }) {
+  const [r, setR] = useState<RiskResp | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const step = Math.floor(v.now / 10_000);
+  useEffect(() => {
+    if (!betKey && !holding) {
+      setR(null);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(async () => {
+      try {
+        const j = await api<RiskResp>("/api/arena/risk", { method: "POST", body: JSON.stringify(betKey ? { key: betKey, points: amt } : {}) });
+        if (live) {
+          setR(j);
+          setErr(null);
+        }
+      } catch (e) {
+        if (live) setErr(e instanceof Error ? e.message : "Could not price the risk");
+      }
+    }, 350);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [betKey, amt, holding, step, v.me?.points]);
+  if (err) return <p className="ar-hint">{err}</p>;
+  if (!r) return null;
+  const cols: [string, Risk][] = r.after ? (holding ? [["Now", r.before], ["With this bet", r.after]] : [["With this bet", r.after]]) : [["Your slip", r.before]];
+  return (
+    <div className="ar-risk" aria-label="Risk at settlement">
+      <p className="ar-risk-h">
+        <b>At settlement</b> <span className="ar-muted">· {r.sims.toLocaleString("en-US")} simulated futures · {Math.max(0, Math.round(r.minutes))} min left · P&L against cashing out now</span>
+      </p>
+      <div className={cx("ar-risk-cols", cols.length > 1 && "two")}>
+        {cols.map(([t, x]) => (
+          <div key={t}>
+            <p className="ar-risk-t">{t}</p>
+            <dl className="ar-risk-kv">
+              <div>
+                <dt>Expected payout</dt>
+                <dd className="hd-num">
+                  {Math.round(x.ev).toLocaleString("en-US")} <small className={x.ev - x.basis > 0.5 ? "up" : x.ev - x.basis < -0.5 ? "down" : "ar-muted"}>({signed(x.ev - x.basis)})</small>
+                </dd>
+              </div>
+              <div>
+                <dt>Pays nothing</dt>
+                <dd className="hd-num">{odds(x.pZero)}</dd>
+              </div>
+              <div>
+                <dt title="The loss against cashing out now that the worst 1 in 20 futures reach">95% VaR</dt>
+                <dd className="hd-num">{x.var95 >= 0.5 ? `−${Math.round(x.var95)}` : "0"}</dd>
+              </div>
+              <div>
+                <dt title="The average loss against cashing out now across the worst 1 in 20 futures">95% ES</dt>
+                <dd className="hd-num">{x.es95 >= 0.5 ? `−${Math.round(x.es95)}` : "0"}</dd>
+              </div>
+            </dl>
+            <RiskShape r={x} label={`${t}: what the slip pays against cashing out now, by share of futures`} />
+          </div>
+        ))}
+      </div>
+      {r.after && holding && (
+        <p className="ar-hint">
+          {r.after.sd < r.before.sd - 0.5 ? "This bet hedges what you hold: the spread of outcomes gets narrower." : r.after.var95 > r.before.var95 + 0.5 ? `This bet adds ${Math.round(r.after.var95 - r.before.var95)} points to your 95% VaR.` : "This bet barely changes your worst case."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The market maker's side (docs/prd/05-risk.md): what it makes or loses if each agent wins. */
+function HouseCard({ v }: { v: View }) {
+  const h = v.house;
+  if (!h) return null;
+  const rows = v.agents.map((a) => ({ a, x: h.ifWins[a.id] ?? 0 })).sort((p, q) => p.x - q.x);
+  const span = Math.max(1, ...rows.map((r) => Math.abs(r.x)));
+  return (
+    <section className="ar-card" aria-labelledby="ar-house-h">
+      <h2 id="ar-house-h" className="ar-card-h">
+        The house book <small>market maker</small>
+      </h2>
+      <dl className="ar-st-kv">
+        <div>
+          <dt>Collected</dt>
+          <dd className="hd-num">{h.collected.toLocaleString("en-US")}</dd>
+        </div>
+        <div>
+          <dt>Expected at fair odds</dt>
+          <dd className={cx("hd-num", h.expected > 0 ? "up" : h.expected < 0 ? "down" : "")}>{signed(h.expected)}</dd>
+        </div>
+        <div>
+          <dt title="An LMSR market maker can never lose more than b ln N">Worst case · bound</dt>
+          <dd className="hd-num">
+            {signed(h.worst)} <small className="ar-muted">· −{h.bound.toLocaleString("en-US")}</small>
+          </dd>
+        </div>
+      </dl>
+      <ul className="ar-house" aria-label="House result if each agent wins">
+        {rows.slice(0, 6).map(({ a, x }) => (
+          <li key={a.id} title={`If ${a.name} wins, the house ${x >= 0 ? "makes" : "loses"} ${Math.abs(x)} points`}>
+            <span className="ar-dot" style={{ ["--ag" as string]: a.color }} aria-hidden="true" />
+            <span className="grow">{a.name} wins</span>
+            <span className="ar-house-bar" aria-hidden="true">
+              <span className={x >= 0 ? "gain" : "loss"} style={{ width: `${(Math.abs(x) / span) * 50}%`, [x >= 0 ? "left" : "right"]: "50%" }} />
+            </span>
+            <span className="hd-num">{signed(x)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="ar-hint">Every point bet is collected; every winning share is paid. The market maker loses most if the crowd's favourite wins, and its loss is capped by the depth of the market.</p>
+    </section>
   );
 }
 
@@ -503,6 +654,7 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
                 )}
               </div>
             )}
+            <RiskPanel v={v} betKey={kind === "win" ? a.id : `${kind === "profit" ? "py" : "pn"}:${a.id}`} amt={Math.max(1, Math.min(amt, me?.points ?? amt))} holding={myBets.length > 0} />
             <div className="ar-chips" role="group" aria-label="Points to bet">
               {[10, 50, 100, 250].map((x) => (
                 <button key={x} className="ar-chip" aria-pressed={amt === x} onClick={() => setAmt(x)}>
@@ -543,6 +695,7 @@ function BetCard({ v, pick, setPick, onDone }: { v: View; pick: string | null; s
           })}
         </ul>
       )}
+      {!a && myBets.length > 0 && v.round.open && <RiskPanel v={v} betKey={null} amt={0} holding />}
     </section>
   );
 }
